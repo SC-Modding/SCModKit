@@ -161,4 +161,4 @@ if MYMOD_LOCK.ready():
     pic = MYMOD_LOCK.image("assets/MyMod/extra/f00.webp")     # reads f00.webp.gmx in memory
 ```
 
-The pack tool that locks files comes in a later kit version. Lock and gate paid content, never use this to unlock it (see WHY.md).
+Lock the files in your release with `tools/scmk_pack.py lock` (see [RECIPES.md](RECIPES.md)). Lock and gate paid content, never use this to unlock it (see WHY.md).

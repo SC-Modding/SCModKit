@@ -10,6 +10,6 @@ For players:
 
 Install: unzip so you have mods\SCModKit\mod.json, then Modifications, tick SC Mod Kit, Apply and Restart. Needs game 0.15+.
 
-For modders: a template and the docs (why the kit exists, how to use it) come in a later version.
+For modders: the SC Mod Kit modder download has a template, examples, tools and docs.
 
 The game and its art belong to its creator. Support the game if you enjoy it.
