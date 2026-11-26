@@ -1,0 +1,8 @@
+Put your pictures in this folder, in the same folders and with the same names as the game's pictures:
+
+    images/scenes/battle/attack_0_25.png   (the game's picture)
+    assets/NoCodePictures/images/scenes/battle/attack_0_25.png   (yours)
+
+Same size as the game's picture. Ask the game's creator before you share edits of its art.
+The in-game picture finder (SC Mod Kit, Game page, "I make mods") shows the file of any picture on screen
+and copies it here for you.

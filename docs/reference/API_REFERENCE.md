@@ -1,0 +1,353 @@
+# SC Mod Kit reference
+
+Generated from the kit's files by `tools/scmk_docs.py`. Don't edit it by hand: change the `## api:` notes in
+`SCModKit/*.rpy` and run the tool again.
+
+Names used below:
+- `scmk`: the kit, ready from `init -899`. Check `"scmk" in globals()` first, so your mod still loads without it.
+- `MOD`: what `scmk.register(...)` gave you, for example `MYMOD`.
+- `page`: what `MOD.settings(...)` gave you.
+- `lock`: what `MOD.lock(...)` gave you.
+- `e`: the event your function gets from `MOD.on(...)`.
+
+For how to use these together, see the guides in `docs/code/`.
+
+## Contents
+
+- [Mods and the game](#mods-and-the-game)
+- [Hooks](#hooks)
+- [Keys](#keys)
+- [Texts](#texts)
+- [Locked content](#locked-content)
+- [Pictures and files](#pictures-and-files)
+- [Settings](#settings)
+- [The kit window](#the-kit-window)
+- [Screens](#screens)
+- [Save data](#save-data)
+- [Events and game helpers](#events-and-game-helpers)
+- [Data mods (scmk.json)](#data-mods-scmkjson)
+
+## Mods and the game
+
+_From `SCModKit/scmk_00_core.rpy`._
+
+### `scmk.register(mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None) -> MOD`
+
+Registers your mod with the kit and gives you its handle. Call it once, at `init 10` or later.
+- `mod_id`: your mod folder's name (letters, digits, `_` and `-`).
+- `version`: your mod's version, like `"1.0.0"`.
+- `name`, `author`: shown on your tab. `name` defaults to the name in your `mod.json`.
+- `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning.
+- `needs`: other mods you need, like `{"Gallery Motion": ">=1.3"}`. Missing ones get a plain warning.
+- `log_file`: your log, under the game folder. Default `mod_logs/<mod_id>.txt`.
+Registering twice returns the same handle with a warning that the mod is installed twice.
+
+### `scmk.mod(mod_id) -> MOD or None`
+
+The handle of another mod on the kit, or None.
+
+### `scmk.active_mods() -> dict`
+
+Every enabled mod, with or without the kit: `{folder: {"name", "version", "author", "path"}}`.
+
+### `scmk.has_mod(name, spec=None) -> bool`
+
+True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`).
+
+### `scmk.mod_version(name) -> str or None`
+
+Another mod's version, or None if it isn't enabled.
+
+### `scmk.game_version() -> str`
+
+The game's version, like `"0.15"`.
+
+### `scmk.version_ok(have, spec) -> bool`
+
+Compares versions: `scmk.version_ok("0.16", ">=0.15,<1")`. Parts: `>=`, `<=`, `==`, `!=`, `>`, `<`, separated by commas.
+
+### `scmk.has_label(label) -> bool`
+
+True if the game has that label. Use it to show something only in builds that have it.
+
+### `scmk.has_replay(entry_id) -> bool`
+
+True if the game's gallery has that entry.
+
+### `scmk.log(msg)`
+
+Writes to the kit's own log. For your mod, use `MOD.log`.
+
+### `MOD.log(msg)`
+
+Writes a line to your log (`mod_logs/<id>.txt`) and to the game's `log.txt`. A log over 1 MB is cut at the next start.
+
+### `MOD.warn(msg, notify=True)`
+
+Tells the player about a problem in plain words: in the notice list at start (unless `notify=False`), at the top of your tab, and in your log. Each text is shown once.
+
+### `MOD.fail(where, exc=None)`
+
+Switches your mod off after an error, with a plain warning; the details go to your log. The game goes on.
+
+### `MOD.init(fn)`
+
+A decorator: runs `fn` now. If it raises, your mod is switched off with a warning and the game goes on.
+```python
+@MYMOD.init
+def mymod_setup():
+...
+```
+
+### `MOD.guard(fn)`
+
+A decorator for callbacks and actions: an error is logged and warned once, the call returns None and the game goes on.
+
+### `MOD.asset(rel) -> str`
+
+The path of a file of yours: `MOD.asset("pics/a.png")` gives `"assets/<id>/pics/a.png"`. Keep your files under `assets/<id>/`, since every mod shares one file space.
+
+### `MOD.loadable(path) -> bool`
+
+True if the game can open that file (in any mod or archive).
+
+### `MOD.read(path) -> bytes`
+
+The bytes of a file the game can open.
+
+### `MOD.read_text(path, default=None) -> str`
+
+The text of a file (UTF-8), or `default` if it can't be read.
+
+### `MOD.image(path, fallback=None) -> displayable`
+
+A picture, or `fallback` (an empty one by default) with a log line when the file is missing.
+
+### `MOD.check_file_version(path, need, missing_msg=None, wrong_msg=None) -> None or str`
+
+For files packed apart from your scripts: `path` is a small text file holding their version. Returns None when it matches `need`, otherwise the message, which is also warned.
+
+## Hooks
+
+_From `SCModKit/scmk_15_hooks.rpy`._
+
+### `MOD.wrap(owner, attr, fn, before=None, after=None) -> bool`
+
+Hooks a game function so your `fn` runs around it. `fn` gets `original` first, then the call's own arguments:
+- methods `fn(original, self, ...)`, static methods `fn(original, ...)`, class methods `fn(original, cls, ...)`,
+properties (read) `fn(original, self)`, functions in the game's store `MOD.wrap(store, "name", fn)`.
+Call `original(...)` to run the game's version (and other mods' hooks). Return what the call should return.
+The newest hook runs first; `before=["OtherMod"]` / `after=["OtherMod"]` put yours before or after theirs.
+If your function raises, that hook is switched off with a warning and the game's version runs. Errors and Ren'Py jumps from inside `original` pass through.
+Returns False (with a warning) if the function doesn't exist in this game version.
+
+### `MOD.unwrap(owner, attr, fn=None) -> bool`
+
+Takes your hooks (or just `fn`) off that function again. With no hook left, the game's own function is put back.
+
+## Keys
+
+_From `SCModKit/scmk_20_keys.rpy`._
+
+### `MOD.key(name, default, action, label=None) -> key`
+
+Asks for a key. `default` is a Ren'Py key name (`"K_F8"`, `"K_SLASH"`, `"shift_K_F8"`, `"ctrl_K_s"`), `action` a function with no arguments, `label` the text on the Keys page (text, or a function giving it, to follow the language).
+When two mods want the same key, the first in load order keeps it and the other gets none until the player picks one on the Keys page.
+
+## Texts
+
+_From `SCModKit/scmk_25_text.rpy`._
+
+### `MOD.text(key, default=None) -> str`
+
+A text in the player's language: from `translation/<lang>/mod_<id>.json`, then `MOD.add_text`, then English, then `default` (or the key).
+
+### `MOD.add_text(by_lang)`
+
+Adds texts in code: `MOD.add_text({"en": {"hello": "Hello"}, "ru": {"hello": "Привет"}})`.
+
+## Locked content
+
+_From `SCModKit/scmk_30_lock.rpy`._
+
+### `MOD.lock(key_files, check, check_text, salt=b"GMX1") -> lock`
+
+Files your mod ships for content only some game builds have, locked to that content: the key comes from the game's own `key_files`, never from the mod. Lock the files with `tools/scmk_pack.py lock`. Use it to keep paid content gated, never to unlock it.
+
+### `lock.ready() -> bool`
+
+True when the player's game opens the lock (tried once, logged).
+
+### `lock.loadable(path) -> bool`
+
+True if the locked file `path` (`path.gmx` on disk) exists.
+
+### `lock.data(path) -> bytes`
+
+A locked file, opened in memory.
+
+### `lock.image(path) -> displayable`
+
+A locked picture, opened in memory and made once.
+
+## Pictures and files
+
+_From `SCModKit/scmk_35_swap.rpy`._
+
+### `MOD.swap_file(game_path, our_path, when=None) -> bool`
+
+Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning. Pictures already on screen change when they are loaded again, so mark the setting "after a restart".
+
+## Settings
+
+_From `SCModKit/scmk_40_settings.rpy`._
+
+### `MOD.settings(title=None) -> page`
+
+Your settings page in the kit window (made once). `title` may be text or a function giving it.
+Values are kept in `persistent` under the keys you give, so start them with your mod's prefix.
+
+### `MOD.get(key, default=None)`
+
+A setting's value, or its default from your page.
+
+### `page.toggle(key, label, default=True, at_once=False, show_if=None, half=False, on_change=None, tip=None)`
+
+An on/off switch. `half=True` puts two switches side by side.
+Common to every row:
+- `label`, `tip`: text, or a function giving it (to follow the language). `tip` shows at the bottom of the window while the mouse is on the row.
+- `at_once=True`: the change applies now (else after a restart). Use `on_change(value)` to apply it.
+- `show_if`: a key (the row shows while that switch is on) or a function.
+
+### `page.slider(key, label, lo, hi, step=1, default=None, fmt="{}", at_once=False, show_if=None, on_change=None, tip=None)`
+
+A number from `lo` to `hi`. `fmt` shows it, like `"{}%"`.
+
+### `page.choice(key, label, options, default=None, at_once=False, show_if=None, on_change=None, tip=None)`
+
+One of a list: `options` is `[(value, label), ...]`; a click goes to the next one.
+
+### `page.section(title, show_if=None)`
+
+A heading over the rows below it.
+
+### `page.note(text, color="dim", show_if=None)`
+
+A line of text. `color`: `"dim"`, `"warn"` or a `"#rrggbb"` color.
+
+### `page.button(label, fn, show_if=None, tip=None)`
+
+A button that calls `fn()`.
+
+### `page.custom(screen, key=None, default=None, show_if=None)`
+
+A row drawn by your own screen: `screen mymod_row(page, item, width)`. With a `key`, the value is saved like the others and Reset sets it back to `default`.
+
+### `page.get(key)`
+
+A value of this page (or its default).
+
+### `page.set(key, value)`
+
+Saves a value of this page as if the player changed it (its `on_change` runs). For custom rows.
+
+## The kit window
+
+_From `SCModKit/scmk_41_window.rpy`._
+
+### `MOD.open_settings()`
+
+Opens the kit window on your tab.
+
+### `MOD.tab(screen)`
+
+Your own screen at the bottom of your tab, under your settings: `screen mymod_tab(width)`.
+
+### `scmk.ui.open(tab=None)`
+
+Opens the kit window, on a mod's id, `"_keys"` or `"_mods"`.
+
+### `scmk.ui.close()`
+
+Closes the kit window.
+
+### `scmk.ui.text(name, **kw) -> str`
+
+One of the kit's own texts in the player's language.
+
+### `scmk.ui.restart()`
+
+Saves the settings and restarts the game.
+
+## Screens
+
+_From `SCModKit/scmk_46_attach.rpy`._
+
+### `MOD.attach_screen(game_screen, screen, when=None)`
+
+Shows your `screen` while the game's `game_screen` is showing (and `when()` is True), hidden while the kit's windows are open. The way to add a button to a game screen without replacing it.
+
+### `MOD.replace_screen(name, mine) -> bool`
+
+Uses your screen `mine` everywhere the game shows or uses `name`. One mod per screen: the first in load order wins, the others get a notice. Prefer `attach_screen` when adding is enough.
+
+## Save data
+
+_From `SCModKit/scmk_50_data.rpy`._
+
+### `MOD.save_get(key, default=None)`
+
+A value your mod saved in this playthrough, or `default` (also outside a playthrough).
+
+### `MOD.save_set(key, value) -> bool`
+
+Saves a value with the game. Only plain values (numbers, text, True/False/None, lists, tuples and dicts of them), so saves still load when your mod is removed; anything else raises `TypeError`. Does nothing outside a playthrough (returns False).
+
+## Events and game helpers
+
+_From `SCModKit/scmk_55_events.rpy`._
+
+### `MOD.on(event, fn) -> listener`
+
+Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`). Other mods' events look like `"SomeMod.something"`.
+A function that raises is switched off with a warning; the others go on.
+
+### `MOD.off(event, fn=None) -> bool`
+
+Stops listening (to `fn` only, or every function of yours for that event).
+
+### `scmk.emit(name, **data) -> e`
+
+Sends your own event to the mods listening. Name it with your mod id: `scmk.emit("MyMod.boss_beaten", boss=enemy)`.
+
+### `scmk.game.in_game() -> bool`
+
+A playthrough runs (not the main menu, not a gallery replay).
+
+### `scmk.game.hero`
+
+The heroine, or None outside a playthrough.
+
+### `scmk.game.day`
+
+The day number, or None outside a playthrough.
+
+### `scmk.game.in_battle() -> bool`
+
+A battle is on screen.
+
+### `scmk.game.normal_difficulty() -> bool`
+
+True on normal difficulty, False on hard or outside a playthrough.
+
+### `scmk.game.can_save() -> bool`
+
+Saving is allowed here and now, by the game's rules (normal difficulty, not in a replay or a menu).
+
+## Data mods (scmk.json)
+
+_From `SCModKit/scmk_70_datamods.rpy`._
+
+### `scmk_json_check(text, known_events=None) -> (data, errors)`
+
+Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it.

@@ -1,29 +1,17 @@
-# SC Mod Kit API (0.1.0)
+# SC Mod Kit by topic (0.2.0)
 
-## Picture-only mods: no code needed
-
-If your mod only replaces pictures, you don't need the kit or any code. The game puts every enabled mod folder on its search path, so a file in your mod with the same path as the game's file replaces it:
-
-```
-mods/MyPics/
-  mod.json                                  {"name": "My Pics", "version": "1.0", "author": "you"}
-  README.txt                                shown as the description in Modifications
-  images/scenes/battle/attack_0_25.png      replaces the game's picture
-```
-
-Two optional extras:
-- **Version warning:** to warn players when the game updates and your pictures may no longer match, add one small `.rpy` (your mod then also shows on the kit's Mods tab):
-  ```python
-  init 10 python:
-      MYPICS = scmk.register("MyPics", version="1.0", game="==0.15")
-  ```
-- **On/off switch:** to let players switch your pictures in the game without unticking the mod, keep them under `assets/<YourId>/` and use `MYMOD.swap_file` (below, in Files). The template `template/MyPictures` does it for every picture in a folder.
-
-Everything below is for mods with code.
+How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
 ## Basics
 
-The kit runs at `init -900`. Use it from `init -899` or later.
+The kit gets ready at `init -900` (see [How a mod loads](LIFECYCLE.md)). Use it from `init -899` or later; the template uses `init 10`. Always check that it's there, so your mod still loads without it:
+
+```python
+init 10 python:
+    if "scmk" in globals():
+        MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15")
+        ...
+```
 
 Everything in `init python` shares one namespace with the game and with every other mod, so prefix your own names (`mymod_...`, `MYMOD_...`). A test mod that named a variable `_p` replaced Ren'Py's own `_p()`, and the game crashed at start-up.
 
@@ -31,8 +19,9 @@ Everything in `init python` shares one namespace with the game and with every ot
 
 ```python
 init 10 python:
-    MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15",
-                          needs={"Raise Arms": ">=1.0"})   # optional
+    if "scmk" in globals():
+        MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15",
+                              needs={"Raise Arms": ">=1.0"})   # optional
 ```
 
 - **id**: use your mod folder name (letters, digits, `_` and `-`).
@@ -49,6 +38,19 @@ init 10 python:
 | `scmk.has_label("some_label")` | the game has this label |
 | `scmk.has_replay("some_entry")` | the gallery has this entry (content only some builds have) |
 | `scmk.version_ok(have, spec)` | compare versions yourself |
+| `scmk.game.in_game()` | a playthrough runs (not the main menu, not a gallery replay) |
+| `scmk.game.hero`, `scmk.game.day` | the heroine and the day, or None outside a playthrough |
+| `scmk.game.in_battle()`, `scmk.game.normal_difficulty()`, `scmk.game.can_save()` | |
+
+## Events
+
+```python
+def mymod_after_orgasm(e):
+    e.hero.stamina += 50
+MYMOD.on("orgasm", mymod_after_orgasm)
+```
+
+`game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `orgasm`, `label`, and your own (`scmk.emit("MyMod.thing", ...)`). See [Events](EVENTS.md).
 
 ## Logs, warnings, the error guard
 
@@ -103,11 +105,28 @@ def mymod_apply_status(original, self, status):
     return result
 MYMOD.wrap(Hero, "apply_status", mymod_apply_status)
 MYMOD.wrap(store, "some_function", fn)      # store functions too
+MYMOD.unwrap(Hero, "apply_status")          # off again
 ```
 
-- Every mod's hook runs, in the order they were added. The Mods tab lists functions changed by more than one mod.
-- If your hook raises before it called `original`, the kit switches that hook off, calls `original` instead, logs it and warns.
-- Static and class methods and properties are not supported.
+- Every mod's hook runs; the newest first. `before=["OtherMod"]` / `after=["OtherMod"]` place yours. The Mods tab lists functions changed by more than one mod.
+- Methods, static and class methods, properties, store and Ren'Py functions.
+- If your hook raises, the kit switches that hook off, calls `original` instead, logs it and warns. Errors from inside `original` (the game's) pass through.
+
+See [Hooks](HOOKS.md).
+
+## Screens
+
+```python
+MYMOD.attach_screen("load", "mymod_button")              # yours on top of the game's, while it shows
+MYMOD.replace_screen("preferences", "mymod_preferences")  # yours instead (one mod per screen)
+page.custom("mymod_row", key="mymod_color")               # your own row on your settings page
+MYMOD.tab("mymod_tab")                                    # your own screen at the bottom of your tab
+```
+
+See [Screens](SCREENS.md).
+
+## Data mods and code together
+A coded mod can have an `scmk.json` too: its settings, rules, numbers, texts and pictures are set up by the kit before your code runs, and `scmk.register(...)` in your code gives you the same mod. See [Numbers and rules](../nocode/NUMBERS_AND_RULES.md).
 
 ## Keys
 
@@ -194,4 +213,4 @@ if MYMOD_LOCK.ready():
     pic = MYMOD_LOCK.image("assets/MyMod/extra/f00.webp")     # reads f00.webp.gmx in memory
 ```
 
-Lock the files in your release with `tools/scmk_pack.py lock` (see [RECIPES.md](RECIPES.md)). Lock and gate paid content, never use this to unlock it (see WHY.md).
+Lock the files in your release with `tools/scmk_pack.py lock` (see [RECIPES.md](RECIPES.md)). Lock and gate paid content, never use this to unlock it (see [WHY.md](../WHY.md)).

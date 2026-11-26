@@ -2,21 +2,20 @@
 # secondwind_10.rpy  (Second Wind, the SC Mod Kit tutorial mod)
 #=============================================================================
 # After an orgasm in battle the heroine catches her breath: she gets some stamina back.
-# Made in docs/TUTORIAL.md, step by step.
+# Made in docs/code/TUTORIAL.md, step by step. examples/SecondWindNoCode is the same mod without code.
 
 init 10 python:
 
     if "scmk" in globals():
-        SECONDWIND = scmk.register("SecondWind", version="0.1.0", game=">=0.15")
+        SECONDWIND = scmk.register("SecondWind", version="0.2.0", game=">=0.15")
 
-        def secondwind_apply_status(original, self, status):
-            applied = original(self, status)
-            if SECONDWIND.get("secondwind_on") and self is hero and status.key == orgasm_status.key:
-                amount = SECONDWIND.get("secondwind_stamina")
-                self.stamina += amount
-                SECONDWIND.save_set("count", SECONDWIND.save_get("count", 0) + 1)
-                SECONDWIND.log("orgasm: +{} stamina (second wind number {})".format(amount, SECONDWIND.save_get("count")))
-            return applied
+        def secondwind_after_orgasm(e):
+            if not SECONDWIND.get("secondwind_on"):
+                return
+            amount = SECONDWIND.get("secondwind_stamina")
+            e.hero.stamina += amount
+            SECONDWIND.save_set("count", SECONDWIND.save_get("count", 0) + 1)
+            SECONDWIND.log("orgasm: +{} stamina (second wind number {})".format(amount, SECONDWIND.save_get("count")))
 
         @SECONDWIND.init
         def secondwind_setup():
@@ -27,4 +26,4 @@ init 10 python:
             page.slider("secondwind_stamina", "Stamina back", 0, 300, step=25, default=100,
                         show_if="secondwind_on", at_once=True,
                         tip="Stamina is her health in battle. She can't go over her maximum.")
-            SECONDWIND.wrap(Hero, "apply_status", secondwind_apply_status)
+            SECONDWIND.on("orgasm", secondwind_after_orgasm)

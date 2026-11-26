@@ -8,6 +8,7 @@ registration, warnings in plain words, hooks, keys, texts, the lock, file swaps,
 the update check and the new-mod generator. The window and the game itself are tested with tools/scmk_test.
 """
 import io
+import json
 import os
 import pickle
 import re
@@ -16,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import types
+import zipfile
 import unittest
 import zlib
 
@@ -41,8 +43,7 @@ def _write(path, data):
         f.write(data)
 
 
-KIT_FILES = ["scmk_05_texts.rpy", "scmk_00_core.rpy", "scmk_15_hooks.rpy", "scmk_20_keys.rpy",
-             "scmk_25_text.rpy", "scmk_30_lock.rpy", "scmk_35_swap.rpy", "scmk_50_data.rpy"]
+KIT_FILES = sorted(f for f in os.listdir(KIT) if f.startswith("scmk_") and f.endswith(".rpy"))
 
 
 def python_blocks(path):
@@ -74,8 +75,11 @@ def make_renpy(tmp, files=None):
     config = types.SimpleNamespace(
         keymap={"profile_once": ["K_F8"], "game_menu": ["K_ESCAPE"]}, underlay=[], start_interact_callbacks=[],
         interact_callbacks=[], periodic_callbacks=[], start_callbacks=[], after_load_callbacks=[],
-        basedir=tmp, file_open_callback=None, version="0.15", developer=False)
-    store = types.SimpleNamespace(persistent=Persistent(), NOT_FOUND_TRANSLATE="Translation not found")
+        label_callbacks=[], label_overrides={}, basedir=tmp, gamedir=os.path.join(tmp, "game"),
+        file_open_callback=None, version="0.15", developer=False, exception_handler=None, has_autosave=False,
+        autosave_slots=10, image_cache_size_mb=400, predict_statements=32, save=True)
+    store = types.SimpleNamespace(persistent=Persistent(), NOT_FOUND_TRANSLATE="Translation not found",
+                                  main_menu=True, _in_replay=None)
 
     class FakeFile(io.BytesIO):
         pass
@@ -88,8 +92,31 @@ def make_renpy(tmp, files=None):
         Displayable=object, Render=lambda w, h: None, IgnoreEvent=Exception,
         loader=types.SimpleNamespace(load=lambda p: FakeFile(files[p])),
         show_screen=lambda *a, **k: None, get_screen=lambda name: None, has_label=lambda l: l == "start",
+        hide_screen=lambda *a, **k: None, has_screen=lambda name: False, context_nesting_level=lambda: 0,
+        force_autosave=lambda *a, **k: None, pause=lambda *a, **k: None,
+        game=types.SimpleNamespace(CONTROL_EXCEPTIONS=(ControlFlow,),
+                                   preferences=types.SimpleNamespace(gl_framerate=None, gl_powersave="auto")),
     )
+    renpy.renpy = renpy
     return renpy, config, store
+
+
+class ControlFlow(Exception):
+    """Stands in for Ren'Py's jumps and returns (renpy.game.CONTROL_EXCEPTIONS)."""
+
+
+class _Base1(object):
+    pass
+
+
+class _Base2(object):
+    pass
+
+
+class _Styles(object):
+    def __init__(self):
+        self.default = types.SimpleNamespace(font="DejaVuSans.ttf")
+        self.button_text = types.SimpleNamespace(font="DejaVuSans.ttf")
 
 
 def load_kit(files=None, active=None):
@@ -105,8 +132,11 @@ def load_kit(files=None, active=None):
         setattr(pygame, n, 100 + i)
     pygame.KEYDOWN, pygame.KMOD_CTRL, pygame.KMOD_ALT, pygame.KMOD_SHIFT = 1, 2, 4, 8
     sys.modules["pygame_sdl2"] = pygame
+    renpy.style = types.SimpleNamespace(styles={})
     ns = {"renpy": renpy, "config": config, "persistent": store.persistent, "store": store,
-          "Image": lambda p: ("Image", p), "Null": lambda: ("Null",), "im": types.SimpleNamespace(Data=lambda d, n: ("Data", n, d))}
+          "Image": lambda p: ("Image", p), "Null": lambda: ("Null",), "im": types.SimpleNamespace(Data=lambda d, n: ("Data", n, d)),
+          "BarValue": _Base1, "DictEquality": _Base2, "style": _Styles(), "Style": lambda base: types.SimpleNamespace(),
+          "DictInputValue": lambda d, key, **kw: types.SimpleNamespace(d=d, key=key)}
     blocks = []
     for fn in KIT_FILES:
         for prio, code in python_blocks(os.path.join(KIT, fn)):
@@ -186,7 +216,7 @@ class Hooks(unittest.TestCase):
         self.assertEqual(Target().go(3), 7)
         infos = k["SCMK_HOOKS"]
         self.assertFalse(infos[1].active)
-        self.assertEqual(k["_scmk_hooks_report"](), [("Target.go", ["A", "B"])])
+        self.assertEqual(k["_scmk_hooks_report"](), [("Target.go", ["B", "A"])])     # in the order they run
 
     def test_inherited_method(self):
         k = load_kit()
@@ -211,8 +241,135 @@ class Hooks(unittest.TestCase):
             def s():
                 return 1
         self.assertFalse(m.wrap(T, "nope", lambda o: o()))
-        self.assertFalse(m.wrap(T, "s", lambda o: o()))
-        self.assertEqual(len(m.warnings), 1)         # the same plain warning once
+        self.assertEqual(len(m.warnings), 1)         # a plain warning
+        self.assertTrue(m.wrap(T, "s", lambda o: o() + 1))
+        self.assertEqual(T.s(), 2)
+        self.assertEqual(T().s(), 2)
+
+    def test_class_method_and_property(self):
+        k = load_kit()
+        m = k["scmk"].register("A")
+
+        class T(object):
+            base = 10
+
+            @classmethod
+            def make(cls, x):
+                return cls.base + x
+
+            @property
+            def size(self):
+                return 3
+        self.assertTrue(m.wrap(T, "make", lambda original, cls, x: original(cls, x) * 2))
+        self.assertTrue(m.wrap(T, "size", lambda original, self: original(self) + 1))
+        self.assertEqual(T.make(1), 22)
+        self.assertEqual(T().size, 4)
+
+    def test_unwrap_and_order(self):
+        k = load_kit()
+        a, b, c = [k["scmk"].register(n) for n in ("A", "B", "C")]
+
+        class Base(object):
+            def go(self):
+                return ""
+
+        class T(Base):
+            pass
+        a.wrap(T, "go", lambda o, s: o(s) + "a")
+        b.wrap(T, "go", lambda o, s: o(s) + "b")               # newest runs first: b's original is a's
+        c.wrap(T, "go", lambda o, s: o(s) + "c", after=["A"])  # runs after A, inside it
+        self.assertEqual(T().go(), "cab")
+        self.assertEqual(k["_scmk_hooks_report"](), [("T.go", ["B", "A", "C"])])
+        for mod in (a, b, c):
+            self.assertTrue(mod.unwrap(T, "go"))
+        self.assertNotIn("go", T.__dict__)                    # the inherited method shows again
+        self.assertEqual(T().go(), "")
+
+    def test_errors_from_the_game_pass_through(self):
+        k = load_kit()
+        m = k["scmk"].register("A")
+
+        class T(object):
+            def go(self, how):
+                if how == "jump":
+                    raise ControlFlow("jump")
+                raise KeyError("the game's own bug")
+        m.wrap(T, "go", lambda original, self, how: original(self, how))
+        with self.assertRaises(ControlFlow):
+            T().go("jump")
+        with self.assertRaises(KeyError):
+            T().go("bug")
+        hook = [h for h in k["SCMK_HOOKS"] if h.mod == "A"][0]
+        self.assertTrue(hook.active)                          # not the hook's fault: it stays on
+        self.assertEqual(m.warnings, [])
+
+
+class Events(unittest.TestCase):
+    def test_order_errors_and_custom(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        seen = []
+        a.on("A.hello", lambda e: seen.append(("a", e.who)))
+
+        def broken(e):
+            raise ValueError("x")
+        b.on("A.hello", broken)
+        b.on("A.hello", lambda e: seen.append(("b", e.who)))
+        k["scmk"].emit("A.hello", who=1)
+        k["scmk"].emit("A.hello", who=2)
+        self.assertEqual(seen, [("a", 1), ("b", 1), ("a", 2), ("b", 2)])
+        self.assertEqual(len(b.warnings), 1)
+
+    def test_orgasm_from_the_game(self):
+        k = load_kit()
+        store = k["store"]
+
+        class Status(object):
+            def __init__(self, key):
+                self.key = key
+
+        class Hero(object):
+            def apply_status(self, status):
+                return True
+        store.Hero, store.orgasm_status = Hero, Status("orgasm")
+        store.hero = Hero()
+        m = k["scmk"].register("A")
+        got = []
+        m.on("orgasm", lambda e: got.append(e.status.key))
+        m.on("status_gained", lambda e: got.append(("any", e.status.key, e.hero)))
+        k["SCMK_EVENT_STATE"]["ready"] = True
+        for ev in list(k["SCMK_LISTENERS"]):
+            k["_scmk_ev_install"](ev)
+        store.hero.apply_status(Status("tired"))
+        store.hero.apply_status(Status("orgasm"))
+        Hero().apply_status(Status("orgasm"))                 # not the heroine
+        self.assertEqual(got, [("any", "tired", True), ("any", "orgasm", True), "orgasm", ("any", "orgasm", False)])
+
+
+class GamePage(unittest.TestCase):
+    def test_page_and_saving_rules(self):
+        k = load_kit()
+        page = k["scmk"].me.page
+        keys = [i.key for i in page.items if i.key]
+        for key in ("scmk_g_crash", "scmk_g_autosave", "scmk_g_pauses", "scmk_g_cache"):
+            self.assertIn(key, keys)
+        store = k["store"]
+        self.assertFalse(k["scmk_can_save"]())                # main menu
+        store.main_menu = False
+        store.game = types.SimpleNamespace(is_normal_difficulty=lambda: False)
+        self.assertFalse(k["scmk_can_save"]())                # hard: the game has no saves there
+        store.game = types.SimpleNamespace(is_normal_difficulty=lambda: True)
+        self.assertTrue(k["scmk_can_save"]())
+        store._in_replay = "some_label"
+        self.assertFalse(k["scmk_can_save"]())
+
+    def test_crash_blame(self):
+        k = load_kit(active={"SCModKit": {"name": "SC Mod Kit"}, "Pics": {"name": "Pics"}})
+        blame = k["scmk_blame"]
+        self.assertEqual(blame(["game/script.rpy", "mods/Pics/pics.rpy"]), "Pics")
+        self.assertEqual(blame(["mods/Pics/pics.rpy", "game/source/core/battle.rpy"]), "Pics")   # a mod called the game
+        self.assertIsNone(blame(["game/script.rpy", "renpy/display/core.py"]))                     # the game's own
+        self.assertIsNone(blame(["mods/SCModKit/scmk_15_hooks.rpy", "game/source/core/battle.rpy"]))  # passed through the kit
 
 
 class Keys(unittest.TestCase):
@@ -258,6 +415,161 @@ class Texts(unittest.TestCase):
             for key, value in d.items():
                 self.assertEqual(set(re.findall(r"{(\w+)}", value)), set(re.findall(r"{(\w+)}", texts["en"][key])),
                                  "{} {}".format(lang, key))
+
+
+class DataMods(unittest.TestCase):
+    def setUp(self):
+        self.k = load_kit()
+        self.check = self.k["scmk_json_check"]
+
+    def test_mistakes_in_plain_words(self):
+        data, errors = self.check('{\n  "game": ">=0.15",\n  "settings": [\n    {"toggle": "a_on", "label": "On"}\n    {"note": "x"}\n  ]\n}')
+        self.assertIsNone(data)
+        self.assertEqual(errors, ["line 5: a comma is missing (between two entries, after a value)"])
+        data, errors = self.check('{"version": "1.0", "rules": [{"on": "battle_won", "add": {"stamina": "$nope"}}]}')
+        text = " | ".join(errors)
+        self.assertIn("goes in mod.json", text)
+        self.assertIn("\"on\" is when it happens", text)
+        self.assertIn("\"nope\" is not a setting", text)
+        _, errors = self.check('{"settings": [{"slider": "s", "label": "S", "min": 5, "max": 1}]}')
+        self.assertIn("min smaller than max", errors[0])
+        _, errors = self.check('{"numbers": {"lowercase_name": 1}}')
+        self.assertIn("CAPITALS", errors[0])
+
+    def test_every_shipped_file_is_right(self):
+        for root, _, files in os.walk(REPO):
+            if "scmk.json" in files and ".git" not in root:
+                data, errors = self.check(_read(os.path.join(root, "scmk.json"), "utf-8"))
+                self.assertEqual(errors, [], root)
+                self.assertIsInstance(data, dict)
+
+    def test_rules_change_the_heroine(self):
+        k = self.k
+        store = k["store"]
+
+        class Status(object):
+            def __init__(self, key):
+                self.key = key
+
+        class Hero(object):
+            stamina, energy = 100, 50
+
+            def apply_status(self, status):
+                return True
+        store.Hero, store.orgasm_status, store.hero = Hero, Status("orgasm"), Hero()
+        store.main_menu = False
+        store.game = types.SimpleNamespace(is_normal_difficulty=lambda: True, day=1)
+        k["renpy"].random = types.SimpleNamespace(random=lambda: 0.5)
+        data, errors = self.check(json.dumps({
+            "settings": [{"toggle": "t_on", "label": "On"}, {"slider": "t_n", "label": "N", "min": 0, "max": 99, "default": 30}],
+            "rules": [{"on": "orgasm", "if": "t_on", "add": {"stamina": "$t_n"}, "mult": {"energy": 0.5}},
+                      {"on": "orgasm", "if": "!t_on", "set": {"stamina": 1}}]}))
+        self.assertEqual(errors, [])
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "Data"))
+        _write(os.path.join(tmp, "Data", "scmk.json"), json.dumps(data).encode("utf-8"))
+        m = k["_scmk_data_load"]("Data", {"path": os.path.join(tmp, "Data"), "version": "1.0", "name": "Data"})
+        self.assertTrue(m.enabled)
+        k["SCMK_EVENT_STATE"]["ready"] = True
+        k["_scmk_ev_install"]("orgasm")
+        store.hero.apply_status(Status("orgasm"))
+        self.assertEqual((store.hero.stamina, store.hero.energy), (130, 25))
+        store.persistent.t_on = False
+        store.hero.apply_status(Status("orgasm"))
+        self.assertEqual(store.hero.stamina, 1)
+
+
+class ModMaker(unittest.TestCase):
+    def test_same_files_as_the_generator(self):
+        k = load_kit()
+        import subprocess
+        out = tempfile.mkdtemp()
+        for tpl in ("NoCodeRules", "NoCodeBalance", "NoCodePictures"):
+            mod_id = "Made" + tpl[6:]
+            r = subprocess.run([sys.executable, "-I", os.path.join(TOOLS, "scmk_new.py"), mod_id, "--from", tpl,
+                                "--author", "Ann", "--out", out], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            made = k["scmk_maker_files"](tpl, mod_id, author="Ann")
+            on_disk = {}
+            for root, _, fs in os.walk(os.path.join(out, mod_id)):
+                for f in fs:
+                    full = os.path.join(root, f)
+                    on_disk[os.path.relpath(full, os.path.join(out, mod_id)).replace(os.sep, "/")] = _read(full, "utf-8")
+            self.assertEqual(made, on_disk, tpl)
+            self.assertEqual(self_check(k, made["scmk.json"]), [])
+        shutil.rmtree(out, ignore_errors=True)
+
+    def test_templates_copy_is_current(self):
+        import subprocess
+        r = subprocess.run([sys.executable, "-I", os.path.join(TOOLS, "scmk_maker_sync.py"), "--check"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_bad_names(self):
+        k = load_kit()
+        tmp = tempfile.mkdtemp()
+        with self.assertRaises(ValueError):
+            k["scmk_maker_make"]("NoCodeRules", "", "", "me", tmp)
+        k["scmk_maker_make"]("NoCodeRules", "Mine", "", "me", tmp)
+        with self.assertRaises(ValueError):
+            k["scmk_maker_make"]("NoCodeRules", "Mine", "", "me", tmp)
+
+
+class DesktopApp(unittest.TestCase):
+    """The Mod Maker app's logic (its window is checked by hand)."""
+
+    def test_make_edit_check_zip_install(self):
+        sys.path.insert(0, os.path.join(TOOLS, "SCModMaker"))
+        import scmk_maker_core as core
+        sys.path.pop(0)
+        out = tempfile.mkdtemp()
+        m = core.Mod(core.new_mod("NoCodeRules", "AppTest", "App Test", "Ann", out))
+        self.assertEqual(m.check(), [])
+        m.rules().append({"on": "battle_end", "won": True, "add": {"energy": 5}})
+        m.texts("ru")["ui.x"] = "y"
+        self.assertEqual(m.check(), [])
+        m.save()
+        self.assertEqual(core.Mod(m.folder).clean(), m.clean())
+        m.rules().append({"on": "sunrise"})
+        self.assertTrue(m.check())
+        with self.assertRaises(ValueError):          # the zip refuses a mod with mistakes on disk
+            m.save()
+            core.release_zip(m.folder, out)
+        m.rules().pop()
+        m.save()
+        z = core.release_zip(m.folder, out)
+        self.assertIn("AppTest/scmk.json", zipfile.ZipFile(z).namelist())
+        game = os.path.join(out, "game")
+        os.makedirs(game)
+        _write(os.path.join(game, "Game.exe"), b"")
+        core.install(m.folder, game)
+        self.assertEqual(json.loads(_read(os.path.join(game, "mods", "enabled.json"), "utf-8")), ["AppTest", "SCModKit"])
+        shutil.rmtree(out, ignore_errors=True)
+
+
+def self_check(k, text):
+    return k["scmk_json_check"](text)[1]
+
+
+class Reference(unittest.TestCase):
+    def test_every_doc_link_works(self):
+        bad = []
+        for root, dirs, files in os.walk(REPO):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            for f in files:
+                if f.endswith(".md"):
+                    p = os.path.join(root, f)
+                    for m in re.finditer(r"\]\(([^)#]+?)(#[^)]*)?\)", _read(p, "utf-8")):
+                        link = m.group(1)
+                        if not link.startswith("http") and not os.path.exists(os.path.normpath(os.path.join(root, link))):
+                            bad.append("{}: {}".format(os.path.relpath(p, REPO), link))
+        self.assertEqual(bad, [])
+
+    def test_up_to_date_and_complete(self):
+        import scmk_docs
+        text, missing = scmk_docs.build()
+        self.assertEqual(missing, [])
+        self.assertEqual(_read(scmk_docs.OUT, "utf-8"), text, "run python -I tools/scmk_docs.py")
 
 
 class Lock(unittest.TestCase):
@@ -347,8 +659,9 @@ class NewMod(unittest.TestCase):
     def test_every_template(self):
         out = tempfile.mkdtemp()
         import subprocess
-        for tpl in ("MyMod", "MyPictures", "MyTweak", "MyTranslation", "MyAddon"):
-            new_id = "Gen" + tpl[2:]
+        for tpl in ("MyMod", "MyPictures", "MyTweak", "MyTranslation", "MyAddon",
+                    "NoCodePictures", "NoCodeBalance", "NoCodeRules"):
+            new_id = "Gen" + tpl[2:] if tpl.startswith("My") else "GenNC" + tpl[6:]
             r = subprocess.run([sys.executable, "-I", os.path.join(TOOLS, "scmk_new.py"), new_id, "--from", tpl,
                                 "--out", out], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)

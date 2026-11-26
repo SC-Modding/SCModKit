@@ -45,7 +45,7 @@ init -900 python:
         for m in scmk.mods.values():
             if m.folder and folder and m.folder == folder:
                 if m is scmk.me:
-                    return "_mods"
+                    return m.id if m.page is not None else "_mods"
                 return m.id if m.page is not None else None
         return None
 

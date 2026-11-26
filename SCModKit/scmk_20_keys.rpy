@@ -13,6 +13,11 @@
 #
 # Key names are Ren'Py's: "K_F8", "K_SLASH", "K_a", "shift_K_F8", "ctrl_K_s".
 
+## api-section: Keys
+## api: MOD.key(name, default, action, label=None) -> key
+## Asks for a key. `default` is a Ren'Py key name (`"K_F8"`, `"K_SLASH"`, `"shift_K_F8"`, `"ctrl_K_s"`), `action` a function with no arguments, `label` the text on the Keys page (text, or a function giving it, to follow the language).
+## When two mods want the same key, the first in load order keeps it and the other gets none until the player picks one on the Keys page.
+
 init -900 python:
 
     if persistent._scmk_keys is None:

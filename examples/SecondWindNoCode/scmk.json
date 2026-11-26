@@ -1,0 +1,57 @@
+{
+  "game": ">=0.15",
+  "title": {
+    "en": "Second Wind",
+    "ru": "Второе дыхание",
+    "de": "Zweiter Atem",
+    "fr": "Second souffle",
+    "es": "Segundo aliento",
+    "zh-Hans": "第二口气"
+  },
+  "settings": [
+    {
+      "toggle": "secondwind_on",
+      "label": {
+        "en": "Second wind after an orgasm",
+        "ru": "Второе дыхание после оргазма"
+      },
+      "default": true,
+      "tip": {
+        "en": "After an orgasm in battle she gets some stamina back.",
+        "ru": "После оргазма в бою она восстанавливает часть выносливости."
+      }
+    },
+    {
+      "section": {
+        "en": "How much",
+        "ru": "Сколько"
+      },
+      "show_if": "secondwind_on"
+    },
+    {
+      "slider": "secondwind_stamina",
+      "label": {
+        "en": "Stamina back",
+        "ru": "Выносливость"
+      },
+      "min": 0,
+      "max": 300,
+      "step": 25,
+      "default": 100,
+      "show_if": "secondwind_on",
+      "tip": {
+        "en": "Stamina is her health in battle. She can't go over her maximum.",
+        "ru": "Выносливость — её здоровье в бою. Выше максимума не поднимется."
+      }
+    }
+  ],
+  "rules": [
+    {
+      "on": "orgasm",
+      "if": "secondwind_on",
+      "add": {
+        "stamina": "$secondwind_stamina"
+      }
+    }
+  ]
+}

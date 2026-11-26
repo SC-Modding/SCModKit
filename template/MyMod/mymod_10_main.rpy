@@ -6,7 +6,7 @@
 #    Everything in init python shares one namespace with the game and every other mod, so keep your prefix.
 # 2. Change the texts in translation/en/mod_MyMod.json (add translation/<lang>/ for other languages).
 # 3. Put your code in mymod_setup() below. If it raises, only your mod is switched off, with a notice.
-# Docs: GETTING_STARTED.md, API.md and RECIPES.md in the kit's docs folder.
+# Docs: docs/START_HERE.md, then docs/code/ (GETTING_STARTED.md, API.md, RECIPES.md) and docs/reference/.
 
 init 10 python:
 

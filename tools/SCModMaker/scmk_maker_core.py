@@ -1,0 +1,246 @@
+"""SC Mod Maker, the part without a window: read, check, save, install and zip a data mod.
+
+The window (SCModMaker.pyw) uses these; the self-tests too. The checker is the kit's own
+(scmk_json_check in SCModKit/scmk_70_datamods.rpy), so the app and the game always agree.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import textwrap
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# in the .exe the kit's files are next to the program (PyInstaller unpacks them to sys._MEIPASS)
+BASE = getattr(sys, "_MEIPASS", os.path.normpath(os.path.join(HERE, "..", "..")))
+KIT_DIR = os.path.join(BASE, "SCModKit")
+TOOLS_DIR = os.path.join(BASE, "tools")
+TEMPLATE_DIR = os.path.join(BASE, "template")
+SETTINGS_FILE = os.path.join(os.path.expanduser("~"), ".scmk_maker.json")
+
+LANGS = ["en", "ru", "de", "fr", "es", "zh-Hans"]
+# the heroine's numbers a rule can change (the game index lists them all)
+TARGETS = ["stamina", "energy", "willpower", "arousal", "corruption", "fatigue", "momentum",
+           "max_stamina", "max_energy", "max_willpower", "game.day"]
+OPS = ["add", "sub", "set", "mult"]
+
+
+def _read(path):
+    with open(path, encoding="utf-8-sig") as f:
+        return f.read()
+
+
+def _write(path, text):
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+# ---- the kit's checker ----------------------------------------------------------
+_CHECKER = {}
+
+
+def checker():
+    """The kit's scmk_json_check and its lists of events and effects."""
+    if not _CHECKER:
+        text = _read(os.path.join(KIT_DIR, "scmk_70_datamods.rpy"))
+        m = re.search(r"^init -900 python:\n(.*?)(?=^\S)", text, re.M | re.S)
+        ns = {}
+        exec(compile(textwrap.dedent(m.group(1)), "scmk_70_datamods.rpy", "exec"), ns)
+        _CHECKER.update(check=ns["scmk_json_check"], events=list(ns["SCMK_DATA_EVENTS"]),
+                        effects=list(ns["SCMK_DATA_EFFECTS"]))
+    return _CHECKER
+
+
+def check_text(text):
+    data, errors = checker()["check"](text)
+    return data, errors
+
+
+# ---- a mod on disk ----------------------------------------------------------------
+class Mod(object):
+    """A mod folder: mod.json (name, author, version) and scmk.json (everything else)."""
+
+    def __init__(self, folder):
+        self.folder = os.path.abspath(folder)
+        self.id = os.path.basename(self.folder)
+        mj = os.path.join(self.folder, "mod.json")
+        self.info = json.loads(_read(mj)) if os.path.isfile(mj) else {"name": self.id, "author": "", "version": "0.1.0"}
+        sj = os.path.join(self.folder, "scmk.json")
+        self.data = json.loads(_read(sj)) if os.path.isfile(sj) else {"game": ">=0.15"}
+
+    # -- reading parts, always as lists/dicts
+    def settings(self):
+        return self.data.setdefault("settings", [])
+
+    def rules(self):
+        return self.data.setdefault("rules", [])
+
+    def numbers(self):
+        return self.data.setdefault("numbers", {})
+
+    def texts(self, lang):
+        return self.data.setdefault("texts", {}).setdefault(lang, {})
+
+    def toggles(self):
+        return [s["toggle"] for s in self.data.get("settings", []) if "toggle" in s]
+
+    def setting_names(self):
+        return [s[k] for s in self.data.get("settings", []) for k in ("toggle", "slider", "choice") if k in s]
+
+    def clean(self):
+        """The data without empty parts, as it is saved."""
+        out = {}
+        for k, v in self.data.items():
+            if v in ({}, [], None, ""):
+                continue
+            if k == "texts":
+                v = {lang: t for lang, t in v.items() if t}
+                if not v:
+                    continue
+            if k == "numbers" and list(v) == ["switch"]:
+                continue
+            out[k] = v
+        return out
+
+    def json_text(self):
+        return json.dumps(self.clean(), ensure_ascii=False, indent=2) + "\n"
+
+    def check(self):
+        return check_text(self.json_text())[1]
+
+    def save(self):
+        _write(os.path.join(self.folder, "mod.json"), json.dumps(self.info, ensure_ascii=False, indent=2) + "\n")
+        _write(os.path.join(self.folder, "scmk.json"), self.json_text())
+
+    def picture_files(self):
+        pics = self.data.get("pictures")
+        sub = pics.get("folder", "images") if isinstance(pics, dict) else "images"
+        root = os.path.join(self.folder, "assets", self.id, sub)
+        out = []
+        for r, _, fs in os.walk(root):
+            for f in fs:
+                if not f.lower().endswith((".txt", ".md")):
+                    out.append(os.path.relpath(os.path.join(r, f), root).replace(os.sep, "/"))
+        return root, sorted(out)
+
+
+def new_mod(template, mod_id, name, author, out):
+    """Makes a mod from a template (the same as tools/scmk_new.py). Returns its folder."""
+    sys.path.insert(0, TOOLS_DIR)
+    try:
+        import scmk_new
+    finally:
+        sys.path.pop(0)
+    scmk_new.TEMPLATES = TEMPLATE_DIR
+    dst, made, left = scmk_new.make_mod(template, mod_id, name or None, author or "you", out)
+    return dst
+
+
+# ---- rules in words (for the list) --------------------------------------------------
+EVENT_WORDS = {"game_start": "a new game starts", "game_load": "a save is loaded", "map": "she is back on the map",
+               "new_day": "a new day begins", "battle_start": "a battle starts", "battle_end": "a battle ends",
+               "status_gained": "she gets a status", "orgasm": "she has an orgasm"}
+
+
+def rule_words(r):
+    when = EVENT_WORDS.get(r.get("on"), r.get("on", "?"))
+    extra = []
+    if "status" in r:
+        extra.append("status " + r["status"])
+    if "won" in r:
+        extra.append("won" if r["won"] else "lost")
+    conds = r.get("if", [])
+    for c in (conds if isinstance(conds, list) else [conds]):
+        extra.append(("while {} is off" if c.startswith("!") else "while {} is on").format(c.lstrip("!")))
+    if "chance" in r:
+        extra.append("{}% of the time".format(r["chance"]))
+    changes = []
+    for op in OPS:
+        for t, v in r.get(op, {}).items():
+            changes.append("{} {} {}".format(op, t, v))
+    if r.get("give_status"):
+        g = r["give_status"]
+        changes.append("give " + (", ".join(g) if isinstance(g, list) else g))
+    if r.get("notify"):
+        changes.append("show a notice")
+    return "when {}{}: {}".format(when, " ({})".format(", ".join(extra)) if extra else "", "; ".join(changes) or "nothing")
+
+
+# ---- the game ------------------------------------------------------------------------
+def load_settings():
+    try:
+        return json.loads(_read(SETTINGS_FILE))
+    except Exception:
+        return {}
+
+
+def save_settings(d):
+    try:
+        _write(SETTINGS_FILE, json.dumps(d, indent=2))
+    except Exception:
+        pass
+
+
+def game_exe(game):
+    exes = [f for f in os.listdir(game) if f.lower().endswith(".exe") and "python" not in f.lower()]
+    return os.path.join(game, sorted(exes, key=len)[0]) if exes else None
+
+
+def install(mod_folder, game):
+    """Copies the mod into the game's mods folder and switches it (and SC Mod Kit) on.
+    Returns a list of what happened, in words."""
+    said = []
+    mods = os.path.join(game, "mods")
+    if not os.path.isdir(game) or not game_exe(game):
+        raise ValueError("this is not a game folder (no .exe in it): " + game)
+    os.makedirs(mods, exist_ok=True)
+    mod_id = os.path.basename(os.path.abspath(mod_folder))
+    dst = os.path.join(mods, mod_id)
+    if os.path.abspath(dst) != os.path.abspath(mod_folder):
+        if os.path.isdir(dst):
+            shutil.rmtree(dst)
+        shutil.copytree(mod_folder, dst, ignore=shutil.ignore_patterns(".git", "*.rpyc", "__pycache__", "mod_logs"))
+        said.append("copied {} into the game's mods folder".format(mod_id))
+    if not os.path.isdir(os.path.join(mods, "SCModKit")):
+        if os.path.isdir(KIT_DIR):
+            shutil.copytree(KIT_DIR, os.path.join(mods, "SCModKit"), ignore=shutil.ignore_patterns("*.rpyc", "__pycache__"))
+            said.append("SC Mod Kit was missing: copied it too")
+        else:
+            said.append("SC Mod Kit is missing from the game's mods folder: install it, or the mod does nothing")
+    path = os.path.join(mods, "enabled.json")
+    try:
+        enabled = json.loads(_read(path))
+        if not isinstance(enabled, list):
+            enabled = []
+    except Exception:
+        enabled = []
+    for name in ("SCModKit", mod_id):
+        if name not in enabled and os.path.isdir(os.path.join(mods, name)):
+            enabled.append(name)
+            said.append("switched {} on".format(name))
+    _write(path, json.dumps(sorted(enabled), ensure_ascii=False, indent=2))
+    return said
+
+
+def release_zip(mod_folder, out_dir):
+    """<id>-<version>.zip with one <id> folder in it. Refuses a mod whose scmk.json has mistakes."""
+    m = Mod(mod_folder)
+    if os.path.isfile(os.path.join(m.folder, "scmk.json")):
+        _, errors = check_text(_read(os.path.join(m.folder, "scmk.json")))
+        if errors:
+            raise ValueError("fix the mistakes first:\n" + "\n".join(errors))
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "{}-{}.zip".format(m.id, m.info.get("version", "0")))
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for r, ds, fs in os.walk(m.folder):
+            ds[:] = sorted(d for d in ds if d not in (".git", "__pycache__", "mod_logs"))
+            for f in sorted(fs):
+                if f.endswith(".rpyc"):
+                    continue
+                full = os.path.join(r, f)
+                z.write(full, os.path.join(m.id, os.path.relpath(full, m.folder)).replace(os.sep, "/"))
+    return path

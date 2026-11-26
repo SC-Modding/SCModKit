@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.2.0 (not released yet)
+The kit becomes the first mod to install, and mods no longer need code.
+
+**For players: the Game page** (Modifications > SC Mod Kit > Options), every part with its own switch
+- Crash help: an error in a mod shows a plain window that names the mod, with a crash save first. Keep playing (and the mod's screens are hidden), turn the mod off and restart, or show the full error. Errors in the game's own code still show Ren'Py's screen.
+- Autosaves when back on the map, and when leaving (main menu, quit). Quick save F5, quick load F6. An Autosaves button on the load screen lists them with the crash save. Normal difficulty only, like the game's own saves.
+- Speed (off at first): click to go on from the start warning (still shown); shorter long pauses, down to 25%.
+- Performance: more picture memory, loading ahead, frame rate and power saving.
+- The Game tab comes first, in the 6 languages.
+
+**Mods without code**
+- `scmk.json`: settings, rules ("when X happens, change Y"), the game's numbers, its texts, picture packs with a switch, game and mod versions. Texts can be per language. Mistakes are shown in plain words with their line; the mod stays off until they're fixed.
+- The in-game Mod Maker ("I make mods" on the Game page): make a new mod and restart into it, a picture finder (F7) that copies the game's picture into your mod, a text finder that saves changed texts in your mod, a check of every `scmk.json`.
+- The desktop Mod Maker (`tools/SCModMaker`): forms for every part, check, try in the game, make the zip.
+- Templates `NoCodeRules`, `NoCodeBalance`, `NoCodePictures`; `examples/SecondWindNoCode`; `BalanceTweak` and `PictureSwap` are now data mods.
+
+**For programmers**
+- Events: `MOD.on("orgasm", fn)` and `game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `label`; custom ones with `scmk.emit`. The game's code is touched only for events someone listens to.
+- Hooks rewritten as one chain per function: static methods, class methods and properties; `MOD.unwrap`; `before=` / `after=` other mods. Errors and Ren'Py jumps from inside the game's function pass through, and the hook stays on.
+- Screens: `MOD.attach_screen`, `MOD.replace_screen`, custom rows (`page.custom`, `page.set`) and tabs (`MOD.tab`).
+- `scmk.game`: `in_game()`, `hero`, `day`, `in_battle()`, `normal_difficulty()`, `can_save()`. `scmk.ui`: `open`, `close`, `text`, `restart`.
+- `docs/reference/API_REFERENCE.md` built from `## api:` notes in the code (`tools/scmk_docs.py`); the self-tests fail when a public function has no note.
+- `tools/scmk_game_index.py`: your copy of the game's numbers, statuses, skills, classes, labels and screens.
+- The test runner: `start:label`, `click:x,y` and `index` steps.
+
+**Changed**
+- Docs in two tracks: `docs/nocode/` and `docs/code/`, with `docs/START_HERE.md` and a glossary. The tutorial makes its mod without code first, then in code.
+- The settings window moved to `scmk_41_window.rpy`. Labels, tips and titles can be functions (to follow the language).
+- The hooks report lists mods in the order they run (newest first).
+- Opening the kit window closes the notice list.
+- `on_change` errors also warn the player.
+- A mod with both `scmk.json` and code is one mod, not "installed twice".
+
+**Fixed**
+- Save data refused plain dicts and lists that didn't come from Ren'Py's store.
+
 ## 0.1.0 (not released yet)
 First version, the core.
 

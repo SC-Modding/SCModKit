@@ -22,6 +22,19 @@
 #
 # Respect the creator: lock and gate paid content, never use this to unlock it.
 
+## api-section: Locked content
+## api: MOD.lock(key_files, check, check_text, salt=b"GMX1") -> lock
+## Files your mod ships for content only some game builds have, locked to that content: the key comes from the game's own `key_files`, never from the mod. Lock the files with `tools/scmk_pack.py lock`. Use it to keep paid content gated, never to unlock it.
+## api: lock.ready() -> bool
+## True when the player's game opens the lock (tried once, logged).
+## api: lock.loadable(path) -> bool
+## True if the locked file `path` (`path.gmx` on disk) exists.
+## api: lock.data(path) -> bytes
+## A locked file, opened in memory.
+## api: lock.image(path) -> displayable
+## A locked picture, opened in memory and made once.
+## api-skip: lock.decrypt
+
 init -900 python:
 
     import hashlib as _scmk_hashlib

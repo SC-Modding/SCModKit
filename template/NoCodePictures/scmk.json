@@ -1,0 +1,20 @@
+{
+  "_help": "Your pictures go in assets/NoCodePictures/images/, at the same path as the game's picture they replace: images/scenes/battle/attack_0_25.png -> assets/NoCodePictures/images/scenes/battle/attack_0_25.png. Guide: docs/nocode/PICTURES.md",
+  "game": "==0.15",
+  "title": "No Code Pictures",
+  "settings": [
+    {
+      "toggle": "nocodepictures_on",
+      "label": "Use my pictures",
+      "default": true,
+      "at_once": false,
+      "tip": "Turns the whole pack on or off. Applies after a restart."
+    },
+    {
+      "note": "Changes apply after a restart."
+    }
+  ],
+  "pictures": {
+    "switch": "nocodepictures_on"
+  }
+}

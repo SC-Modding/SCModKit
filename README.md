@@ -1,32 +1,37 @@
 # SC Mod Kit
 
-Shared tools for Saintly Corruption mods: one settings window, keys that don't clash, hooks that chain, logs, an error guard, file, text and content helpers.
+The first mod to install for Saintly Corruption, and the base to build mods on.
 
-**Why it exists:** [docs/WHY.md](docs/WHY.md). In short, it's here to help the game grow without working against its creator.
+- **For players:** help when a mod has an error (it names the mod and saves your game first), autosaves on the map, quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, more memory for pictures. One options window for every mod built on the kit, keys that don't clash. See [docs/PLAYERS.md](docs/PLAYERS.md).
+- **For people who don't code:** make mods with one small text file, `scmk.json`: settings, rules ("after an orgasm, she gets stamina back"), the game's numbers, its texts and pictures. Or click them together in the Mod Maker, in the game or on your desktop.
+- **For programmers:** events, hooks that chain (methods, static and class methods, properties), screens you can attach or replace, keys, settings, save data that never breaks a save, logs and an error guard, a reference built from the code, a game index of your copy of the game, and a test runner.
+
+**Start here:** [docs/START_HERE.md](docs/START_HERE.md). **Why it exists:** [docs/WHY.md](docs/WHY.md): to help the game grow, without working against its creator.
 
 ## In this repo
 - `SCModKit/`: the mod players install (`mods\SCModKit`)
 - `docs/`:
-  - [WHY](docs/WHY.md): why the kit exists
-  - [Tutorial](docs/TUTORIAL.md): your first mod, step by step
-  - [Getting started](docs/GETTING_STARTED.md)
-  - [API](docs/API.md), [Recipes](docs/RECIPES.md)
-  - [Game reference](docs/GAME_REFERENCE.md): the game's code for modders
-  - [Troubleshooting](docs/TROUBLESHOOTING.md)
-  - [Versioning](docs/VERSIONING.md)
-  - [For players](docs/PLAYERS.md)
-- `template/`: starter mods that run as installed: `MyMod`, `MyPictures`, `MyTweak`, `MyTranslation`, `MyAddon`
-- `examples/`: `BalanceTweak` (sliders and a hook), `PictureSwap` (a picture-only mod), `SecondWind` (the tutorial's mod)
+  - [Start here](docs/START_HERE.md): what do you want to do?
+  - [Glossary](docs/GLOSSARY.md), [Troubleshooting](docs/TROUBLESHOOTING.md), [For players](docs/PLAYERS.md), [Why](docs/WHY.md)
+  - `nocode/`: [Pictures](docs/nocode/PICTURES.md), [Texts](docs/nocode/TEXTS.md), [Numbers and rules](docs/nocode/NUMBERS_AND_RULES.md) (all of `scmk.json`), [The Mod Maker](docs/nocode/MOD_MAKER.md), [Sharing](docs/nocode/SHARING.md)
+  - `code/`: [Tutorial](docs/code/TUTORIAL.md), [Getting started](docs/code/GETTING_STARTED.md), [The kit by topic](docs/code/API.md), [Events](docs/code/EVENTS.md), [Hooks](docs/code/HOOKS.md), [Screens](docs/code/SCREENS.md), [How a mod loads](docs/code/LIFECYCLE.md), [Recipes](docs/code/RECIPES.md), [Game reference](docs/code/GAME_REFERENCE.md), [Versioning](docs/code/VERSIONING.md)
+  - `reference/`: [every function of the kit](docs/reference/API_REFERENCE.md), built from the code
+- `template/`:
+  - no code: `NoCodeRules`, `NoCodeBalance`, `NoCodePictures`
+  - code: `MyMod`, `MyPictures`, `MyTweak`, `MyTranslation`, `MyAddon`
+- `examples/`: `SecondWindNoCode` and `SecondWind` (the tutorial's mod, without and with code), `BalanceTweak` (sliders and a rule, no code), `PictureSwap` (a picture-only mod)
 - `tests/test_kit.py`: the kit's self-tests, without the game (`python -I tests/test_kit.py`)
 - `tools/`:
+  - `SCModMaker/`: the desktop Mod Maker (`SCModMaker.pyw`; `build_exe.ps1` makes an .exe)
   - `scmk_new.py`: make your mod from a template, every name renamed
-  - `scmk_pack.py`: archives and the content lock
-  - `scmk_release.ps1`: tag and zip from git
+  - `scmk_game_index.py`: what your copy of the game has (numbers, statuses, classes, labels, screens)
   - `scmk_test/`: run the real game with your mod in a throwaway copy
   - `scmk_update_check.py`: what a new game version changed that your mod uses
+  - `scmk_pack.py`: archives and the content lock; `scmk_release.ps1`: tag and zip from git
+  - `scmk_docs.py`: builds the reference from the code; `scmk_maker_sync.py`: copies the no-code templates into the kit
 
 ## Status
-0.1.0: the core, the template, examples, docs and tools. Gallery Motion 1.3.0 runs on it. Next: Battle Motion and game helpers (skills, statuses, scenes).
+0.2.0 (not released yet): the Game page, mods without code, the Mod Maker, events, hooks on anything, screens, the reference. Gallery Motion 1.3.0 runs on it. Next: Battle Motion and game helpers (skills, statuses, scenes).
 
 ## Credits
 Made by gAmb1t. The game Saintly Corruption and its art belong to its creator. Ideas learned from Gallery Motion, Raise Arms (Code), OrgasmDebuffMod, zlzk's gallery unlocker and SCModStore (0pt1mist).

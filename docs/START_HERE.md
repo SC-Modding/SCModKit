@@ -1,0 +1,40 @@
+# Start here
+
+SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its numbers, what happens in battle, and much more. You don't need to know how to code for most of it.
+
+**What do you want to do?**
+
+| I want to... | Code? | Read |
+|---|---|---|
+| Replace some of the game's pictures | no | [Pictures](nocode/PICTURES.md) |
+| Let players switch my pictures on and off | no | [Pictures](nocode/PICTURES.md), part 2 |
+| Change the game's texts, or fix a translation | no | [Texts](nocode/TEXTS.md) |
+| Change the game's numbers (pauses, costs, rewards) | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md) |
+| Make something happen in battle ("after an orgasm, she gets stamina back") | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md) |
+| Give players switches and sliders for my mod | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md), "Settings" |
+| Do all of that with buttons, not by writing a file | no | [The Mod Maker](nocode/MOD_MAKER.md) |
+| Share my mod | no | [Sharing](nocode/SHARING.md) |
+| New skills, screens, scenes, my own game systems | yes, Python | [Your first coded mod](code/TUTORIAL.md), then [Getting started](code/GETTING_STARTED.md) |
+| Look up a function of the kit | yes | [The kit reference](reference/API_REFERENCE.md) |
+
+Words you don't know? See the [glossary](GLOSSARY.md).
+
+## The two ways to make a mod
+
+**Without code.** Your mod is a folder with a few small text files. The main one, `scmk.json`, lists what your mod changes: its settings, its pictures, its texts, its rules. SC Mod Kit reads it and does the work. You can write it in Notepad, or let the Mod Maker write it for you:
+- **in the game:** SC Mod Kit's Options, Game page, switch on **I make mods**. A **Make mods** tab appears, with a picture finder and a text finder;
+- **on your desktop:** `tools/SCModMaker`, a window with forms for every part.
+
+**With code.** Ren'Py and Python, with the kit's tools: events ("when she has an orgasm, call my function"), hooks on the game's functions, keys, screens, save data. Anything the game can do, your mod can do. Start with the [tutorial](code/TUTORIAL.md).
+
+Both kinds can be mixed: a coded mod can have an `scmk.json` too.
+
+## What you need
+- **Saintly Corruption** 0.15 or newer, on PC (the game loads no mods on Android).
+- **SC Mod Kit** in the game's `mods` folder, ticked in Modifications.
+- For mods without code: nothing else. Notepad is enough.
+- For the desktop Mod Maker and the other tools: **Python 3** from python.org (or `SCModMaker.exe`, if the download has it).
+- For coded mods: a text editor that shows spaces well (VS Code is free).
+
+## Why the kit exists
+To help the game grow: more mods, mods that work together, mods that survive game updates, always respecting the game's creator. See [WHY.md](WHY.md), and its "rules of the road" before you share a mod.

@@ -7,7 +7,7 @@ A modder asks for a feature, on Discord or as an issue, and says which mods need
 ## The aims
 
 ### 1. Lower the barrier
-Someone with a good idea shouldn't have to learn Ren'Py's internals and the game's code before they can try it. The template runs as soon as it's installed. A recipe shows each common task: a setting, a key, a picture, a hook. A first mod should take an evening, not a week.
+Someone with a good idea shouldn't have to learn Ren'Py's internals and the game's code before they can try it, or learn to code at all. Pictures, texts, numbers and simple rules ("after an orgasm, she gets stamina back") need only a small text file, or a few clicks in the Mod Maker. For coders, the template runs as soon as it's installed, events say when things happen, and a recipe shows each common task. A first mod should take an evening, not a week.
 
 ### 2. Mods that get along
 Players want to run several mods at once. Today two mods can patch the same function, take the same key, or ship a file with the same name, and one of them quietly stops working. Nobody knows why. The kit gives mods shared ways to do these things:
@@ -17,15 +17,18 @@ Players want to run several mods at once. Today two mods can patch the same func
 
 When something does go wrong, the kit says which mod and what happened.
 
-### 3. Survive game updates
+### 3. Make the game better to play
+The kit is worth installing on its own: help when a mod has an error, autosaves, quick save and load, faster starts. Players who install it first make every mod built on it easier to try.
+
+### 4. Survive game updates
 Every game update can break mods. The kit checks game versions, reports what a mod expected but didn't find, and comes with a tool that compares two game builds. The community's work shouldn't be lost with each update.
 
-### 4. Respect the creator
-The game, its story and its art belong to its creator. The kit encourages credit, and asking permission before using the creator's art.
+### 5. Respect the creator
+The game, its story and its art belong to its creator. The kit encourages credit, and asking permission before using the creator's art. It keeps the game's design: no saves on hard difficulty, the start warning always shown.
 
 A mod built on the kit should make people want to support the game, never give them a reason not to.
 
-### 5. Open and shared
+### 6. Open and shared
 The kit is free to use and build on. It works alongside SCModStore (load order, conflict checks, downloads) instead of duplicating it, and it credits the mods it learned from.
 
 ## Rules of the road for modders

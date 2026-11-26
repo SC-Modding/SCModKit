@@ -16,6 +16,10 @@
 # and the clash is logged. Pictures already on screen keep their old look
 # until they are loaded again, so mark the setting "after a restart".
 
+## api-section: Pictures and files
+## api: MOD.swap_file(game_path, our_path, when=None) -> bool
+## Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning. Pictures already on screen change when they are loaded again, so mark the setting "after a restart".
+
 init -900 python:
 
     SCMK_SWAPS = {}             # game path -> (mod, our path, when)

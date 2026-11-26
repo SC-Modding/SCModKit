@@ -9,11 +9,11 @@ The kit's version is `MAJOR.MINOR.PATCH` (`scmk.version`, and `version` in its `
 | MINOR (0.1 → 0.2) | new features, nothing removed | keeps working; use the new parts if you want them |
 | MAJOR (0.x → 1.0, 1.x → 2.0) | something you use may change | read the changelog's "Changed" part before updating |
 
-**The promise from 1.0 on:** within one MAJOR version, nothing in [API.md](API.md) is removed or changes meaning. A mod made for 1.2 works with 1.9. Something that has to go is first marked "deprecated" in the changelog and in the log, and only removed in the next MAJOR version.
+**The promise from 1.0 on:** within one MAJOR version, nothing in [the reference](../reference/API_REFERENCE.md) is removed or changes meaning, and every `scmk.json` that works keeps working. A mod made for 1.2 works with 1.9. Something that has to go is first marked "deprecated" in the changelog and in the log, and only removed in the next MAJOR version.
 
 Before 1.0 (now), MINOR versions may still change the API. Every change is listed in the changelog with what to do.
 
-Only what's in API.md is promised. Names starting with `_scmk`, `SCMK_` and anything not in API.md may change in any version.
+Only what's in the reference (and the `scmk.json` parts in [Numbers and rules](../nocode/NUMBERS_AND_RULES.md)) is promised. Names starting with `_scmk`, `SCMK_` and anything not in the reference may change in any version.
 
 ## Saying what your mod needs
 ```python

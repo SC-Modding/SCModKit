@@ -1,6 +1,29 @@
 # Troubleshooting (for modders)
 
-Your mod's log is `mod_logs/<YourId>.txt` in the game folder. The kit's own is `mod_logs/SCModKit.txt`. Look there first: every warning, error and hook is written down.
+Your mod's log is `mod_logs/<YourId>.txt` in the game folder. The kit's own is `mod_logs/SCModKit.txt`. Look there first: every warning, error, rule and hook is written down.
+
+The first parts are for every mod; the later ones for coded mods.
+
+## "its settings file (scmk.json) has a mistake"
+Your log has the mistake in plain words, with its line:
+- **"a comma is missing"**: between two entries, after the line it names (or the one before).
+- **"a name must be in double quotes, or there is one comma too many"**: look for a comma right before a `}` or `]`.
+- **"a value is missing or not valid"**: texts need "double quotes"; yes and no are `true` and `false`.
+- **"... is not a setting of this file"**: a rule's `"if"` or `"$name"` names a setting your `"settings"` doesn't have. Check the spelling.
+- **"... goes in mod.json"**: `name`, `author` and `version` belong in `mod.json`.
+
+The Mod Maker's **Check** (in the game or on the desktop) shows the same without starting the game.
+
+## My rule does nothing
+- **Its switch is off**: the rule's `"if"` names a switch; is it on, on your page?
+- **The event didn't happen**: `orgasm` is the heroine's; `battle_end` with `"won": true` only counts wins.
+- **Switched off after an error**: your log says "ERROR in rule_2 ..." with why, for example a name the game doesn't have ("there is nothing named ..."). Check the name in your game index.
+- **The value is too small to see**: the game keeps resources between 0 and their maximum.
+
+## My numbers change nothing
+- They're set when the game starts: restart after changing them, and check the switch (`"numbers": {"switch": ...}`) is on.
+- Your log lists each number it changed, with the old value. "the game has no ..." means a wrong name.
+- Some numbers are only read once while the game starts, or copied into other values early; changing those does nothing. Try another one.
 
 ## My mod doesn't load at all
 - **Wrong folder depth:** the folder must be `mods/<YourMod>/mod.json`, not one folder deeper.
@@ -8,13 +31,19 @@ Your mod's log is `mod_logs/<YourId>.txt` in the game folder. The kit's own is `
 - **Wrong platform:** on Android the game loads no mods.
 - **The kit is missing:** it must be ticked too. Without it the template's check shows "needs SC Mod Kit".
 
+## The kit's crash window names my mod
+The error happened while your mod's code was running. "Show the full error" (or `traceback.txt`) has the file and line. It may still be the game's code your mod called with something unexpected; the traceback shows the whole way.
+
 ## The game crashes at start with a NameError or AttributeError
 - **Name clash:** you named something like a name the game or Ren'Py already uses (`_p`, `hero`, `game`, `config`, `style`, `translation`…). Everything in `init python` shares one namespace. Use your prefix (`mymod_...`).
 - **Kit used too early:** you used `scmk` before init -899. The kit runs at -900, so use `init 10 python:` like the template.
 - **Code outside the guard:** code that may fail belongs in `@MYMOD.init` (switches only your mod off). Plain `init python` code that raises stops the whole game.
 
 ## "hero is not defined" (or `game`, `event_manager`)
-They're made when a game starts, not at init or on the main menu (see GAME_REFERENCE.md). Use them only during play, or check `"hero" in globals()`.
+They're made when a game starts, not at init or on the main menu (see [How a mod loads](code/LIFECYCLE.md)). Use them only during play, or check `scmk.game.in_game()`.
+
+## isinstance(x, dict) is False for a dict
+In Ren'Py code, `dict` and `list` are Ren'Py's own versions (they follow rollback), so a plain dict from `json.loads` isn't one of them. Check against Python's own: `import builtins` and `isinstance(x, builtins.dict)` covers both.
 
 ## My changes don't show
 - **Stale compiled files:** delete your mod's `.rpyc` files, then restart the game (not just reload).
@@ -33,8 +62,9 @@ Open the kit window (Options in Modifications) and look at the **Keys** page:
 - "also used by" a game key: change it.
 
 ## My hook isn't called, or is "switched off"
-- **Not a game method:** a hook only works on a function the game calls. Check the name in `GAME_REFERENCE.md`, and in the game's code.
-- **It raised:** "its change to X failed and is switched off" means your function raised before calling `original`. The kit called the game's version instead. The traceback is in your log.
+- **Not a game method:** a hook only works on a function the game calls. Check the name in [GAME_REFERENCE.md](code/GAME_REFERENCE.md), your game index, and the game's code.
+- **It raised:** "a part of it stopped working" means your function raised. The kit called the game's version instead. The traceback is in your log.
+- **No event for it?** Maybe there is: [Events](code/EVENTS.md).
 - **Wrong owner:** for a method the heroine inherits (like `apply_status`), hook the class the game uses (`Hero`). The kit finds it through the base class.
 
 ## A setting doesn't change anything
@@ -45,7 +75,7 @@ Open the kit window (Options in Modifications) and look at the **Keys** page:
 It marks every assignment inside `init python` in every mod, so almost every mod with code gets them. It's not an error and doesn't mean your mod conflicts with another.
 
 ## A player's save broke after removing my mod
-Don't store objects of your own classes on `hero`, `game` or other saved objects. Store plain values, or use `persistent` (see GAME_REFERENCE.md).
+Don't store objects of your own classes on `hero`, `game` or other saved objects. Store plain values, use `MYMOD.save_set`, or `persistent` (see [GAME_REFERENCE.md](code/GAME_REFERENCE.md)).
 
 ## Testing
 - **Lint doesn't check mods:** Ren'Py's lint loads no mods. Use `tools/scmk_test/scmk_test.py`.

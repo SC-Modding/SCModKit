@@ -17,24 +17,34 @@
 
 default scmk_save_data = {}
 
+## api-section: Save data
+## api: MOD.save_get(key, default=None)
+## A value your mod saved in this playthrough, or `default` (also outside a playthrough).
+## api: MOD.save_set(key, value) -> bool
+## Saves a value with the game. Only plain values (numbers, text, True/False/None, lists, tuples and dicts of them), so saves still load when your mod is removed; anything else raises `TypeError`. Does nothing outside a playthrough (returns False).
+
 init -900 python:
 
+    import builtins as _scmk_builtins2
     _SCMK_PLAIN = (int, float, str, bool, type(None))
+    # Python's own list, tuple and dict: Ren'Py's store versions are subclasses of them, so both pass
+    _SCMK_SEQ = (_scmk_builtins2.list, _scmk_builtins2.tuple)
+    _SCMK_MAP = _scmk_builtins2.dict
 
     def _scmk_plain(v, depth=0):
         if depth > 20:
             return False
         if isinstance(v, _SCMK_PLAIN):
             return True
-        if isinstance(v, (list, tuple)):
+        if isinstance(v, _SCMK_SEQ):
             return all(_scmk_plain(x, depth + 1) for x in v)
-        if isinstance(v, dict):
+        if isinstance(v, _SCMK_MAP):
             return all(isinstance(k, _SCMK_PLAIN) and _scmk_plain(x, depth + 1) for k, x in v.items())
         return False
 
     def _scmk_save_store():
         d = getattr(renpy.store, "scmk_save_data", None)
-        return d if isinstance(d, dict) else None
+        return d if isinstance(d, _SCMK_MAP) else None
 
     def _scmk_save_get(mod, key, default=None):
         d = _scmk_save_store()

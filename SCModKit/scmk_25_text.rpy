@@ -16,6 +16,12 @@
 # MYMOD.text(key, default) tries the game's translation, then the code texts
 # for the current language, then English, then default (or the key itself).
 
+## api-section: Texts
+## api: MOD.text(key, default=None) -> str
+## A text in the player's language: from `translation/<lang>/mod_<id>.json`, then `MOD.add_text`, then English, then `default` (or the key).
+## api: MOD.add_text(by_lang)
+## Adds texts in code: `MOD.add_text({"en": {"hello": "Hello"}, "ru": {"hello": "Привет"}})`.
+
 init -900 python:
 
     SCMK_TEXTS = {}        # mod id -> {lang: {key: text}}

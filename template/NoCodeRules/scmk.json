@@ -1,0 +1,36 @@
+{
+  "_help": "A rule says: when this happens, change that. \"on\" is when, \"if\" names a switch that must be on, \"add\" / \"sub\" / \"set\" / \"mult\" change the heroine's numbers, \"$name\" is a setting's value. Guide: docs/nocode/NUMBERS_AND_RULES.md",
+  "game": ">=0.15",
+  "title": "No Code Rules",
+  "settings": [
+    {
+      "toggle": "nocoderules_on",
+      "label": "Stamina back after an orgasm",
+      "default": true,
+      "tip": "After an orgasm in battle she catches her breath and gets some stamina back."
+    },
+    {
+      "section": "How much",
+      "show_if": "nocoderules_on"
+    },
+    {
+      "slider": "nocoderules_stamina",
+      "label": "Stamina back",
+      "min": 0,
+      "max": 300,
+      "step": 25,
+      "default": 100,
+      "show_if": "nocoderules_on",
+      "tip": "Stamina is her health in battle. She can't go over her maximum."
+    }
+  ],
+  "rules": [
+    {
+      "on": "orgasm",
+      "if": "nocoderules_on",
+      "add": {
+        "stamina": "$nocoderules_stamina"
+      }
+    }
+  ]
+}

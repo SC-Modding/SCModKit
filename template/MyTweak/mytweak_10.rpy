@@ -3,7 +3,7 @@
 #=============================================================================
 # A gameplay tweak: settings on a page, one hook on a game method, read each time so it applies at once.
 # The kit adds "Reset to defaults" to the page by itself.
-# Change what it tweaks: find the method in docs/GAME_REFERENCE.md and the game's code, hook it the same way:
+# Change what it tweaks: find the method in docs/code/GAME_REFERENCE.md, your game index (tools/scmk_game_index.py) and the game's code, hook it the same way:
 # call original first (or last), change the result, return it. Rename MyTweak / mytweak_ / MYTWEAK to yours.
 
 init 10 python:

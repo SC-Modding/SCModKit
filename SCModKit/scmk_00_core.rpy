@@ -15,7 +15,63 @@
 #   @MYMOD.init                             -> runs now; if it fails the mod is switched off
 #   def setup(): ...
 #
-# See docs/API.md for everything.
+# See docs/code/API.md and docs/reference/API_REFERENCE.md for everything.
+
+## api-section: Mods and the game
+## api: scmk.register(mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None) -> MOD
+## Registers your mod with the kit and gives you its handle. Call it once, at `init 10` or later.
+## - `mod_id`: your mod folder's name (letters, digits, `_` and `-`).
+## - `version`: your mod's version, like `"1.0.0"`.
+## - `name`, `author`: shown on your tab. `name` defaults to the name in your `mod.json`.
+## - `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning.
+## - `needs`: other mods you need, like `{"Gallery Motion": ">=1.3"}`. Missing ones get a plain warning.
+## - `log_file`: your log, under the game folder. Default `mod_logs/<mod_id>.txt`.
+## Registering twice returns the same handle with a warning that the mod is installed twice.
+## api: scmk.mod(mod_id) -> MOD or None
+## The handle of another mod on the kit, or None.
+## api: scmk.active_mods() -> dict
+## Every enabled mod, with or without the kit: `{folder: {"name", "version", "author", "path"}}`.
+## api: scmk.has_mod(name, spec=None) -> bool
+## True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`).
+## api: scmk.mod_version(name) -> str or None
+## Another mod's version, or None if it isn't enabled.
+## api: scmk.game_version() -> str
+## The game's version, like `"0.15"`.
+## api: scmk.version_ok(have, spec) -> bool
+## Compares versions: `scmk.version_ok("0.16", ">=0.15,<1")`. Parts: `>=`, `<=`, `==`, `!=`, `>`, `<`, separated by commas.
+## api: scmk.has_label(label) -> bool
+## True if the game has that label. Use it to show something only in builds that have it.
+## api: scmk.has_replay(entry_id) -> bool
+## True if the game's gallery has that entry.
+## api: scmk.log(msg)
+## Writes to the kit's own log. For your mod, use `MOD.log`.
+## api: MOD.log(msg)
+## Writes a line to your log (`mod_logs/<id>.txt`) and to the game's `log.txt`. A log over 1 MB is cut at the next start.
+## api: MOD.warn(msg, notify=True)
+## Tells the player about a problem in plain words: in the notice list at start (unless `notify=False`), at the top of your tab, and in your log. Each text is shown once.
+## api: MOD.fail(where, exc=None)
+## Switches your mod off after an error, with a plain warning; the details go to your log. The game goes on.
+## api: MOD.init(fn)
+## A decorator: runs `fn` now. If it raises, your mod is switched off with a warning and the game goes on.
+## ```python
+## @MYMOD.init
+## def mymod_setup():
+##     ...
+## ```
+## api: MOD.guard(fn)
+## A decorator for callbacks and actions: an error is logged and warned once, the call returns None and the game goes on.
+## api: MOD.asset(rel) -> str
+## The path of a file of yours: `MOD.asset("pics/a.png")` gives `"assets/<id>/pics/a.png"`. Keep your files under `assets/<id>/`, since every mod shares one file space.
+## api: MOD.loadable(path) -> bool
+## True if the game can open that file (in any mod or archive).
+## api: MOD.read(path) -> bytes
+## The bytes of a file the game can open.
+## api: MOD.read_text(path, default=None) -> str
+## The text of a file (UTF-8), or `default` if it can't be read.
+## api: MOD.image(path, fallback=None) -> displayable
+## A picture, or `fallback` (an empty one by default) with a log line when the file is missing.
+## api: MOD.check_file_version(path, need, missing_msg=None, wrong_msg=None) -> None or str
+## For files packed apart from your scripts: `path` is a small text file holding their version. Returns None when it matches `need`, otherwise the message, which is also warned.
 
 init -900 python:
 
@@ -24,7 +80,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.1.0"
+    SCMK_VERSION = "0.2.0"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -237,6 +293,18 @@ init -900 python:
                 raise ValueError("SC Mod Kit: mod id {!r} may only use letters, digits, _ and -".format(mod_id))
             if mod_id in self.mods:
                 m = self.mods[mod_id]
+                if getattr(m, "_data", None) is not None and not getattr(m, "_code", False):
+                    # registered from its scmk.json first; now its code registers too: the same mod
+                    m._code = True
+                    m.version = str(version) if version not in (None, "0") else m.version
+                    m.name = name or m.name
+                    m.author = author or m.author
+                    if game and not _scmk_version_ok(self.game_version(), game):
+                        m.warn(scmk_t("w_game", spec=game, have=self.game_version()))
+                    for other, spec in dict(needs or {}).items():
+                        if not self.has_mod(other, spec):
+                            m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
+                    return m
                 m.warn(scmk_t("w_twice"))
                 return m
             m = SCMKMod(self, mod_id, version, name, author, game, needs, log_file)

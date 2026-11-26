@@ -1,0 +1,460 @@
+#=============================================================================
+# scmk_70_datamods.rpy  (SC Mod Kit)
+#=============================================================================
+#
+# Mods without code. A mod folder with a file named scmk.json is read by the
+# kit: no .rpy needed. The file can hold
+#
+#   "game", "needs"   the game versions it is made for, the mods it needs
+#   "title"           the title of its page in the kit window
+#   "settings"        switches, sliders, choices, headings and notes on that page
+#   "pictures"        a picture pack: assets/<folder>/images/... replaces images/...
+#   "texts"           changes to the game's own texts, per language
+#   "numbers"         new values for the game's numbers (from the game index)
+#   "rules"           "when X happens, change Y": after an orgasm, add stamina
+#
+# The full guide is docs/nocode/NUMBERS_AND_RULES.md, with examples. A mistake
+# in the file is shown to the mod's author in plain words with its line, in
+# the mod's log; the player sees a short notice, and that mod stays off.
+#
+# The checker (scmk_json_check) is plain Python with no Ren'Py in it, so the
+# Mod Maker app and the self-tests use the very same one.
+
+## api-section: Data mods (scmk.json)
+## api: scmk_json_check(text, known_events=None) -> (data, errors)
+## Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it.
+
+init -900 python:
+
+    import json as _scmk_json
+    import builtins as _scmk_builtins
+
+    # Ren'Py's store has its own dict and list (they follow rollback); what json reads is Python's own
+    _scmk_bdict = _scmk_builtins.dict
+    _scmk_blist = _scmk_builtins.list
+
+    # ---- the checker (no Ren'Py below this line, until "end of the checker") ----------
+    SCMK_DATA_EVENTS = ("game_start", "game_load", "map", "new_day", "battle_start", "battle_end",
+                        "status_gained", "orgasm")
+    SCMK_DATA_EFFECTS = ("set", "add", "sub", "mult", "give_status", "notify")
+    SCMK_DATA_TOP = ("kit", "game", "needs", "title", "settings", "pictures", "texts", "numbers", "rules")
+    SCMK_DATA_KINDS = ("toggle", "slider", "choice", "section", "note")
+
+    def _scmk_json_line(text, needle):
+        # the line of the first `needle` in the text, or None
+        i = text.find(needle)
+        return text.count("\n", 0, i) + 1 if i >= 0 else None
+
+    def _scmk_json_syntax(e):
+        # a json error in plain words
+        msg = e.msg
+        plain = {
+            "Expecting ',' delimiter": "a comma is missing (between two entries, after a value)",
+            "Expecting property name enclosed in double quotes": "a name must be in \"double quotes\", or there is one comma too many before a } or ]",
+            "Expecting value": "a value is missing or not valid (texts need \"double quotes\", yes/no is true/false, and no comma before } or ])",
+            "Expecting ':' delimiter": "a : is missing after a name",
+            "Unterminated string starting at": "a text has no closing \"",
+            "Extra data": "there is more after the end of the file's last }",
+            "Invalid control character at": "a text runs over two lines; keep it on one line",
+        }.get(msg, msg)
+        return "line {}: {}".format(e.lineno, plain)
+
+    def _scmk_is_text(v):
+        # a text, or a text per language {"en": "...", "ru": "..."}
+        if isinstance(v, str):
+            return True
+        return isinstance(v, _scmk_bdict) and v and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items())
+
+    def _scmk_is_num(v):
+        return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+    def scmk_json_check(text, known_events=None):
+        events = tuple(known_events or SCMK_DATA_EVENTS)
+        errors = []
+        try:
+            data = _scmk_json.loads(text)
+        except ValueError as e:
+            return None, [_scmk_json_syntax(e)] if hasattr(e, "lineno") else ["the file can't be read: {}".format(e)]
+        if not isinstance(data, _scmk_bdict):
+            return None, ["line 1: the file must start with { and end with }"]
+
+        def err(where, msg, needle=None):
+            line = _scmk_json_line(text, needle) if needle else None
+            errors.append("{}{}: {}".format("line {}, ".format(line) if line else "", where, msg))
+
+        for k in data:
+            if k.startswith("_"):
+                continue                    # "_comment" and the like: notes for people
+            if k in ("version", "name", "author"):
+                err(k, "\"{}\" goes in mod.json, not in scmk.json".format(k), '"{}"'.format(k))
+            elif k not in SCMK_DATA_TOP:
+                err(k, "unknown part \"{}\". Parts: {}".format(k, ", ".join(SCMK_DATA_TOP)), '"{}"'.format(k))
+
+        for k in ("game", "kit", "title"):
+            if k in data and not (_scmk_is_text(data[k]) if k == "title" else isinstance(data[k], str)):
+                err(k, "must be a text in \"double quotes\"", '"{}"'.format(k))
+        if "needs" in data and not (isinstance(data["needs"], _scmk_bdict) and all(isinstance(v, str) for v in data["needs"].values())):
+            err("needs", "must look like {\"Other Mod\": \">=1.0\"}", '"needs"')
+
+        # settings
+        keys = {}
+        settings = data.get("settings", [])
+        if not isinstance(settings, _scmk_blist):
+            err("settings", "must be a list: [ {...}, {...} ]", '"settings"')
+            settings = []
+        for n, it in enumerate(settings, 1):
+            where = "settings, row {}".format(n)
+            if not isinstance(it, _scmk_bdict):
+                err(where, "each row is { ... }")
+                continue
+            kinds = [k for k in SCMK_DATA_KINDS if k in it]
+            if len(kinds) != 1:
+                err(where, "a row has one of {} (it has {})".format(", ".join(SCMK_DATA_KINDS), ", ".join(kinds) or "none"))
+                continue
+            kind = kinds[0]
+            if kind in ("toggle", "slider", "choice"):
+                key = it[kind]
+                if not (isinstance(key, str) and key and key.replace("_", "").isalnum() and key[0].isalpha()):
+                    err(where, "the name of a {} is letters, digits and _ (like \"mymod_power\")".format(kind), '"{}"'.format(kind))
+                    continue
+                if key in keys:
+                    err(where, "the name \"{}\" is used twice".format(key), '"{}"'.format(key))
+                if "label" not in it or not _scmk_is_text(it["label"]):
+                    err(where, "\"label\" (the text shown) is missing", '"{}"'.format(key))
+                keys[key] = kind
+                if kind == "toggle" and "default" in it and not isinstance(it["default"], bool):
+                    err(where, "\"default\" of a toggle is true or false", '"{}"'.format(key))
+                if kind == "slider":
+                    if not (_scmk_is_num(it.get("min")) and _scmk_is_num(it.get("max")) and it["min"] < it["max"]):
+                        err(where, "a slider needs \"min\" and \"max\" numbers, min smaller than max", '"{}"'.format(key))
+                    elif "default" in it and not (_scmk_is_num(it["default"]) and it["min"] <= it["default"] <= it["max"]):
+                        err(where, "\"default\" must be a number from min to max", '"{}"'.format(key))
+                    if "step" in it and not (_scmk_is_num(it["step"]) and it["step"] > 0):
+                        err(where, "\"step\" must be a number above 0", '"{}"'.format(key))
+                if kind == "choice":
+                    opts = it.get("options")
+                    if not (isinstance(opts, _scmk_blist) and opts and all(isinstance(o, _scmk_blist) and len(o) == 2 and _scmk_is_text(o[1]) for o in opts)):
+                        err(where, "\"options\" looks like [[\"easy\", \"Easy\"], [\"hard\", \"Hard\"]]", '"{}"'.format(key))
+                    elif "default" in it and it["default"] not in [o[0] for o in opts]:
+                        err(where, "\"default\" must be one of the options' values", '"{}"'.format(key))
+            elif not _scmk_is_text(it[kind]):
+                err(where, "a {} is a text".format(kind))
+            for f in ("tip",):
+                if f in it and not _scmk_is_text(it[f]):
+                    err(where, "\"{}\" must be a text".format(f))
+            if "show_if" in it and not (isinstance(it["show_if"], str) and it["show_if"].lstrip("!") in keys):
+                err(where, "\"show_if\" names a toggle above it (\"!name\" for: while it is off)", '"show_if"')
+
+        def check_key_ref(where, ref, needle=None):
+            name = ref.lstrip("!")
+            if name not in keys:
+                err(where, "\"{}\" is not a setting of this file".format(name), needle or '"{}"'.format(ref))
+
+        # pictures
+        pics = data.get("pictures")
+        if pics is not None:
+            if pics is True:
+                pass
+            elif isinstance(pics, _scmk_bdict):
+                if "folder" in pics and not isinstance(pics["folder"], str):
+                    err("pictures", "\"folder\" is a text, like \"images\"", '"pictures"')
+                if "switch" in pics:
+                    check_key_ref("pictures", pics["switch"])
+            else:
+                err("pictures", "is true, or {\"switch\": \"mymod_on\"}", '"pictures"')
+
+        # texts
+        texts = data.get("texts")
+        if texts is not None:
+            if not (isinstance(texts, _scmk_bdict) and all(isinstance(v, _scmk_bdict) and all(isinstance(x, str) for x in v.values()) for v in texts.values())):
+                err("texts", "looks like {\"en\": {\"ui.some.key\": \"New text\"}, \"ru\": {...}}", '"texts"')
+
+        # numbers
+        nums = data.get("numbers")
+        if nums is not None:
+            if not isinstance(nums, _scmk_bdict):
+                err("numbers", "looks like {\"SOME_NUMBER\": 2}", '"numbers"')
+            else:
+                for name, v in nums.items():
+                    if name == "switch":
+                        check_key_ref("numbers", v)
+                    elif not (name.replace("_", "").isalnum() and name.upper() == name and name[0].isalpha()):
+                        err("numbers", "\"{}\": the game's numbers have names in CAPITALS (see the game index)".format(name), '"{}"'.format(name))
+                    elif not isinstance(v, (int, float, str, bool)):
+                        err("numbers", "\"{}\": the value is a number, a text or true/false".format(name), '"{}"'.format(name))
+
+        # rules
+        rules = data.get("rules", [])
+        if not isinstance(rules, _scmk_blist):
+            err("rules", "must be a list: [ {...}, {...} ]", '"rules"')
+            rules = []
+        for n, r in enumerate(rules, 1):
+            where = "rules, rule {}".format(n)
+            if not isinstance(r, _scmk_bdict):
+                err(where, "each rule is { ... }")
+                continue
+            on = r.get("on")
+            if on not in events:
+                err(where, "\"on\" is when it happens, one of: {}".format(", ".join(events)), '"on": "{}"'.format(on) if on else None)
+            allowed = ("on", "if", "chance", "status", "who", "won", "difficulty") + SCMK_DATA_EFFECTS
+            for k in r:
+                if not k.startswith("_") and k not in allowed:
+                    err(where, "unknown part \"{}\" (a rule has: {})".format(k, ", ".join(allowed)), '"{}"'.format(k))
+            conds = r.get("if", [])
+            for c in (conds if isinstance(conds, _scmk_blist) else [conds]):
+                if not isinstance(c, str):
+                    err(where, "\"if\" names a setting, like \"mymod_on\" (or \"!mymod_on\" for off)")
+                else:
+                    check_key_ref(where, c)
+            if "chance" in r and not (_scmk_is_num(r["chance"]) and 0 <= r["chance"] <= 100):
+                err(where, "\"chance\" is a number from 0 to 100")
+            if "status" in r and (on != "status_gained" or not isinstance(r["status"], str)):
+                err(where, "\"status\" (a status key, like \"orgasm\") only goes with \"on\": \"status_gained\"")
+            if "won" in r and (on != "battle_end" or not isinstance(r["won"], bool)):
+                err(where, "\"won\" (true or false) only goes with \"on\": \"battle_end\"")
+            if "who" in r and r["who"] not in ("heroine", "anyone"):
+                err(where, "\"who\" is \"heroine\" or \"anyone\"")
+            if "difficulty" in r and r["difficulty"] not in ("normal", "hard"):
+                err(where, "\"difficulty\" is \"normal\" or \"hard\"")
+            if not any(e in r for e in SCMK_DATA_EFFECTS):
+                err(where, "a rule needs at least one change: {}".format(", ".join(SCMK_DATA_EFFECTS)))
+            for e in ("set", "add", "sub", "mult"):
+                if e in r:
+                    if not isinstance(r[e], _scmk_bdict) or not r[e]:
+                        err(where, "\"{}\" looks like {{\"stamina\": 50}}".format(e))
+                        continue
+                    for target, v in r[e].items():
+                        if not (isinstance(target, str) and target.replace("_", "").replace(".", "").isalnum()):
+                            err(where, "\"{}\": what to change is a name like \"stamina\" or \"game.day\"".format(target))
+                        if isinstance(v, str) and v.startswith("$"):
+                            check_key_ref(where, v[1:])
+                        elif not _scmk_is_num(v) and not (e == "set" and isinstance(v, (bool, str))):
+                            err(where, "\"{}\": the value is a number, or \"$setting\" for a setting's value".format(target))
+            if "give_status" in r:
+                g = r["give_status"]
+                if not (isinstance(g, str) or (isinstance(g, _scmk_blist) and all(isinstance(x, str) for x in g))):
+                    err(where, "\"give_status\" is a status key like \"orgasm\", or a list of them")
+            if "notify" in r and not _scmk_is_text(r["notify"]):
+                err(where, "\"notify\" is a text, or a text per language")
+        return data, errors
+    # ---- end of the checker ----------------------------------------------------
+
+init -900 python:
+
+    SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None}
+
+    def _scmk_data_text(v):
+        # a text, or the player's language from {"en": ..., "ru": ...}
+        if isinstance(v, _scmk_bdict):
+            lang = _scmk_lang()
+            return v.get(lang) or v.get("en") or next(iter(v.values()), "")
+        return v
+
+    def _scmk_data_label(v):
+        return (lambda: _scmk_data_text(v)) if isinstance(v, _scmk_bdict) else v
+
+    def _scmk_data_cond(m, c):
+        neg = c.startswith("!")
+        on = bool(m.get(c.lstrip("!")))
+        return (not on) if neg else on
+
+    def _scmk_data_value(m, v):
+        if isinstance(v, str) and v.startswith("$"):
+            return m.get(v[1:])
+        return v
+
+    def _scmk_data_status(key):
+        if SCMK_DATA["status_cache"] is None:
+            found = {}
+            for name, v in list(renpy.store.__dict__.items()):
+                if "Status" in type(v).__name__ and isinstance(getattr(v, "key", None), str):
+                    found.setdefault(v.key, v)
+            SCMK_DATA["status_cache"] = found
+        s = SCMK_DATA["status_cache"].get(key)
+        if s is None:
+            raise ValueError("there is no status with the key {!r} in this game (see the game index)".format(key))
+        return s
+
+    def _scmk_data_target(name):
+        # "stamina" -> (the heroine, "stamina"); "game.day" -> (the game, "day")
+        if "." in name:
+            first, attr = name.split(".", 1)
+            obj = {"game": getattr(renpy.store, "game", None), "hero": getattr(renpy.store, "hero", None)}.get(first)
+        else:
+            obj, attr = getattr(renpy.store, "hero", None), name
+        if obj is None or "." in attr or not hasattr(obj, attr):
+            raise ValueError("there is nothing named {!r} to change here (see the game index)".format(name))
+        return obj, attr
+
+    def _scmk_data_rule(m, n, r):
+        def run(e):
+            if r.get("who", "heroine") == "heroine" and r["on"] == "status_gained" and not getattr(e, "hero", False):
+                return
+            if "status" in r and getattr(getattr(e, "status", None), "key", None) != r["status"]:
+                return
+            if "won" in r and bool(getattr(e, "won", False)) != r["won"]:
+                return
+            conds = r.get("if", [])
+            if not all(_scmk_data_cond(m, c) for c in (conds if isinstance(conds, _scmk_blist) else [conds])):
+                return
+            if "difficulty" in r and scmk.game.normal_difficulty() != (r["difficulty"] == "normal"):
+                return
+            if "chance" in r and renpy.random.random() * 100 >= r["chance"]:
+                return
+            for op in ("set", "add", "sub", "mult"):
+                for target, v in r.get(op, {}).items():
+                    obj, attr = _scmk_data_target(target)
+                    v = _scmk_data_value(m, v)
+                    cur = getattr(obj, attr)
+                    if op == "set":
+                        new = v
+                    else:
+                        if not isinstance(cur, (int, float)) or isinstance(cur, bool):
+                            raise ValueError("{!r} is not a number, it can't be changed with {}".format(target, op))
+                        new = cur + v if op == "add" else cur - v if op == "sub" else cur * v
+                        if isinstance(cur, int) and not isinstance(new, int):
+                            new = int(round(new))
+                    setattr(obj, attr, new)
+            g = r.get("give_status")
+            if g:
+                hero = getattr(renpy.store, "hero", None)
+                for key in (g if isinstance(g, _scmk_blist) else [g]):
+                    hero.apply_status(_scmk_data_status(key))
+            if "notify" in r:
+                renpy.notify(_scmk_data_text(r["notify"]))
+        run.__name__ = "rule_{}".format(n)
+        return run
+
+    def _scmk_data_apply_texts(tr):
+        lang = getattr(tr, "lang", None)
+        for m, by_lang in SCMK_DATA["texts"]:
+            if not m.enabled:
+                continue
+            fixes = by_lang.get(lang) or {}
+            for key, value in fixes.items():
+                setattr(tr, key, value)
+            if fixes:
+                m.log("{} game text(s) changed for {}".format(len(fixes), lang))
+
+    def _scmk_data_text_hook(original, self, *args, **kwargs):
+        r = original(self, *args, **kwargs)
+        _scmk_data_apply_texts(self)
+        return r
+
+    def _scmk_data_load(folder, meta):
+        import os as _o
+        path = _o.path.join(meta.get("path", ""), "scmk.json")
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                text = f.read()
+        except Exception as e:
+            scmk.log("data mod {}: scmk.json can't be read: {}".format(folder, e))
+            return None
+        mod_id = _scmk_re.sub(r"[^A-Za-z0-9_\-]", "", folder) or "DataMod"
+        data, errors = scmk_json_check(text)
+        good = data if not errors else {}
+        m = scmk.register(mod_id, version=meta.get("version", "0"), name=meta.get("name") or folder,
+                          author=meta.get("author"), game=good.get("game"), needs=good.get("needs"))
+        m.folder = folder
+        m._data = data or {}
+        if errors:
+            for e in errors:
+                m.log("scmk.json, " + e)
+            m.enabled = False
+            m.warn(scmk_t("w_data", log=m._log_name()))
+            return m
+        m.log("data mod: {}".format(", ".join(k for k in SCMK_DATA_TOP if k in data) or "nothing in scmk.json"))
+
+        # settings
+        if data.get("settings"):
+            page = m.settings(_scmk_data_label(data.get("title") or m.name))
+            for it in data["settings"]:
+                show_if = it.get("show_if")
+                if show_if and show_if.startswith("!"):
+                    k = show_if[1:]
+                    show_if = (lambda k=k: not m.get(k))
+                kw = dict(at_once=it.get("at_once", True), show_if=show_if, tip=_scmk_data_label(it["tip"]) if "tip" in it else None)
+                if "toggle" in it:
+                    page.toggle(it["toggle"], _scmk_data_label(it["label"]), default=it.get("default", True), half=it.get("half", False), **kw)
+                elif "slider" in it:
+                    page.slider(it["slider"], _scmk_data_label(it["label"]), it["min"], it["max"], step=it.get("step", 1),
+                                default=it.get("default"), fmt=it.get("format", "{}"), **kw)
+                elif "choice" in it:
+                    page.choice(it["choice"], _scmk_data_label(it["label"]),
+                                [(o[0], _scmk_data_label(o[1])) for o in it["options"]], default=it.get("default"), **kw)
+                elif "section" in it:
+                    page.section(_scmk_data_label(it["section"]), show_if=show_if)
+                elif "note" in it:
+                    page.note(_scmk_data_label(it["note"]), show_if=show_if)
+        elif data.get("title"):
+            m.settings(_scmk_data_label(data["title"]))
+
+        # pictures: assets/<folder>/<pictures folder>/x -> <pictures folder>/x
+        pics = data.get("pictures")
+        if pics:
+            pics = pics if isinstance(pics, _scmk_bdict) else {}
+            sub = pics.get("folder", "images").strip("/")
+            root = "assets/{}/".format(folder)
+            switch = pics.get("switch")
+            when = (lambda: bool(m.get(switch))) if switch else None
+            count = 0
+            for f in renpy.list_files():
+                if f.startswith(root + sub + "/") and not f.lower().endswith((".txt", ".md")):
+                    if m.swap_file(f[len(root):], f, when=when):
+                        count += 1
+            m.log("{} picture(s) ready".format(count))
+            if not count:
+                m.warn(scmk_t("w_file"))
+
+        # texts of the game: applied each time the game loads its texts (hooked at init 999)
+        if data.get("texts"):
+            SCMK_DATA["texts"].append((m, data["texts"]))
+
+        # numbers: applied at the end of the game's own setup (init 999)
+        if data.get("numbers"):
+            SCMK_DATA["numbers"].append((m, data["numbers"]))
+
+        # rules
+        for n, r in enumerate(data.get("rules", []), 1):
+            m.on(r["on"], _scmk_data_rule(m, n, r))
+        return m
+
+    def _scmk_data_scan():
+        import os as _o
+        for folder, meta in sorted(scmk.active_mods().items()):
+            if folder == scmk.me.folder:
+                continue
+            if _o.path.isfile(_o.path.join(meta.get("path", ""), "scmk.json")):
+                try:
+                    _scmk_data_load(folder, meta)
+                except Exception as e:
+                    scmk.log("data mod {} failed: {}".format(folder, e))
+                    scmk.log(_scmk_traceback.format_exc())
+
+init -898 python:
+    # after the kit's own page; before the game's and other mods' scripts, so code mods can use data mods
+    _scmk_data_scan()
+
+init 999 python:
+    # the game's numbers, after the game set them
+    for _scmk_m, _scmk_nums in SCMK_DATA["numbers"]:
+        _scmk_sw = _scmk_nums.get("switch")
+        if not _scmk_m.enabled or (_scmk_sw and not _scmk_m.get(_scmk_sw)):
+            continue
+        for _scmk_k, _scmk_v in _scmk_nums.items():
+            if _scmk_k == "switch":
+                continue
+            if _scmk_k not in renpy.store.__dict__:
+                _scmk_m.log("numbers: the game has no {}".format(_scmk_k))
+                _scmk_m.warn(scmk_t("w_part_missing", log=_scmk_m._log_name()))
+                continue
+            _scmk_m.log("numbers: {} = {!r} (was {!r})".format(_scmk_k, _scmk_v, renpy.store.__dict__[_scmk_k]))
+            setattr(renpy.store, _scmk_k, _scmk_v)
+    # texts: each time the game loads them (start, language change), and once now
+    if SCMK_DATA["texts"] and getattr(renpy.store, "Translate", None) is not None:
+        SCMK_DATA["hooked_texts"] = scmk.me.wrap(renpy.store.Translate, "load", _scmk_data_text_hook)
+    if SCMK_DATA["texts"] and "translation" in renpy.store.__dict__:
+        try:
+            _scmk_data_apply_texts(renpy.store.translation)
+        except Exception as e:
+            scmk.log("data mods: texts not applied: {}".format(e))

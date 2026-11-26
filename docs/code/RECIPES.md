@@ -1,9 +1,18 @@
 # Recipes
 
-Short answers to common tasks. Each assumes `MYMOD = scmk.register(...)` from the template. Full reference: [API.md](API.md).
+Short answers to common tasks. Each assumes `MYMOD = scmk.register(...)` from the template. By topic: [API.md](API.md); every function: [the reference](../reference/API_REFERENCE.md).
 
 ## Change a number when something happens
-Hook the game method, call the original, then change things. Read your settings each time, so sliders apply at once. See `examples/BalanceTweak`.
+No code: a rule in `scmk.json` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md), `examples/BalanceTweak`). In code, an event. Read your settings each time, so sliders apply at once:
+
+```python
+def mymod_after_orgasm(e):
+    e.hero.willpower -= MYMOD.get("mymod_cost")
+MYMOD.on("orgasm", mymod_after_orgasm)
+```
+
+## Change what a game function does
+When no event fits, hook it ([Hooks](HOOKS.md)):
 
 ```python
 def mymod_apply_status(original, self, status):
@@ -12,6 +21,26 @@ def mymod_apply_status(original, self, status):
         self.willpower -= MYMOD.get("mymod_cost")
     return result
 MYMOD.wrap(Hero, "apply_status", mymod_apply_status)
+```
+
+## A button on one of the game's screens
+```python
+screen mymod_button():
+    textbutton "Mine" pos (40, 900) action Function(mymod_action)
+...
+MYMOD.attach_screen("map_screen", "mymod_button")
+```
+
+## Something only in a playthrough
+```python
+if scmk.game.in_game():
+    scmk.game.hero.stamina += 10
+```
+
+## Talk to another mod
+```python
+scmk.emit("MyMod.boss_beaten", boss=enemy)          # yours
+OTHER.on("MyMod.boss_beaten", lambda e: ...)          # theirs
 ```
 
 ## Let players turn a feature on and off
@@ -42,7 +71,7 @@ Don't worry about other mods: a clash is shown on the Keys page, and the player 
 Put it in `assets/MyMod/` and use `MYMOD.image(MYMOD.asset("badge.png"))` as a displayable (for example `add` in a screen, or `renpy.show`).
 
 ## Replace a picture of the game
-No code: put your picture at the game's own path in your mod (`images/scenes/battle/attack_0_25.png`). Ask the creator before sharing edits of their art.
+No code: put your picture at the game's own path in your mod (`images/scenes/battle/attack_0_25.png`), or use a switchable pack ([Pictures](../nocode/PICTURES.md)). Ask the creator before sharing edits of their art.
 
 ## Only when another mod is there
 ```python

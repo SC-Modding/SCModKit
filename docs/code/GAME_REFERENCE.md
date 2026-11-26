@@ -4,6 +4,10 @@ A map of the game's code for modders: where things live and what they're called.
 
 The game's scripts are in `game/source/` once the game is extracted. A file path below is relative to `game/source/`.
 
+For the full lists (every class with its methods, every status and skill with its key, every number, label and screen), make your own game index: `python -I tools/scmk_game_index.py --game <your game> --out <folder>`. It's read from your copy of the game while it runs, so it needs no extracting. Keep it for yourself.
+
+Many common moments already have a kit event, so you don't need the game's code for them: see [Events](EVENTS.md).
+
 ## How mods load
 - `game/mod_support.rpe.py` reads `mods/enabled.json` and adds each enabled mod folder to Ren'Py's search path, before scripts load. Desktop only: the game loads no mods on Android.
 - Every enabled mod folder is one big shared file space with the game. A file at the game's own path replaces it, and two mods with the same path collide.
@@ -106,7 +110,7 @@ A sex event is a `SceneManager` subclass (`models/scene_manager.rpy`) plus label
 - **Unlocking:**
   - Scenes unlock through the game's own scene unlocks (`core/scene_unlocks.rpy`).
   - Ren'Py's `config.no_replay_seen = True` is set.
-  - Don't unlock what the player hasn't earned, and never content they haven't paid for (see WHY.md).
+  - Don't unlock what the player hasn't earned, and never content they haven't paid for (see [WHY.md](../WHY.md)).
 
 ## Texts (`translation.rpy`)
 - `translation.get_value("file.key")` reads `translation/<lang>/<file>.json`, with English as the base and the player's language merged over it. The result is `NOT_FOUND_TRANSLATE` when missing.

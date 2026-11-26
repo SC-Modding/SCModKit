@@ -1,0 +1,60 @@
+{
+  "game": ">=0.15",
+  "title": "Balance Tweak",
+  "settings": [
+    {
+      "toggle": "baltw_on",
+      "label": "Orgasm costs resources",
+      "default": true,
+      "tip": "Each orgasm in battle costs the heroine the amounts below."
+    },
+    {
+      "section": "Cost of an orgasm",
+      "show_if": "baltw_on"
+    },
+    {
+      "slider": "baltw_stamina",
+      "label": "Stamina lost",
+      "min": 0,
+      "max": 50,
+      "step": 5,
+      "default": 20,
+      "show_if": "baltw_on",
+      "tip": "Stamina is her health in battle. At 10% of it and of energy she loses."
+    },
+    {
+      "slider": "baltw_energy",
+      "label": "Energy lost",
+      "min": 0,
+      "max": 50,
+      "step": 5,
+      "default": 20,
+      "show_if": "baltw_on",
+      "tip": "Energy pays for skills like Defence stance."
+    },
+    {
+      "slider": "baltw_willpower",
+      "label": "Willpower lost",
+      "min": 0,
+      "max": 50,
+      "step": 5,
+      "default": 20,
+      "show_if": "baltw_on",
+      "tip": "Willpower pays for resisting desires."
+    },
+    {
+      "note": "Applies to the heroine's orgasms in battle. Idea from OrgasmDebuffMod."
+    }
+  ],
+  "rules": [
+    {
+      "on": "orgasm",
+      "if": "baltw_on",
+      "sub": {
+        "stamina": "$baltw_stamina",
+        "energy": "$baltw_energy",
+        "willpower": "$baltw_willpower"
+      }
+    }
+  ]
+}
