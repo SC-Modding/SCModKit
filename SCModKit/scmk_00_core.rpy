@@ -1,0 +1,354 @@
+#=============================================================================
+# scmk_00_core.rpy  (SC Mod Kit)
+# Author: gAmb1t
+#=============================================================================
+#
+# The kit's core: the registry of mods built on the kit, versions, logs,
+# notices, the error guard, files and content checks.
+#
+# Everything runs at init -900, so it is ready before any mod, whatever the
+# folder order. Mods use it from init -899 or later.
+#
+#   MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15")
+#   MYMOD.log("hello")                      -> mod_logs/MyMod.txt and log.txt
+#   MYMOD.warn("pictures missing")          -> notice once, top of the mod's page, log
+#   @MYMOD.init                             -> runs now; if it fails the mod is switched off
+#   def setup(): ...
+#
+# See docs/API.md for everything.
+
+init -900 python:
+
+    import os as _scmk_os
+    import re as _scmk_re
+    import time as _scmk_time
+    import traceback as _scmk_traceback
+
+    SCMK_VERSION = "0.1.0"
+    SCMK_LOG_DIR = "mod_logs"            # under the game folder
+    SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
+
+    #-----------------------------------------------------------------------
+    # Versions: "1.2.20", "0.15", "1.2.8b" -> (1, 2, 20), (0, 15), (1, 2, 8)
+    #-----------------------------------------------------------------------
+    def _scmk_vtuple(v):
+        nums = [int(x) for x in _scmk_re.findall(r"\d+", str(v or ""))]
+        while len(nums) > 1 and nums[-1] == 0:
+            nums.pop()
+        return tuple(nums)
+
+    def _scmk_version_ok(have, spec):
+        # spec: ">=0.15", ">=1.0,<2", "==0.15", "0.15" (same as >=). None or "" is always ok.
+        if not spec:
+            return True
+        h = _scmk_vtuple(have)
+        for part in str(spec).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            m = _scmk_re.match(r"(>=|<=|==|!=|>|<)?\s*(.+)", part)
+            op, want = (m.group(1) or ">="), _scmk_vtuple(m.group(2))
+            ok = {">=": h >= want, "<=": h <= want, "==": h == want,
+                  "!=": h != want, ">": h > want, "<": h < want}[op]
+            if not ok:
+                return False
+        return True
+
+    #-----------------------------------------------------------------------
+    # One mod built on the kit
+    #-----------------------------------------------------------------------
+    class SCMKMod(object):
+
+        def __init__(self, kit, mod_id, version, name, author, game, needs, log_file):
+            self.kit = kit
+            self.id = mod_id
+            self.version = str(version)
+            self.name = name or mod_id
+            self.author = author or ""
+            self.game = game
+            self.needs = dict(needs or {})
+            self.enabled = True
+            self.warnings = []          # shown at the top of the mod's page
+            self.errors = []            # short texts of what failed
+            self.page = None            # SCMKPage, made by .settings()
+            self.folder = None          # the mod's folder name in mods/, None if unknown
+            self.log_file = log_file    # None: mod_logs/<id>.txt
+            self._log_started = False
+
+        def __repr__(self):
+            return "<SCMKMod {} {}>".format(self.id, self.version)
+
+        # ---- logs -------------------------------------------------------
+        def _log_path(self):
+            base = renpy.config.basedir
+            if self.log_file:
+                return _scmk_os.path.join(base, self.log_file)
+            return _scmk_os.path.join(base, SCMK_LOG_DIR, self.id + ".txt")
+
+        def log(self, msg):
+            line = "{}  {}".format(_scmk_time.strftime("%H:%M:%S"), msg)
+            try:
+                renpy.log("[{}] {}".format(self.id, msg))
+            except Exception:
+                pass
+            try:
+                path = self._log_path()
+                if not self._log_started:
+                    self._log_started = True
+                    d = _scmk_os.path.dirname(path)
+                    if d and not _scmk_os.path.isdir(d):
+                        _scmk_os.makedirs(d)
+                    if _scmk_os.path.isfile(path) and _scmk_os.path.getsize(path) > SCMK_LOG_MAX:
+                        with open(path, "rb") as f:
+                            f.seek(-SCMK_LOG_MAX // 5, 2)
+                            tail = f.read()
+                        with open(path, "wb") as f:
+                            f.write(b"... (older lines cut)\n" + tail)
+                    with open(path, "a", encoding="utf-8") as f:
+                        f.write("\n==== {} {}  {}\n".format(self.name, self.version, _scmk_time.strftime("%Y-%m-%d %H:%M:%S")))
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write(line + "\n")
+            except Exception:
+                pass
+
+        # ---- problems ---------------------------------------------------
+        def warn(self, msg, notify=True):
+            # a problem the player should know about: logged, at the top of the mod's page,
+            # and shown once as a notice when the game starts
+            if msg in self.warnings:
+                return
+            self.warnings.append(msg)
+            self.log("WARNING: " + msg)
+            if notify:
+                self.kit._notice("{}: {}".format(self.name, msg))
+
+        def fail(self, where, exc=None):
+            # switch the mod off after an error, keep the game running
+            text = "{} failed".format(where)
+            if exc is not None:
+                text += ": {}".format(exc)
+            self.errors.append(text)
+            self.enabled = False
+            self.log("ERROR: " + text)
+            self.log(_scmk_traceback.format_exc())
+            self.warn("switched off, {}. Details in {}.".format(text, self._log_name()))
+
+        def _log_name(self):
+            return self.log_file or "{}/{}.txt".format(SCMK_LOG_DIR, self.id)
+
+        # ---- the error guard --------------------------------------------
+        def init(self, fn):
+            # decorator: runs fn now. If it raises, the mod is switched off and the game goes on.
+            #   @MYMOD.init
+            #   def setup(): ...
+            if not self.enabled:
+                self.log("skipped {} (mod is switched off)".format(getattr(fn, "__name__", "setup")))
+                return fn
+            try:
+                fn()
+            except Exception as e:
+                self.fail(getattr(fn, "__name__", "setup"), e)
+            return fn
+
+        def guard(self, fn):
+            # decorator for callbacks and actions: an error is logged and warned once, the game goes on
+            mod = self
+            state = {"failed": False}
+            def guarded(*args, **kwargs):
+                if not mod.enabled:
+                    return None
+                try:
+                    return fn(*args, **kwargs)
+                except Exception as e:
+                    if not state["failed"]:
+                        state["failed"] = True
+                        mod.log("ERROR in {}: {}".format(getattr(fn, "__name__", "callback"), e))
+                        mod.log(_scmk_traceback.format_exc())
+                        mod.warn("{} failed: {}. Details in {}.".format(getattr(fn, "__name__", "callback"), e, mod._log_name()))
+                    return None
+            guarded.__name__ = getattr(fn, "__name__", "guarded")
+            return guarded
+
+        # ---- files ------------------------------------------------------
+        # All mods share one file space (every mod folder is on the search path),
+        # so a mod keeps its files under assets/<id>/.
+        def asset(self, rel):
+            return "assets/{}/{}".format(self.id, rel.lstrip("/"))
+
+        def loadable(self, path):
+            try:
+                return renpy.loadable(path)
+            except Exception:
+                return False
+
+        def read(self, path):
+            f = renpy.file(path)
+            try:
+                return f.read()
+            finally:
+                f.close()
+
+        def read_text(self, path, default=None):
+            try:
+                return self.read(path).decode("utf-8-sig", "replace")
+            except Exception:
+                return default
+
+        def image(self, path, fallback=None):
+            # a displayable for a picture, or fallback (Null()) with a warning if it is missing
+            if self.loadable(path):
+                return Image(path)
+            self.log("missing picture: " + path)
+            return fallback if fallback is not None else Null()
+
+        def check_file_version(self, path, need, missing_msg=None, wrong_msg=None):
+            # for art packed apart from the scripts (an .rpa): a small text file holds its version.
+            # Returns None when fine, otherwise the message (also warned).
+            if not self.loadable(path):
+                msg = missing_msg or "its files were not found ({}). Install it again from the full zip.".format(path)
+                self.warn(msg)
+                return msg
+            have = (self.read_text(path, "?") or "?").strip()
+            if have != str(need):
+                msg = (wrong_msg or "its files are version {have} but the scripts need {need}. Use the full zip of the same version.").format(have=have, need=need)
+                self.warn(msg)
+                return msg
+            self.log("files found: {} version {}".format(path, have))
+            return None
+
+    #-----------------------------------------------------------------------
+    # The kit
+    #-----------------------------------------------------------------------
+    class SCMKKit(object):
+
+        def __init__(self):
+            self.version = SCMK_VERSION
+            self.mods = {}              # id -> SCMKMod, in registration order
+            self.notices = []           # texts shown once at the first interaction
+            self._notified = False
+            self.me = None              # the kit's own SCMKMod
+
+        # ---- registry ---------------------------------------------------
+        def register(self, mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None):
+            # mod_id: use your mod folder name (letters, digits, _ and -)
+            if not _scmk_re.match(r"^[A-Za-z0-9_\-]+$", str(mod_id)):
+                raise ValueError("SC Mod Kit: mod id {!r} may only use letters, digits, _ and -".format(mod_id))
+            if mod_id in self.mods:
+                m = self.mods[mod_id]
+                m.warn("registered twice (two copies installed?)")
+                return m
+            m = SCMKMod(self, mod_id, version, name, author, game, needs, log_file)
+            m.folder = self._find_folder(mod_id)
+            if name is None and m.folder:
+                m.name = self.active_mods().get(m.folder, {}).get("name") or mod_id
+            self.mods[mod_id] = m
+            m.log("registered, version {}, folder {}, kit {}, game {}".format(m.version, m.folder, self.version, self.game_version()))
+            if game and not _scmk_version_ok(self.game_version(), game):
+                m.warn("made for game {}, this is {}. It may not work right.".format(game, self.game_version()))
+            for other, spec in m.needs.items():
+                if not self.has_mod(other, spec):
+                    m.warn("needs {} {}. Install or update it in Modifications.".format(other, spec or "").strip())
+            return m
+
+        def mod(self, mod_id):
+            return self.mods.get(mod_id)
+
+        def _find_folder(self, mod_id):
+            # the folder in mods/ that holds the calling script, or mod_id if such a folder is active
+            active = self.active_mods()
+            try:
+                fn = renpy.get_filename_line()[0]
+            except Exception:
+                fn = None
+            if fn:
+                fn_norm = fn.replace("\\", "/")
+                for folder, meta in active.items():
+                    root = meta.get("path", "").replace("\\", "/").rstrip("/")
+                    if root and (fn_norm.startswith(root + "/") or _scmk_os.path.isfile(_scmk_os.path.join(root, fn))):
+                        return folder
+            return mod_id if mod_id in active else None
+
+        # ---- the game's mods (built on the kit or not) -------------------
+        def active_mods(self):
+            # {folder: {"name", "version", "author", "path"}} of the enabled mods, {} if unknown
+            out = {}
+            try:
+                ms = renpy.store.mod_support
+                for folder, path in ms.active.items():
+                    meta = dict(ms.metadata(path))
+                    meta["path"] = str(path)
+                    out[folder] = meta
+            except Exception:
+                pass
+            return out
+
+        def has_mod(self, name, spec=None):
+            # True if a mod is enabled, by kit id, folder name or its mod.json name (any case),
+            # and its version matches spec (">=1.0") when given
+            key = str(name).casefold()
+            for m in self.mods.values():
+                if key in (m.id.casefold(), m.name.casefold()) and m.enabled:
+                    return _scmk_version_ok(m.version, spec)
+            for folder, meta in self.active_mods().items():
+                if key in (folder.casefold(), meta.get("name", "").casefold()):
+                    return _scmk_version_ok(meta.get("version", "0"), spec)
+            return False
+
+        def mod_version(self, name):
+            key = str(name).casefold()
+            for m in self.mods.values():
+                if key in (m.id.casefold(), m.name.casefold()):
+                    return m.version
+            for folder, meta in self.active_mods().items():
+                if key in (folder.casefold(), meta.get("name", "").casefold()):
+                    return meta.get("version")
+            return None
+
+        # ---- the game ---------------------------------------------------
+        def game_version(self):
+            return str(getattr(renpy.config, "version", "") or "?")
+
+        def version_ok(self, have, spec):
+            return _scmk_version_ok(have, spec)
+
+        def has_label(self, label):
+            try:
+                return renpy.has_label(label)
+            except Exception:
+                return False
+
+        def has_replay(self, entry_id):
+            # True if the game's gallery has this entry (for example content only some builds have)
+            try:
+                return any(e.get("id") == entry_id for e in renpy.store.REPLAY_MENU_DATA)
+            except Exception:
+                return False
+
+        # ---- notices ----------------------------------------------------
+        def _notice(self, text):
+            if text not in self.notices:
+                self.notices.append(text)
+            if self._notified:
+                try:
+                    renpy.notify(text)
+                except Exception:
+                    pass
+
+        def _show_notices(self, *args, **kwargs):
+            if self._notified or not self.notices:
+                return
+            self._notified = True
+            lines = self.notices[:3]
+            more = len(self.notices) - len(lines)
+            text = "\n".join(lines) + ("\n(+{} more, see the SC Mod Kit window)".format(more) if more > 0 else "")
+            try:
+                renpy.notify(text)
+            except Exception:
+                pass
+
+        def log(self, msg):
+            self.me.log(msg)
+
+    scmk = SCMKKit()
+    scmk.me = scmk.register("SCModKit", version=SCMK_VERSION, name="SC Mod Kit", author="gAmb1t")
+    config.start_interact_callbacks.append(scmk._show_notices)

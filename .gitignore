@@ -1,0 +1,4 @@
+*.rpyc
+*.bak
+__pycache__/
+mod_logs/
