@@ -3,6 +3,9 @@
 #
 #   pwsh tools/SCModMaker/build_exe.ps1            -> tools/SCModMaker/dist/SCModMaker.exe
 #
+# Check the build: SCModMaker.exe --selftest makes a mod from each bundled template, checks it, writes
+# %TEMP%\scmk_maker_selftest.txt ("ok" per template) and closes by itself.
+#
 # Windows may warn about a new program from an unknown publisher (it isn't signed). Say so where you share it,
 # and share the .pyw too for people who prefer to run the source.
 

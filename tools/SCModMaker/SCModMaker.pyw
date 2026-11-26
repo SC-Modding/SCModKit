@@ -656,8 +656,25 @@ def main():
         ttk.Style().theme_use("vista")
     except tk.TclError:
         pass
-    App(root)
     if "--selftest" in sys.argv:
+        import tempfile
+        core.SETTINGS_FILE = os.path.join(tempfile.gettempdir(), "scmk_maker_selftest_settings.json")   # the user's stay
+    app = App(root)
+    if "--selftest" in sys.argv:
+        # for the build: makes a mod from each bundled template, checks it, writes the result, closes
+        import tempfile
+        out = tempfile.mkdtemp(prefix="scmk_maker_selftest_")
+        lines = []
+        for template, _ in KINDS:
+            try:
+                dst = core.new_mod(template, "Self" + template[6:], None, "selftest", out)
+                errors = core.Mod(dst).check()
+                lines.append("{}: {}".format(template, "ok" if not errors else "; ".join(errors)))
+            except Exception as e:
+                lines.append("{}: FAILED {}".format(template, e))
+        app.open_mod(os.path.join(out, "SelfRules"))
+        with open(os.path.join(tempfile.gettempdir(), "scmk_maker_selftest.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
         root.after(1500, root.destroy)
     root.mainloop()
 
