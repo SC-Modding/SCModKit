@@ -30,6 +30,8 @@ The kit becomes the first mod to install, and mods no longer need code.
 - The settings window moved to `scmk_41_window.rpy`. Labels, tips and titles can be functions (to follow the language).
 - The hooks report lists mods in the order they run (newest first).
 - Opening the kit window closes the notice list.
+- The Options button in Modifications moved under the mod list, next to "Enabled: N of M". It sat over the details,
+  where it covered long mod names (and, with SCModStore, had to share the row with its load order arrows).
 - `on_change` errors also warn the player.
 - A mod with both `scmk.json` and code is one mod, not "installed twice".
 

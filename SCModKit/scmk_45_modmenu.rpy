@@ -6,26 +6,24 @@
 # built on the kit is picked in the list (and that mod has a settings page,
 # or it is the kit itself) and opens the kit window on that mod's tab.
 # The menu (screen "modifications") has no place for mod buttons, so a small
-# screen is drawn over it. With SCModStore its load order arrows sit there,
-# so the button moves left of them.
+# screen is drawn over it: at the bottom right of the mod list, next to the
+# "Enabled: N of M" line, under the picked mod. Nothing else is there: the
+# details on the right scroll (a button over them would cover the mod's name
+# and text), and SCModStore puts its load order arrows at their top right
+# and its restart button at the bottom left.
 
 init -900 python:
 
     SCMK_MODMENU = "modifications"           # the game's mods screen
-    SCMK_BTN_POS = (1600, 222)               # top right of the details panel
-    SCMK_BTN_POS_STORE = (1400, 234)         # with SCModStore: left of its arrows
-    SCMK_BTN_SIZE = (200, 56)
-    SCMK_BTN_SIZE_STORE = (178, 48)
+    SCMK_BTN_POS = (755, 818)                # right of "Enabled: N of M", inside the list's panel
+    SCMK_BTN_SIZE = (200, 50)
     SCMK_MODMENU_STATE = {"last": None, "tab": None}
 
-    def _scmk_store_on():
-        return renpy.has_screen("scmodstore_shop_entry")
-
     def scmk_btn_pos():
-        return SCMK_BTN_POS_STORE if _scmk_store_on() else SCMK_BTN_POS
+        return SCMK_BTN_POS
 
     def scmk_btn_size():
-        return SCMK_BTN_SIZE_STORE if _scmk_store_on() else SCMK_BTN_SIZE
+        return SCMK_BTN_SIZE
 
     def scmk_btn_background(hover=False):
         return scmk_art("button_secondary", scmk_btn_size(), hover)
