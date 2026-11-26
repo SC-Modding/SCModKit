@@ -37,4 +37,29 @@ First version, the core.
   - `scmk_test/`: runs the real game with your mods in a throwaway copy, with scripted steps and a report.
   - `scmk_update_check.py`: compares two game builds, including class inheritance for hooks, and lists what your
     mods use that changed.
-- Docs: GETTING_STARTED.md, RECIPES.md.
+- Docs: GETTING_STARTED.md, RECIPES.md, GAME_REFERENCE.md (the game's code for modders), TROUBLESHOOTING.md,
+  VERSIONING.md (versions and the compatibility promise), PLAYERS.md.
+- Templates `MyPictures` (picture pack with a switch), `MyTweak`, `MyTranslation` (fix the game's texts, translate
+  mods) and `MyAddon` (add-on for another mod), next to `MyMod`.
+
+**Refinements**
+- The kit window and its notes in the game's languages (en, ru, fr, es, de, zh-Hans), with the game's fonts, so
+  Chinese shows. Better translations can come as `translation/<lang>/mod_SCModKit.json`.
+- Plain words for players: warnings say what happened and point to the log; code names and errors go to the log
+  only. Technical details on the Mods page sit behind "Details for mod authors".
+- Every settings page has Reset to defaults.
+- Keys page: Clashes only, and a filter by mod.
+- `MYMOD.swap_file`: swap a game file for yours while a setting is on, shared between mods.
+- Fixed: a key clash crashed the Keys page (a text with a {key} placeholder).
+- Test runner prints reports in any language.
+- Settings: `page.section(...)` headings, and `tip=` lines shown while the mouse is on a row.
+- Every mod on the kit gets a tab that starts with its version, author and description (from its README).
+- Notices at start come as one list on the main menu, with a button to the mods window.
+- The kit's key label follows the language.
+- `MYMOD.save_get` / `save_set`: per-playthrough data saved with the game, plain values only, so saves never break
+  when a mod is removed.
+- `tools/scmk_new.py`: make a mod from any template with every name renamed.
+- `tests/test_kit.py`: 21 self-tests without the game (versions, warnings, hooks, keys, texts in every language,
+  the lock against the pack tool, swaps, save data, archives and refusing code in them, the update check, the
+  generator).
+- Docs: TUTORIAL.md (Second Wind, step by step, with screenshots), and `examples/SecondWind`.

@@ -1,0 +1,4 @@
+{
+  "_how": "One file per language (en.json, ru.json, de.json, fr.json, es.json, zh-Hans.json). A key is <file>.<key> of the game's translation: battle.json key battle_orgasm_text is battle.battle_orgasm_text. Only the keys you list change; keys starting with _ are ignored.",
+  "_example.some_key": "your better text"
+}

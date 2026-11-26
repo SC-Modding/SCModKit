@@ -64,6 +64,10 @@ def main():
     p.add_argument("--keep-saves", action="store_true")
     p.add_argument("--no-kit", action="store_true", help="run without the kit (to test a mod's no-kit fallback)")
     a = p.parse_args()
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # reports can hold any language
+    except Exception:
+        pass
 
     work = os.path.abspath(a.work)
     g = os.path.join(work, "g")

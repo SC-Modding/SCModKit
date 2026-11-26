@@ -6,10 +6,20 @@ Shared tools for Saintly Corruption mods: one settings window, keys that don't c
 
 ## In this repo
 - `SCModKit/`: the mod players install (`mods\SCModKit`)
-- `docs/`: [WHY](docs/WHY.md), [Getting started](docs/GETTING_STARTED.md), [API](docs/API.md), [Recipes](docs/RECIPES.md)
-- `template/MyMod/`: a starter mod that runs as installed
-- `examples/`: `BalanceTweak` (sliders and a hook), `PictureSwap` (a picture-only mod)
+- `docs/`:
+  - [WHY](docs/WHY.md): why the kit exists
+  - [Tutorial](docs/TUTORIAL.md): your first mod, step by step
+  - [Getting started](docs/GETTING_STARTED.md)
+  - [API](docs/API.md), [Recipes](docs/RECIPES.md)
+  - [Game reference](docs/GAME_REFERENCE.md): the game's code for modders
+  - [Troubleshooting](docs/TROUBLESHOOTING.md)
+  - [Versioning](docs/VERSIONING.md)
+  - [For players](docs/PLAYERS.md)
+- `template/`: starter mods that run as installed: `MyMod`, `MyPictures`, `MyTweak`, `MyTranslation`, `MyAddon`
+- `examples/`: `BalanceTweak` (sliders and a hook), `PictureSwap` (a picture-only mod), `SecondWind` (the tutorial's mod)
+- `tests/test_kit.py`: the kit's self-tests, without the game (`python -I tests/test_kit.py`)
 - `tools/`:
+  - `scmk_new.py`: make your mod from a template, every name renamed
   - `scmk_pack.py`: archives and the content lock
   - `scmk_release.ps1`: tag and zip from git
   - `scmk_test/`: run the real game with your mod in a throwaway copy

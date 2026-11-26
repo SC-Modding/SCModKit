@@ -25,11 +25,20 @@ init -900 python:
             self.keymap_name = "scmk_" + _scmk_re.sub(r"[^A-Za-z0-9_]", "_", self.full)
             self.default = default or ""
             self.action = action
-            self.label = label or name
+            self.label = label or name          # text, or a function giving the text (to follow the language)
             self.bound = ""             # the key in use now
-            self.note = ""              # why it has no key / what else uses it
+            self.note = ""              # why it has no key / what else uses it (player words)
+            self.clash = False          # True when another mod or the game wants the same key
 
     SCMK_KEYS = []                      # SCMKKey, in registration order
+
+    def _scmk_key_label(k):
+        try:
+            return k.label() if callable(k.label) else k.label
+        except Exception:
+            return k.full
+
+    SCMKKey.label_text = _scmk_key_label
     # Ren'Py keys that only work in developer mode: not a clash in a released game
     SCMK_DEV_KEYS = {"profile_once", "memory_profile", "developer", "reload_game", "inspector",
                      "full_inspector", "director", "console", "console_older", "console_newer",
@@ -53,17 +62,19 @@ init -900 python:
         taken = {}
         for k in SCMK_KEYS:
             k.note = ""
+            k.clash = False
             k.bound = ""
             want = _scmk_key_wanted(k)
             if not want:
-                k.note = "no key set"
+                k.note = scmk_t("key_unset")
                 continue
             if not k.mod.enabled:
-                k.note = "mod is switched off"
+                k.note = scmk_t("key_mod_off")
                 continue
             if want in taken:
                 other = taken[want]
-                k.note = "{} is taken by {} ({}). Pick another key.".format(want, other.mod.name, other.label)
+                k.note = scmk_t("key_taken", key=scmk_key_text(want), mod=other.mod.name, label=other.label_text())
+                k.clash = True
                 k.mod.log("key clash: {} wants {} but {} has it, it gets no key".format(k.full, want, other.full))
                 continue
             taken[want] = k
@@ -73,7 +84,8 @@ init -900 python:
                       if want in (keys or []) and not n.startswith("scmk_")
                       and (renpy.config.developer or n not in SCMK_DEV_KEYS)]
             if others:
-                k.note = "{} is also used by: {}".format(want, ", ".join(sorted(others)))
+                k.note = scmk_t("key_shared", key=scmk_key_text(want))
+                k.clash = True
                 k.mod.log("key {} for {} is also in the keymap as {}".format(want, k.full, others))
         for k in SCMK_KEYS:
             renpy.config.keymap[k.keymap_name] = [k.bound] if k.bound else []
@@ -90,7 +102,7 @@ init -900 python:
         except Exception as e:
             k.mod.log("ERROR in key {}: {}".format(k.full, e))
             k.mod.log(_scmk_traceback.format_exc())
-            k.mod.warn("its key {} failed: {}".format(k.label, e))
+            k.mod.warn(scmk_t("w_key_off", log=k.mod._log_name()))
 
     class _SCMKKeymap(renpy.Displayable):
         # one underlay for all kit keys; it looks the actions up when a key is pressed,

@@ -1,0 +1,9 @@
+Put your pictures here with the game's own path below this folder, for example:
+
+    assets/MyPictures/images/scenes/battle/attack_0_25.png    replaces images/scenes/battle/attack_0_25.png
+
+Same name, same file type and the same size as the game's picture. Every picture found here is swapped in
+while the switch on the options page is on. Delete this text file.
+
+No SC Mod Kit and no switch wanted? Then you need no code: put the pictures at the game's path directly in the
+mod folder (mods/MyPictures/images/scenes/battle/attack_0_25.png) and delete mypictures_10.rpy.

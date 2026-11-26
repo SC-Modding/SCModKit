@@ -4,18 +4,27 @@ From nothing to a released mod. You need the game (0.15 or newer), SC Mod Kit, a
 
 Only replacing pictures? You need none of this: see "Picture-only mods" at the top of [API.md](API.md).
 
-## 1. Make your mod from the template
+## 1. Make your mod from a template
 
-1. Copy `template/MyMod` to a folder of your own, for example `C:\mods\Lewdbell` (one git repo per mod is handy).
-2. Rename:
-   - the folder;
-   - `"MyMod"` in `scmk.register(...)`, which must equal the folder name;
-   - `"name"` in `mod.json`;
-   - `translation/en/mod_MyMod.json`;
-   - `assets/MyMod/`;
-   - every `mymod_` / `MYMOD` name in the `.rpy` files.
+Pick the template closest to your idea:
 
-   Everything in `init python` shares one namespace with the game and all other mods, so a unique prefix is not optional.
+| Template | For |
+|---|---|
+| `MyMod` | anything: a settings page, a key, texts, a commented hook |
+| `MyPictures` | a picture pack, with an in-game on/off switch |
+| `MyTweak` | a gameplay tweak: sliders and one hook |
+| `MyTranslation` | fixing the game's texts in a language, or translating other mods |
+| `MyAddon` | an add-on for another mod (example: Raise Arms) |
+
+Make your mod from it with the generator. It copies the template and renames everything for you:
+
+```
+python -I tools/scmk_new.py Lewdbell --from MyTweak --author "your name" --out C:\mods
+```
+
+It changes the folder, the id in `scmk.register`, the shown name, the author, the code prefix (`mymod_` → `lewdbell_`, `MYMOD` → `LEWDBELL`), file names, `assets/<id>/` and the translation files. Everything in `init python` shares one namespace with the game and all other mods, which is why the prefix matters.
+
+New to modding? Follow [TUTORIAL.md](TUTORIAL.md): it builds one small mod step by step.
 3. Write what your mod does in `README.txt`. The game's Modifications menu shows it.
 
 ## 2. Try it in the game
@@ -66,6 +75,9 @@ python -I tools/scmk_update_check.py --old "C:\Games\SC-0.15-extracted" --new "C
 ```
 
 It lists what the new game removed or changed that your mod uses: hooked functions, labels, gallery entries, files it names, and pictures it replaces. The game folders must be extracted (readable `.rpy`). Then test with the runner again.
+
+## When something goes wrong
+See [TROUBLESHOOTING.md](TROUBLESHOOTING.md). The game's own names (heroine, statuses, skills, battles, scenes) are in [GAME_REFERENCE.md](GAME_REFERENCE.md).
 
 ## Before you share it
 

@@ -17,7 +17,7 @@ Two optional extras:
   init 10 python:
       MYPICS = scmk.register("MyPics", version="1.0", game="==0.15")
   ```
-- **On/off switch:** to let players switch your pictures in the game without unticking the mod, you need a settings toggle and some code that picks the picture. Plain file replacement can't be switched while the game runs.
+- **On/off switch:** to let players switch your pictures in the game without unticking the mod, keep them under `assets/<YourId>/` and use `MYMOD.swap_file` (below, in Files). The template `template/MyPictures` does it for every picture in a folder.
 
 Everything below is for mods with code.
 
@@ -54,7 +54,7 @@ init 10 python:
 
 ```python
 MYMOD.log("text")                  # mod_logs/MyMod.txt and log.txt
-MYMOD.warn("pictures missing")     # notice once at start, top of your page, log
+MYMOD.warn("pictures missing")     # in the notice list at start, top of your page, log
 
 @MYMOD.init                        # runs now; if it raises, your mod is switched off,
 def mymod_setup():                 # the player gets a notice, the game keeps running
@@ -82,6 +82,17 @@ MYMOD.read_text(path, default)     # text
 MYMOD.image(path)                  # a displayable, Null() + log line if missing
 MYMOD.check_file_version("assets/MyMod/art_version.txt", "1.2.0")   # for art packed in an .rpa
 ```
+
+Swap a game file for yours while a setting is on:
+
+```python
+MYMOD.swap_file("images/scenes/battle/attack_0_25.png", MYMOD.asset("battle/attack_0_25.png"),
+                when=lambda: MYMOD.get("mymod_pics_on"))
+```
+
+- The kit owns Ren'Py's one file-open hook (`config.file_open_callback`) and shares it, so swaps from several mods work together. It also chains a hook another mod set.
+- When two mods swap the same file, the first one registered wins. The other gets a warning on its page.
+- Pictures already shown keep their look until they're loaded again, so tell players the switch applies after a restart.
 
 ## Hooks
 
@@ -117,7 +128,8 @@ page.toggle("mymod_a", "Option A", half=True, show_if="mymod_fast")   # two half
 page.slider("mymod_power", "Power", 0, 100, step=5, default=20)
 page.choice("mymod_side", "Side", [("l", "Left"), ("r", "Right")], default="l")
 page.note("Changes apply after a restart.")      # color "dim", "warn" or "#hex"
-page.button("Reset", mymod_reset)
+page.section("Experimental")                     # a heading that groups the rows below it
+page.button("Do something", mymod_action)
 
 if MYMOD.get("mymod_fast"):
     ...
@@ -126,7 +138,28 @@ MYMOD.open_settings()                            # open the window on your page
 
 - Values are saved in `persistent` under the key you give, so use your prefix.
 - `at_once=True` marks a setting that applies without a restart. Use `on_change=fn` to apply it.
+- `tip="..."` on a toggle, slider, choice or button shows that line at the bottom of the window while the mouse is on the row. Use it to say what a setting does.
+- Your tab starts with your mod's version, author and description. The description is the second paragraph of your `README.txt` (the first if it's long). Every mod on the kit gets a tab, even without settings.
 - The window opens from your mod's **Options** button in the game's Modifications menu, or from a key you bind to `MYMOD.open_settings`.
+- Every page gets a **Reset to defaults** button by itself. It clears the saved values and calls each `on_change` with the default.
+
+## What players see
+
+Warnings and notes on screen are for players, so keep yours in plain words: what happened and what to do, not code names. Put the technical part in your log with `MYMOD.log(...)`.
+- The kit's own warnings say "a part of it stopped working" and point to the log. The code name and error go to the log only.
+- The kit window follows the game's language (en, ru, fr, es, de, zh-Hans) and uses the game's fonts.
+- Better translations of the kit's texts can be shipped as `translation/<lang>/mod_SCModKit.json`, with the keys from `scmk_05_texts.rpy`.
+
+## Save data (per playthrough)
+
+```python
+MYMOD.save_set("count", MYMOD.save_get("count", 0) + 1)
+n = MYMOD.save_get("count", 0)
+```
+
+- Saved with the game, one dict per mod. Only plain values are allowed: numbers, text, True/False/None, and lists, tuples and dicts of them. Anything else raises `TypeError`, so a save never holds something that breaks it when your mod is removed.
+- Outside a running game (the main menu) there's no save data: `save_get` gives the default and `save_set` does nothing.
+- Settings that are the same for every playthrough belong on your settings page instead.
 
 ## Texts in the player's language
 

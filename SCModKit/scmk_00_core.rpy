@@ -131,7 +131,7 @@ init -900 python:
             self.enabled = False
             self.log("ERROR: " + text)
             self.log(_scmk_traceback.format_exc())
-            self.warn("switched off, {}. Details in {}.".format(text, self._log_name()))
+            self.warn(scmk_t("w_off", log=self._log_name()))
 
         def _log_name(self):
             return self.log_file or "{}/{}.txt".format(SCMK_LOG_DIR, self.id)
@@ -164,7 +164,7 @@ init -900 python:
                         state["failed"] = True
                         mod.log("ERROR in {}: {}".format(getattr(fn, "__name__", "callback"), e))
                         mod.log(_scmk_traceback.format_exc())
-                        mod.warn("{} failed: {}. Details in {}.".format(getattr(fn, "__name__", "callback"), e, mod._log_name()))
+                        mod.warn(scmk_t("w_part_off", log=mod._log_name()))
                     return None
             guarded.__name__ = getattr(fn, "__name__", "guarded")
             return guarded
@@ -205,12 +205,14 @@ init -900 python:
             # for art packed apart from the scripts (an .rpa): a small text file holds its version.
             # Returns None when fine, otherwise the message (also warned).
             if not self.loadable(path):
-                msg = missing_msg or "its files were not found ({}). Install it again from the full zip.".format(path)
+                msg = missing_msg or scmk_t("w_file")
+                self.log("file version check: {} not found".format(path))
                 self.warn(msg)
                 return msg
             have = (self.read_text(path, "?") or "?").strip()
             if have != str(need):
-                msg = (wrong_msg or "its files are version {have} but the scripts need {need}. Use the full zip of the same version.").format(have=have, need=need)
+                msg = (wrong_msg or scmk_t("w_file")).format(have=have, need=need)
+                self.log("file version check: {} is {}, the scripts need {}".format(path, have, need))
                 self.warn(msg)
                 return msg
             self.log("files found: {} version {}".format(path, have))
@@ -235,7 +237,7 @@ init -900 python:
                 raise ValueError("SC Mod Kit: mod id {!r} may only use letters, digits, _ and -".format(mod_id))
             if mod_id in self.mods:
                 m = self.mods[mod_id]
-                m.warn("registered twice (two copies installed?)")
+                m.warn(scmk_t("w_twice"))
                 return m
             m = SCMKMod(self, mod_id, version, name, author, game, needs, log_file)
             m.folder = self._find_folder(mod_id)
@@ -244,10 +246,10 @@ init -900 python:
             self.mods[mod_id] = m
             m.log("registered, version {}, folder {}, kit {}, game {}".format(m.version, m.folder, self.version, self.game_version()))
             if game and not _scmk_version_ok(self.game_version(), game):
-                m.warn("made for game {}, this is {}. It may not work right.".format(game, self.game_version()))
+                m.warn(scmk_t("w_game", spec=game, have=self.game_version()))
             for other, spec in m.needs.items():
                 if not self.has_mod(other, spec):
-                    m.warn("needs {} {}. Install or update it in Modifications.".format(other, spec or "").strip())
+                    m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
             return m
 
         def mod(self, mod_id):
@@ -335,16 +337,21 @@ init -900 python:
                     pass
 
         def _show_notices(self, *args, **kwargs):
+            # at the first screen: every notice in one list the player closes (later ones as a short notice)
             if self._notified or not self.notices:
                 return
+            # the main menu (or a running game) clears screens shown before it: wait for it
+            if not renpy.get_screen("main_menu") and "hero" not in renpy.store.__dict__:
+                return
             self._notified = True
-            lines = self.notices[:3]
-            more = len(self.notices) - len(lines)
-            text = "\n".join(lines) + ("\n(+{} more, see the SC Mod Kit window)".format(more) if more > 0 else "")
             try:
-                renpy.notify(text)
+                renpy.show_screen("scmk_notices")
+                renpy.restart_interaction()
             except Exception:
-                pass
+                try:
+                    renpy.notify("\n".join(self.notices[:3]))
+                except Exception:
+                    pass
 
         def log(self, msg):
             self.me.log(msg)
@@ -352,3 +359,4 @@ init -900 python:
     scmk = SCMKKit()
     scmk.me = scmk.register("SCModKit", version=SCMK_VERSION, name="SC Mod Kit", author="gAmb1t")
     config.start_interact_callbacks.append(scmk._show_notices)
+    config.periodic_callbacks.append(scmk._show_notices)

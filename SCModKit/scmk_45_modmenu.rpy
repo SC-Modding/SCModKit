@@ -83,6 +83,7 @@ init -900 python:
     config.periodic_callbacks.append(_scmk_modmenu_tick)
 
 screen scmk_modmenu_button():
+    style_prefix "scmk"
     zorder 3000
     button:
         pos scmk_btn_pos()
@@ -91,7 +92,7 @@ screen scmk_modmenu_button():
         background scmk_btn_background()
         hover_background scmk_btn_background(True)
         action Function(scmk_open, SCMK_MODMENU_STATE["tab"])
-        text "Options":
+        text scmk_t("options"):
             style scmk_btn_style()
             size 28
             align (0.5, 0.5)

@@ -25,9 +25,14 @@ init 10 python:
         @BALTW.init
         def baltw_setup():
             page = BALTW.settings("Balance Tweak")
-            page.toggle("baltw_on", "Orgasm costs resources", default=True, at_once=True)
-            page.slider("baltw_stamina", "Stamina lost", 0, 50, step=5, default=20, show_if="baltw_on", at_once=True)
-            page.slider("baltw_energy", "Energy lost", 0, 50, step=5, default=20, show_if="baltw_on", at_once=True)
-            page.slider("baltw_willpower", "Willpower lost", 0, 50, step=5, default=20, show_if="baltw_on", at_once=True)
+            page.toggle("baltw_on", "Orgasm costs resources", default=True, at_once=True,
+                        tip="Each orgasm in battle costs the heroine the amounts below.")
+            page.section("Cost of an orgasm", show_if="baltw_on")
+            page.slider("baltw_stamina", "Stamina lost", 0, 50, step=5, default=20, show_if="baltw_on", at_once=True,
+                        tip="Stamina is her health in battle. At 10% of it and of energy she loses.")
+            page.slider("baltw_energy", "Energy lost", 0, 50, step=5, default=20, show_if="baltw_on", at_once=True,
+                        tip="Energy pays for skills like Defence stance.")
+            page.slider("baltw_willpower", "Willpower lost", 0, 50, step=5, default=20, show_if="baltw_on", at_once=True,
+                        tip="Willpower pays for resisting desires.")
             page.note("Applies to the heroine's orgasms in battle. Idea from OrgasmDebuffMod.")
             BALTW.wrap(Hero, "apply_status", baltw_apply_status)

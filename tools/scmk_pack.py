@@ -31,6 +31,20 @@ import zlib
 RPA_KEY = 0x4D4F4453
 
 
+def _read(path, encoding=None):
+    # read a whole file and close it
+    if encoding is None:
+        with open(path, "rb") as f:
+            return f.read()
+    with open(path, encoding=encoding, errors="replace") as f:
+        return f.read()
+
+
+def _write(path, data):
+    with open(path, "wb") as f:
+        f.write(data)
+
+
 # ---- archives ------------------------------------------------------------------------------------
 def build_rpa(path, files):
     """files: [(name, bytes)] -> an RPA-3.0 archive, checked by reading it back."""
@@ -98,7 +112,7 @@ def game_file(game, name):
     gdir = os.path.join(game, "game") if os.path.isdir(os.path.join(game, "game")) else game
     loose = os.path.join(gdir, *name.split("/"))
     if os.path.isfile(loose):
-        return open(loose, "rb").read()
+        return _read(loose)
     for fn in sorted(os.listdir(gdir)):
         if fn.lower().endswith(".rpa"):
             p = os.path.join(gdir, fn)
@@ -133,7 +147,7 @@ def walk(mod_folder, sub):
     for r, _, fs in os.walk(root):
         for fn in fs:
             full = os.path.join(r, fn)
-            out.append((os.path.relpath(full, mod_folder).replace("\\", "/"), open(full, "rb").read()))
+            out.append((os.path.relpath(full, mod_folder).replace("\\", "/"), _read(full)))
     return sorted(out)
 
 
@@ -197,7 +211,7 @@ def cmd_lock(a):
             n_locked += 1
     for p in plain:
         if not any(n == p for n, _ in out):
-            out.append((p, open(os.path.join(a.mod, *p.split("/")), "rb").read()))
+            out.append((p, _read(os.path.join(a.mod, *p.split("/")))))
     build_rpa(a.out, sorted(out))
     print("locked {} files with the key from {} game file(s), checked by reading them back".format(n_locked, len(a.key_file)))
     report("wrote", a.out)

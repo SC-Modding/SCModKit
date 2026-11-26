@@ -42,6 +42,20 @@ CLASS_RE = re.compile(r"^(\s*)class\s+([A-Za-z_]\w*)\s*(?:\(([^)]*)\))?")
 DEF_RE = re.compile(r"^(\s*)def\s+([A-Za-z_]\w*)")
 
 
+def _read(path, encoding=None):
+    # read a whole file and close it
+    if encoding is None:
+        with open(path, "rb") as f:
+            return f.read()
+    with open(path, encoding=encoding, errors="replace") as f:
+        return f.read()
+
+
+def _write(path, data):
+    with open(path, "wb") as f:
+        f.write(data)
+
+
 def game_dir(folder):
     g = os.path.join(folder, "game")
     return g if os.path.isdir(g) else folder
@@ -59,7 +73,7 @@ def scan_sources(folder):
             if not fn.endswith(".rpy"):
                 continue
             n += 1
-            text = open(os.path.join(r, fn), encoding="utf-8-sig", errors="replace").read()
+            text = _read(os.path.join(r, fn), "utf-8-sig")
             texts.append(text)
             classes = []          # (indent, name)
             for line in text.splitlines():
@@ -115,7 +129,7 @@ def scan_files(folder, hashes=True):
                     if name.lower().endswith(DATA_EXT):
                         out[name] = hashlib.sha1(rpa_read(full, ent)).hexdigest() if hashes else ent[1]
             elif fn.lower().endswith(DATA_EXT):
-                out[rel] = hashlib.sha1(open(full, "rb").read()).hexdigest() if hashes else os.path.getsize(full)
+                out[rel] = hashlib.sha1(_read(full)).hexdigest() if hashes else os.path.getsize(full)
     return out
 
 
@@ -129,7 +143,7 @@ def scan_mod(folder):
             full = os.path.join(r, fn)
             rel = os.path.relpath(full, folder).replace("\\", "/")
             if fn.endswith(".rpy"):
-                t = open(full, encoding="utf-8-sig", errors="replace").read()
+                t = _read(full, "utf-8-sig")
                 for owner, attr in re.findall(r"\.wrap\(\s*([A-Za-z_][\w.]*)\s*,\s*[\"'](\w+)[\"']", t):
                     if owner in ("store", "renpy.store"):
                         uses["store"].add(attr)

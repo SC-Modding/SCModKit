@@ -44,10 +44,12 @@ init -900 python:
         try:
             raw = _scmk_inspect.getattr_static(owner, attr)
         except AttributeError:
-            mod.warn("cannot hook {}.{}: it does not exist in this game version".format(_scmk_owner_name(owner), attr))
+            mod.log("cannot hook {}.{}: it does not exist in this game version".format(_scmk_owner_name(owner), attr))
+            mod.warn(scmk_t("w_part_missing", log=mod._log_name()))
             return False
         if isinstance(raw, (staticmethod, classmethod, property)):
-            mod.warn("cannot hook {}.{}: static/class methods and properties are not supported".format(_scmk_owner_name(owner), attr))
+            mod.log("cannot hook {}.{}: static/class methods and properties are not supported".format(_scmk_owner_name(owner), attr))
+            mod.warn(scmk_t("w_part_missing", log=mod._log_name()))
             return False
 
         previous = getattr(owner, attr) if not isinstance(owner, type) else raw
@@ -69,7 +71,7 @@ init -900 python:
                 info.error = str(e)
                 mod.log("ERROR in hook {}.{} ({}): {}".format(info.owner, attr, info.fn, e))
                 mod.log(_scmk_traceback.format_exc())
-                mod.warn("its change to {}.{} failed and is switched off: {}".format(info.owner, attr, e))
+                mod.warn(scmk_t("w_part_off", log=mod._log_name()))
                 if called["done"]:
                     return called["result"]
                 return previous(*args, **kwargs)
