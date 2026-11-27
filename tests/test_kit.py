@@ -677,6 +677,62 @@ NameError: name 'int_size' is not defined
         self.assertEqual(steps[-1]["text"], "the story went to place_99")
 
 
+class Performance(unittest.TestCase):
+    def test_auto_picture_memory(self):
+        k = load_kit()
+        F = k["scmk_perf_cache_for"]
+        self.assertIsNone(F(None))                   # can't read it: Ren'Py's own size
+        self.assertIsNone(F(4))
+        self.assertIsNone(F(6))
+        self.assertEqual(F(7.8), 800)                # sold as 8 GB
+        self.assertEqual(F(15.7), 1200)              # sold as 16 GB
+        self.assertEqual(F(32), 1200)
+        self.assertIn("auto", [o[0] for i in k["scmk"].me.page.items if i.key == "scmk_g_cache" for o in i.options])
+
+    def test_stops_counted(self):
+        k = load_kit()
+        s = {"stops": 0, "longest": 0.0}
+        for gap in (0.05, 0.05, 0.4, 0.2, 30.0):     # 30 s: the PC slept, not a stop
+            k["scmk_perf_count"](s, gap)
+        self.assertEqual(s["stops"], 2)
+        self.assertAlmostEqual(s["longest"], 0.4)
+
+    def test_places_one_of_each_first(self):
+        k = load_kit()
+        order = k["scmk_places_order"]({"church": ["c1"], "bay": ["b1", "b2", "b3"], "deck": ["d1", "d2"]}, 4)
+        self.assertEqual(order, ["b1", "c1", "d1", "b2"])
+        self.assertEqual(len(k["scmk_places_order"]({"a": ["x"] * 20}, 5)), 5)    # never more than memory holds
+
+    def test_frame_cap(self):
+        k = load_kit()
+        seen = []
+        original = lambda d, when: seen.append(when)
+        cap = k["SCMK_FPS_CAP"]
+        cap["cap"] = 60
+        k["_scmk_redraw_capped"](original, "star", 0)
+        k["_scmk_redraw_capped"](original, "blink", 2.5)          # a later redraw is left as it is
+        cap["cap"] = None
+        k["_scmk_redraw_capped"](original, "star", 0)             # no cap chosen: Ren'Py's own timing
+        self.assertAlmostEqual(seen[0], 1 / 60.0)
+        self.assertEqual(seen[1:], [2.5, 0])
+
+    def test_map_stars_move_like_the_games(self):
+        k = load_kit()
+        X = k["scmk_star_x"]
+        self.assertAlmostEqual(X(0, 0.2, 10), 0.2)              # starts where the game puts it
+        self.assertAlmostEqual(X(5, 0.2, 10), 0.625)            # halfway to the right edge (1.05)
+        self.assertAlmostEqual(X(10, 0.2, 10), -0.05)           # then jumps to the left edge
+        self.assertAlmostEqual(X(15, 0.2, 10), 0.5)             # and crosses the whole screen in `duration`
+        self.assertAlmostEqual(X(30, 0.2, 10), -0.05)
+        self.assertEqual(X(3, 0.4, 0), 0.4)                     # a broken duration doesn't crash the map
+
+    def test_in_bug_reports(self):
+        k = load_kit()
+        text = k["scmk_bug_report_text"]({"perf": "graphics NVIDIA (gl2); stops over 0.15 s this session: 2", "mods": []})
+        self.assertIn("Performance: graphics NVIDIA (gl2); stops over 0.15 s this session: 2",
+                      text.split("Details (only if you need them)")[1])
+
+
 class Keys(unittest.TestCase):
     def test_clash_and_rebind(self):
         k = load_kit()

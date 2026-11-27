@@ -285,6 +285,8 @@ init -900 python:
         add("-------- Details (only if you need them) --------")
         add("Versions: game {}, SC Mod Kit {}, Ren'Py {}, {}. Made {}.".format(
             info.get("game", "?"), info.get("kit", "?"), info.get("renpy", "?"), info.get("system", "?"), info.get("date", "?")))
+        if info.get("perf"):
+            add("Performance: " + info["perf"])
         if mods:
             add("Mods on: " + ", ".join("{} {}".format(f, v or "?") for f, v, n in mods))
         if hooks:
@@ -704,7 +706,11 @@ init -900 python:
                     except Exception:
                         pass
         day = _scmk_bug_day()
-        return {"kit": scmk.version, "game": renpy.config.version, "renpy": renpy.version().replace("Ren'Py ", ""),
+        try:
+            perf = scmk_perf_report_line()
+        except Exception:
+            perf = ""
+        return {"perf": perf, "kit": scmk.version, "game": renpy.config.version, "renpy": renpy.version().replace("Ren'Py ", ""),
                 "system": "{} {}".format(platform.system(), platform.release()),
                 "date": _scmk_btime.strftime("%Y-%m-%d %H:%M"), "lang": _scmk_lang(), "difficulty": diff,
                 "day": day if day is not None else "?", "where": where, "screens": screens,

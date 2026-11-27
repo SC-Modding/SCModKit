@@ -34,9 +34,12 @@ Modifications, pick **SC Mod Kit** (or a mod built on it), press **Options**. Or
 - **Long pauses**: the pauses you can't click through, mostly in battle, down to 25%.
 
 **Performance**
-- **Picture memory**: Normal, More, Most. More memory means fewer stops while pictures load. Most needs 8 GB of RAM or more. After a restart.
+- **Picture memory**: Normal (Ren'Py's own 400 MB), Auto, More (800 MB), Most (1200 MB). More memory means fewer stops while pictures load. **Auto** picks for this PC's memory: under 8 GB Normal, 8 GB More, 16 GB Most. After a restart.
 - **Load ahead**: gets the next pictures ready sooner. After a restart.
-- **Frame rate**, **Power saving**: lower rates save power on laptops.
+- **Get places ready on the map** (off): while the map is open, the places' pictures load in the background, as many as half of picture memory holds. Meant for slow disks; on a fast PC it makes no difference.
+- **Lighter map stars** (on): the map's 50 moving stars move the same way, but are drawn 60 times a second instead of as often as the PC can. Without it, the map kept a whole CPU core busy on a fast PC; with it, about 45%. Switch it off to see the game's own.
+- **Frame rate**, **Power saving**: lower rates save power on laptops. 60 or 30 also limits how often the game's animations are redrawn.
+- **How the game runs now**: your graphics card, how full picture memory is, how much of one CPU core the game uses, and how often the game stopped for more than 0.15 s this session. Bug reports carry the same line, so the creator can see the PC.
 
 **Making mods**
 - **I make mods** (off): adds the Make mods tab, for making mods without code. See the modder download's `docs/START_HERE.md`.

@@ -42,17 +42,46 @@ init -900 python:
     # ---- performance: read at start ---------------------------------------
     SCMK_CACHE_MB = {"normal": None, "more": 800, "most": 1200}     # None: leave the game's setting
     SCMK_PREDICT = {"normal": None, "more": 64}
+    SCMK_PREFS_ORIG = {}                # the frame rate and power saving the player had, before the kit
+
+    # The frame rate cap. Ren'Py's own (the gl_framerate preference) doesn't hold where something animates
+    # without end, like the map's stars: each animation asks Ren'Py to "redraw now", and on some PCs Ren'Py
+    # then redraws as fast as the CPU allows (a full core on the map). With 60 or 30 chosen, the kit makes
+    # "redraw now" mean "redraw in 1/60 (or 1/30) of a second". Hooked in only once a cap is chosen.
+    SCMK_FPS_CAP = {"cap": None, "hooked": False}
+
+    def _scmk_redraw_capped(original, d, when, *args, **kwargs):
+        cap = SCMK_FPS_CAP["cap"]
+        if cap and when < 1.0 / cap:
+            when = 1.0 / cap
+        return original(d, when, *args, **kwargs)
 
     def _scmk_perf_apply_prefs(*args):
-        # frame rate and power saving are Ren'Py preferences: they apply at once
+        # frame rate and power saving are Ren'Py preferences. Ren'Py reads them when the display starts, so a
+        # change while playing restarts the display, as Ren'Py's own Preferences menu does.
+        prefs = renpy.game.preferences
+        before = (prefs.gl_framerate, prefs.gl_powersave)
+        orig = SCMK_PREFS_ORIG.setdefault("v", before)     # the player's own, from before the kit changed them
         fps = scmk_get("scmk_g_fps", "game")
         if fps == "screen":
-            renpy.game.preferences.gl_framerate = None
+            prefs.gl_framerate = None
         elif fps in (60, 30):
-            renpy.game.preferences.gl_framerate = fps
+            prefs.gl_framerate = fps
+        else:
+            prefs.gl_framerate = orig[0]
         power = scmk_get("scmk_g_power", "game")
         if power in ("auto", True, False):
-            renpy.game.preferences.gl_powersave = power
+            prefs.gl_powersave = power
+        else:
+            prefs.gl_powersave = orig[1]
+        SCMK_FPS_CAP["cap"] = fps if fps in (60, 30) else None
+        if SCMK_FPS_CAP["cap"] and not SCMK_FPS_CAP["hooked"]:
+            SCMK_FPS_CAP["hooked"] = scmk.me.wrap(renpy.display.render, "redraw", _scmk_redraw_capped)
+        interface = getattr(renpy.display, "interface", None)
+        if args and interface is not None and (prefs.gl_framerate, prefs.gl_powersave) != before:
+            renpy.free_memory()
+            interface.display_reset = True
+            renpy.restart_interaction()
 
 init -899 python:
 
@@ -90,17 +119,23 @@ init -899 python:
 
         page.section(lambda: T("g_sec_perf"))
         page.choice("scmk_g_cache", lambda: T("g_cache"),
-                    [("normal", lambda: T("g_normal")), ("more", lambda: T("g_more")), ("most", lambda: T("g_most"))],
+                    [("normal", lambda: T("g_normal")), ("auto", lambda: T("g_cache_auto")), ("more", lambda: T("g_more")),
+                     ("most", lambda: T("g_most"))],
                     default="normal", tip=lambda: T("g_cache_tip"))
         page.choice("scmk_g_predict", lambda: T("g_predict"),
                     [("normal", lambda: T("g_normal")), ("more", lambda: T("g_more"))],
                     default="normal", tip=lambda: T("g_predict_tip"))
+        page.toggle("scmk_g_places", lambda: T("g_places"), default=False, at_once=True, tip=lambda: T("g_places_tip"))
+        page.toggle("scmk_g_light_stars", lambda: T("g_light_stars"), default=True, at_once=True,
+                    tip=lambda: T("g_light_stars_tip"))
         page.choice("scmk_g_fps", lambda: T("g_fps"),
                     [("game", lambda: T("g_auto")), ("screen", lambda: T("g_fps_screen")), (60, "60"), (30, "30")],
                     default="game", at_once=True, on_change=_scmk_perf_apply_prefs, tip=lambda: T("g_fps_tip"))
         page.choice("scmk_g_power", lambda: T("g_power"),
                     [("game", lambda: T("g_auto")), (True, lambda: T("g_on")), (False, lambda: T("g_off"))],
                     default="game", at_once=True, on_change=_scmk_perf_apply_prefs, tip=lambda: T("g_power_tip"))
+        page.note(lambda: T("g_perf_now"), color="#c9b9a4")
+        page.note(scmk_perf_text)
 
         page.section(lambda: T("g_sec_making"))
         page.toggle("scmk_g_maker", lambda: T("g_maker"), default=False, at_once=True, tip=lambda: T("g_maker_tip"))
@@ -110,7 +145,11 @@ init -899 python:
 
 init 999 python:
     # after the game's own settings, before the display starts
-    _scmk_mb = SCMK_CACHE_MB.get(scmk_get("scmk_g_cache", "normal"))
+    _scmk_cache = scmk_get("scmk_g_cache", "normal")
+    _scmk_mb = scmk_perf_cache_for(scmk_ram_gb()) if _scmk_cache == "auto" else SCMK_CACHE_MB.get(_scmk_cache)
+    if _scmk_cache == "auto":
+        scmk.log("performance: picture memory Auto, this PC has {} GB".format(
+            "?" if scmk_ram_gb() is None else int(round(scmk_ram_gb()))))
     if _scmk_mb:
         config.image_cache_size_mb = max(config.image_cache_size_mb or 0, _scmk_mb)
         scmk.log("performance: picture memory {} MB".format(config.image_cache_size_mb))

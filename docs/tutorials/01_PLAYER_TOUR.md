@@ -35,8 +35,11 @@ The first page is the kit's own: a few extra comforts, each with its own switch.
 - **Long pauses**: the pauses you can't click through, mostly in battle, down to 25%.
 
 **Performance**
-- **Picture memory**: *More* or *Most* if pictures load slowly (Most needs 8 GB of RAM). After a restart.
+- **Picture memory**: *Auto* picks for your PC's memory (8 GB: More, 16 GB: Most), or choose *More* or *Most* yourself if pictures load slowly. After a restart.
+- **Lighter map stars** (on): the map's moving stars look the same but no longer keep a whole CPU core busy.
+- **Get places ready on the map** (off): for slow disks.
 - **Frame rate** and **Power saving**: lower is kinder to laptop batteries.
+- At the bottom, **how the game runs now**: your graphics card, picture memory in use, CPU use, and the stops over 0.15 s. Bug reports carry the same line.
 
 Changes marked "at once" work right away; the others after **Restart now**.
 

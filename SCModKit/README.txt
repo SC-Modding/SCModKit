@@ -3,7 +3,7 @@ SC Mod Kit 0.2.0 by gAmb1t
 Install it first: it adds a few extra comforts to Saintly Corruption on its own, and it is the base other mods build on. Crash help that names the mod at fault and saves your game first, autosaves on the map and after sleeping, with quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, and more memory for pictures. Every option is on its Game page (Modifications > SC Mod Kit > Options).
 
 For players:
-- Game page: crash help, autosaves, quick save (F5) and quick load (F6), speed and performance options.
+- Game page: crash help, autosaves, quick save (F5) and quick load (F6), speed and performance options: picture memory (or Auto, by your PC's memory), lighter map stars (on: the map no longer keeps a CPU core busy), places ready on the map, frame rate, and how the game runs now.
 - Bug reports for the game's creator, made by the kit when the game has an error, or with F12 (a short form, mostly filled in, about the game or a mod): one text file in the bug_reports folder with what happened and your last steps, no screenshots. If a mod or an old save may be the cause, the report says so first, and the same error makes one report a session. It asks first, and nothing is sent: you send it. Saving works on normal difficulty only, as in the game.
 - Autosaves, quick saves and the crash save are in the game's own Load list, named Autosave, Quick save and Crash save. Your own saves are never written over.
 - One settings window for all mods built on the kit: pick a mod in Modifications and press Options.
