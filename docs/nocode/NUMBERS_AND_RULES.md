@@ -60,7 +60,7 @@ The Mod Maker's **Check** button shows the same, before you even start the game.
 | `"rules"` | when something happens, change something. |
 | `"numbers"` | new values for the game's numbers. |
 | `"texts"` | changes to the game's own texts. See [Texts](TEXTS.md). |
-| `"pictures"` | a picture pack. See [Pictures](PICTURES.md). |
+| `"pictures"` | a picture pack: your pictures in place of the game's (`"link"`), or the game's pictures changed in memory (`"edit"`). See [Pictures](PICTURES.md). |
 
 `"name"`, `"author"` and `"version"` go in `mod.json`, not here.
 

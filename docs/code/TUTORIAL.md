@@ -53,7 +53,7 @@ That's the whole mod. Change the label to `Second wind after an orgasm`, save, a
 ## 3. Try it
 Modifications > Second Wind > **Options**: your page.
 
-![The Options button in Modifications](../img/tutorial_modmenu.jpg)
+![The Options button in Modifications](../img/tutorials/t01_modmenu.jpg)
 
 ![Second Wind's page in the kit window](../img/tutorial_page.jpg)
 
@@ -200,6 +200,7 @@ Read the rules of the road in [WHY.md](../WHY.md):
 When the game updates, `tools/scmk_update_check.py` tells you what your mod uses that changed.
 
 ## Where next
+- [Battle Journal](../tutorials/06_BATTLE_JOURNAL.md): a bigger mod with a key, a button on the map, its own window and save data.
 - [Getting started](GETTING_STARTED.md): templates, tools and the release, in order.
 - [Events](EVENTS.md), [Hooks](HOOKS.md), [Screens](SCREENS.md), [How a mod loads](LIFECYCLE.md).
 - [Recipes](RECIPES.md): short answers for common tasks.

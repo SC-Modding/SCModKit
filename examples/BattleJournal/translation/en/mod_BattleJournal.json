@@ -1,0 +1,18 @@
+{
+  "title": "Battle Journal",
+  "button": "Journal",
+  "totals": "Won: {won}    Lost: {lost}",
+  "empty": "No battles yet in this playthrough.",
+  "line_won": "Day {day}: won",
+  "line_lost": "Day {day}: lost",
+  "notify_won": "Journal: a battle won.",
+  "notify_lost": "Journal: a battle lost.",
+  "only_in_game": "The journal opens during a playthrough.",
+  "close": "Close",
+  "opt_on": "Keep the journal",
+  "opt_on_tip": "Counts every battle won and lost in this playthrough.",
+  "opt_notify": "A notice after each battle",
+  "opt_button": "Journal button on the map",
+  "opt_button_tip": "The button under the day panel. The J key works either way.",
+  "key_open": "Open the journal"
+}

@@ -14,6 +14,87 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scmk_maker_core as core  # noqa: E402
 
+# ---- dark and light ------------------------------------------------------------------
+# Dark is the default (the game's own look is dark). The button at the top right switches; it's remembered.
+THEMES = {
+    "dark": {"bg": "#1e1b18", "panel": "#26221e", "field": "#2f2a25", "fg": "#e8ddd0", "muted": "#9c9083",
+             "accent": "#d7a65a", "select": "#5a3a24", "select_fg": "#fff4e6", "border": "#4a4038",
+             "button": "#3a322b", "button_active": "#4b4037", "msg": "#171512", "bad": "#ff8a70", "good": "#9fd49a"},
+    "light": {"bg": "#f3efe9", "panel": "#ebe5dc", "field": "#ffffff", "fg": "#231f1b", "muted": "#6e665d",
+              "accent": "#8a5a1c", "select": "#e7c99b", "select_fg": "#1b1712", "border": "#c9beb0",
+              "button": "#e2dacf", "button_active": "#d6ccbf", "msg": "#fbf8f3", "bad": "#a03020", "good": "#2f6f2a"},
+}
+THEME = dict(THEMES["dark"])
+
+
+def dark_title_bar(win, dark):
+    # Windows 10/11 draw the window's title bar dark too (ignored elsewhere)
+    try:
+        import ctypes
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+        value = ctypes.c_int(1 if dark else 0)
+        for attr in (20, 19):          # DWMWA_USE_IMMERSIVE_DARK_MODE (and its older number)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value)) == 0:
+                break
+    except Exception:
+        pass
+
+
+def apply_theme(root, name):
+    THEME.clear()
+    THEME.update(THEMES.get(name, THEMES["dark"]))
+    THEME["name"] = name if name in THEMES else "dark"
+    c = THEME
+    st = ttk.Style(root)
+    st.theme_use("clam")
+    st.configure(".", background=c["bg"], foreground=c["fg"], fieldbackground=c["field"], bordercolor=c["border"],
+                 darkcolor=c["bg"], lightcolor=c["bg"], troughcolor=c["panel"], focuscolor=c["accent"],
+                 selectbackground=c["select"], selectforeground=c["select_fg"], insertcolor=c["fg"],
+                 font=("Segoe UI", 10))
+    st.configure("TFrame", background=c["bg"])
+    st.configure("TLabel", background=c["bg"], foreground=c["fg"])
+    st.configure("Muted.TLabel", background=c["bg"], foreground=c["muted"])
+    st.configure("TLabelframe", background=c["bg"], bordercolor=c["border"])
+    st.configure("TLabelframe.Label", background=c["bg"], foreground=c["accent"], font=("Segoe UI", 10, "bold"))
+    st.configure("TButton", background=c["button"], foreground=c["fg"], bordercolor=c["border"], padding=(8, 3))
+    st.map("TButton", background=[("pressed", c["select"]), ("active", c["button_active"])],
+           foreground=[("disabled", c["muted"])])
+    st.configure("TCheckbutton", background=c["bg"], foreground=c["fg"], indicatorbackground=c["field"],
+                 indicatorforeground=c["accent"])
+    st.map("TCheckbutton", background=[("active", c["bg"])], indicatorbackground=[("selected", c["field"])])
+    st.configure("TEntry", fieldbackground=c["field"], foreground=c["fg"], bordercolor=c["border"], insertcolor=c["fg"])
+    st.configure("TCombobox", fieldbackground=c["field"], background=c["button"], foreground=c["fg"],
+                 arrowcolor=c["fg"], bordercolor=c["border"])
+    st.map("TCombobox", fieldbackground=[("readonly", c["field"])], foreground=[("readonly", c["fg"])],
+           selectbackground=[("readonly", c["field"])], selectforeground=[("readonly", c["fg"])])
+    st.configure("TNotebook", background=c["bg"], bordercolor=c["border"], tabmargins=(0, 4, 0, 0))
+    st.configure("TNotebook.Tab", background=c["panel"], foreground=c["muted"], padding=(12, 5), bordercolor=c["border"])
+    st.map("TNotebook.Tab", background=[("selected", c["bg"])], foreground=[("selected", c["accent"])])
+    st.configure("Treeview", background=c["field"], fieldbackground=c["field"], foreground=c["fg"],
+                 bordercolor=c["border"], rowheight=24)
+    st.map("Treeview", background=[("selected", c["select"])], foreground=[("selected", c["select_fg"])])
+    st.configure("Treeview.Heading", background=c["panel"], foreground=c["accent"], bordercolor=c["border"],
+                 font=("Segoe UI", 10, "bold"))
+    st.map("Treeview.Heading", background=[("active", c["button_active"])])
+    for sb in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
+        st.configure(sb, background=c["button"], troughcolor=c["panel"], arrowcolor=c["fg"], bordercolor=c["border"])
+    # the drop-down lists of the comboboxes are plain Tk
+    root.option_add("*TCombobox*Listbox.background", c["field"])
+    root.option_add("*TCombobox*Listbox.foreground", c["fg"])
+    root.option_add("*TCombobox*Listbox.selectBackground", c["select"])
+    root.option_add("*TCombobox*Listbox.selectForeground", c["select_fg"])
+    root.configure(background=c["bg"])
+    dark_title_bar(root, THEME["name"] == "dark")
+
+
+def theme_text(widget, mono=False):
+    widget.configure(background=THEME["msg"] if not mono else THEME["field"], foreground=THEME["fg"],
+                     insertbackground=THEME["fg"], selectbackground=THEME["select"],
+                     selectforeground=THEME["select_fg"], highlightthickness=1,
+                     highlightbackground=THEME["border"], highlightcolor=THEME["accent"], relief="flat")
+
+
 KINDS = [("NoCodeRules", "Rules: when something happens, change the heroine's numbers"),
          ("NoCodeBalance", "Numbers: give some of the game's numbers new values"),
          ("NoCodePictures", "Pictures: a picture pack with an on/off switch")]
@@ -25,7 +106,9 @@ def ask_form(parent, title, fields, values=None):
     values = values or {}
     win = tk.Toplevel(parent)
     win.title(title)
+    win.configure(background=THEME["bg"])
     win.transient(parent)
+    dark_title_bar(win, THEME.get("name") == "dark")
     win.grab_set()
     win.resizable(False, False)
     frm = ttk.Frame(win, padding=14)
@@ -89,6 +172,7 @@ class App(object):
         self.mod = None
         self.settings = core.load_settings()
         self.index = None
+        apply_theme(root, self.settings.get("theme", "dark"))
         root.title("SC Mod Maker")
         root.geometry("1100x720")
         root.minsize(900, 600)
@@ -107,7 +191,9 @@ class App(object):
                           ("Check", self.check), ("Try it in the game", self.try_in_game),
                           ("Make the zip", self.make_zip)):
             ttk.Button(top, text=text, command=cmd).pack(side="left", padx=(0, 6))
-        self.where = ttk.Label(top, text="no mod open", foreground="#666")
+        self.theme_btn = ttk.Button(top, command=self.switch_theme)
+        self.theme_btn.pack(side="right")
+        self.where = ttk.Label(top, text="no mod open", style="Muted.TLabel")
         self.where.pack(side="left", padx=10)
 
         body = ttk.Frame(self.root, padding=(10, 0))
@@ -123,26 +209,26 @@ class App(object):
             v.trace_add("write", lambda *a, k=key: self.info_changed(k))
             self.info_vars[key] = v
         ttk.Label(info, text="\"Made for game\": >=0.15 means\n0.15 and later. ==0.15 only 0.15.",
-                  foreground="#666").grid(row=6, column=0, columnspan=2, sticky="w", pady=(4, 10))
+                  style="Muted.TLabel").grid(row=6, column=0, columnspan=2, sticky="w", pady=(4, 10))
         ttk.Button(info, text="Open the mod folder", command=self.open_folder).grid(row=7, column=0, columnspan=2, sticky="we")
         ttk.Button(info, text="Edit README.txt", command=lambda: self.open_file("README.txt")).grid(row=8, column=0, columnspan=2, sticky="we", pady=4)
         ttk.Button(info, text="Load a game index...", command=self.load_index).grid(row=9, column=0, columnspan=2, sticky="we")
-        self.index_label = ttk.Label(info, text="(for the names of numbers\nand statuses: see the guide)", foreground="#666")
+        self.index_label = ttk.Label(info, text="(for the names of numbers\nand statuses: see the guide)", style="Muted.TLabel")
         self.index_label.grid(row=10, column=0, columnspan=2, sticky="w")
 
         self.tabs = ttk.Notebook(body)
         self.tabs.pack(side="left", fill="both", expand=True)
         self.lists = {}
         self.make_list_tab("settings", "Settings", ("kind", "name", "label", "default"),
-                           [("Add switch", lambda: self.add_setting("toggle")), ("Add slider", lambda: self.add_setting("slider")),
-                            ("Add choice", lambda: self.add_setting("choice")), ("Add heading", lambda: self.add_setting("section")),
-                            ("Add note", lambda: self.add_setting("note"))],
+                           [("+ Switch", lambda: self.add_setting("toggle")), ("+ Slider", lambda: self.add_setting("slider")),
+                            ("+ Choice", lambda: self.add_setting("choice")), ("+ Heading", lambda: self.add_setting("section")),
+                            ("+ Note", lambda: self.add_setting("note"))],
                            "Switches and sliders on the mod's page in the game (Modifications > your mod > Options).")
-        self.make_list_tab("rules", "Rules", ("rule",), [("Add rule", self.add_rule)],
+        self.make_list_tab("rules", "Rules", ("rule",), [("+ Rule", self.add_rule)],
                            "When something happens in the game, change the heroine's numbers. A setting's value is written $name.")
-        self.make_list_tab("numbers", "Numbers", ("name", "value"), [("Add number", self.add_number)],
+        self.make_list_tab("numbers", "Numbers", ("name", "value"), [("+ Number", self.add_number)],
                            "New values for the game's numbers. They are set when the game starts: changes need a restart.")
-        self.make_list_tab("texts", "Texts", ("key", "text"), [("Add text", self.add_text)],
+        self.make_list_tab("texts", "Texts", ("key", "text"), [("+ Text", self.add_text)],
                            "Change the game's own texts. Find a text's key with the in-game text finder (Make mods tab).")
         self.lang = tk.StringVar(value="en")
         bar = self.lists["texts"]["bar"]
@@ -163,27 +249,45 @@ class App(object):
         self.pics_switch_cb = ttk.Combobox(row, textvariable=self.pics_switch, width=28)
         self.pics_switch_cb.pack(side="left", padx=6)
         self.pics_switch_cb.bind("<<ComboboxSelected>>", lambda e: self.pictures_changed())
-        ttk.Label(row, text="(a switch from Settings; empty: always on)", foreground="#666").pack(side="left")
+        ttk.Label(row, text="(a switch from Settings; empty: always on)", style="Muted.TLabel").pack(side="left")
         ttk.Button(pics, text="Open the pictures folder", command=self.open_pictures).pack(anchor="w")
         self.pics_info = ttk.Label(pics, justify="left")
         self.pics_info.pack(anchor="w", pady=8)
+        ttk.Label(pics, text="Links and edits: a picture of yours in place of one of the game's, or the game's own picture "
+                             "changed while it loads. Only names and settings are saved, never the game's art.",
+                  style="Muted.TLabel", wraplength=740, justify="left").pack(anchor="w")
+        self.pics_tree = ttk.Treeview(pics, columns=("kind", "game", "what"), show="headings", selectmode="browse", height=6)
+        for c, w in (("kind", 70), ("game", 330), ("what", 330)):
+            self.pics_tree.heading(c, text={"kind": "Kind", "game": "The game's picture", "what": "Yours"}[c])
+            self.pics_tree.column(c, width=w, stretch=True)
+        self.pics_tree.pack(fill="both", expand=True, pady=6)
+        self.pics_tree.bind("<Double-1>", lambda e: self.edit_pic())
+        bar = ttk.Frame(pics)
+        bar.pack(fill="x")
+        for text, cmd in (("+ Link", self.add_link), ("+ Edit", self.add_edit)):
+            ttk.Button(bar, text=text, command=cmd, width=len(text) + 1).pack(side="left", padx=(0, 6))
+        for text, cmd in (("Delete", self.delete_pic), ("Edit", self.edit_pic)):
+            ttk.Button(bar, text=text, command=cmd, width=len(text) + 2).pack(side="right", padx=(6, 0))
 
         raw = ttk.Frame(self.tabs, padding=10)
         self.tabs.add(raw, text="scmk.json")
         ttk.Label(raw, text="The file as it will be saved. You can also edit it here and press Use this text.",
-                  foreground="#666").pack(anchor="w")
+                  style="Muted.TLabel").pack(anchor="w")
         self.raw = tk.Text(raw, wrap="none", font=("Consolas", 10), undo=True)
+        theme_text(self.raw, mono=True)
         self.raw.pack(fill="both", expand=True, pady=6)
         ttk.Button(raw, text="Use this text", command=self.use_raw).pack(anchor="e")
         self.tabs.bind("<<NotebookTabChanged>>", lambda e: self.refresh_raw())
 
-        self.msg = tk.Text(self.root, height=6, wrap="word", font=("Segoe UI", 10), background="#f7f4ee")
+        self.msg = tk.Text(self.root, height=6, wrap="word", font=("Segoe UI", 10), padx=8, pady=6)
+        theme_text(self.msg)
+        self.theme_btn.configure(text=self.theme_label())
         self.msg.pack(fill="x", padx=10, pady=10)
 
     def make_list_tab(self, key, title, cols, buttons, help_text):
         frm = ttk.Frame(self.tabs, padding=10)
         self.tabs.add(frm, text=title)
-        ttk.Label(frm, text=help_text, foreground="#666").pack(anchor="w")
+        ttk.Label(frm, text=help_text, style="Muted.TLabel").pack(anchor="w")
         tree = ttk.Treeview(frm, columns=cols, show="headings", selectmode="browse")
         for c in cols:
             tree.heading(c, text=c.capitalize())
@@ -193,10 +297,10 @@ class App(object):
         bar = ttk.Frame(frm)
         bar.pack(fill="x")
         for text, cmd in buttons:
-            ttk.Button(bar, text=text, command=cmd).pack(side="left", padx=(0, 6))
+            ttk.Button(bar, text=text, command=cmd, width=len(text) + 1).pack(side="left", padx=(0, 6))
         for text, cmd in (("Edit", lambda k=key: self.edit_item(k)), ("Delete", lambda k=key: self.delete_item(k)),
-                          ("Up", lambda k=key: self.move_item(k, -1)), ("Down", lambda k=key: self.move_item(k, 1))):
-            ttk.Button(bar, text=text, command=cmd).pack(side="right", padx=(6, 0))
+                          ("▲", lambda k=key: self.move_item(k, -1)), ("▼", lambda k=key: self.move_item(k, 1))):
+            ttk.Button(bar, text=text, command=cmd, width=3 if len(text) == 1 else len(text) + 2).pack(side="right", padx=(6, 0))
         self.lists[key] = {"tree": tree, "bar": bar}
 
     # ---- messages ----------------------------------------------------------------------
@@ -204,13 +308,28 @@ class App(object):
         self.msg.configure(state="normal")
         self.msg.delete("1.0", "end")
         self.msg.insert("end", text)
-        self.msg.configure(foreground="#a03020" if bad else "#222", state="disabled")
+        self.msg.configure(foreground=THEME["bad"] if bad else THEME["fg"], state="disabled")
+        self.msg_bad = bad
 
     def need_mod(self):
         if self.mod is None:
             self.say("Open a mod first, or make a new one.", bad=True)
             return False
         return True
+
+    # ---- dark and light --------------------------------------------------------------------
+    def theme_label(self):
+        return "Light mode" if THEME.get("name") == "dark" else "Dark mode"
+
+    def switch_theme(self):
+        name = "light" if THEME.get("name") == "dark" else "dark"
+        apply_theme(self.root, name)
+        theme_text(self.msg)
+        theme_text(self.raw, mono=True)
+        self.msg.configure(foreground=THEME["bad"] if getattr(self, "msg_bad", False) else THEME["fg"])
+        self.theme_btn.configure(text=self.theme_label())
+        self.settings["theme"] = name
+        core.save_settings(self.settings)
 
     # ---- open / new ----------------------------------------------------------------------
     def ask_open(self):
@@ -292,7 +411,13 @@ class App(object):
         self.pics_switch_cb.configure(values=[""] + m.toggles())
         root, files = m.picture_files()
         self.pics_info.configure(text="Pictures go in: {}\nat the same path as the game's picture they replace.\n\n{} picture(s) there now{}".format(
-            root, len(files), (":\n" + "\n".join(files[:20]) + ("\n..." if len(files) > 20 else "")) if files else "."))
+            root, len(files), (":\n" + "\n".join(files[:8]) + ("\n..." if len(files) > 8 else "")) if files else "."))
+        self.pics_tree.delete(*self.pics_tree.get_children())
+        pd = pics if isinstance(pics, dict) else {}
+        for game, mine in pd.get("link", {}).items():
+            self.pics_tree.insert("", "end", values=("link", game, mine))
+        for game, edits in pd.get("edit", {}).items():
+            self.pics_tree.insert("", "end", values=("edit", game, ", ".join("{} {}".format(k, v) for k, v in edits.items())))
         self.refresh_raw()
 
     def refresh_raw(self):
@@ -545,10 +670,115 @@ class App(object):
         if self.mod is None:
             return
         if self.pics_on.get():
+            pd = self.pics_dict()
             sw = self.pics_switch.get()
-            self.mod.data["pictures"] = {"switch": sw} if sw else True
+            if sw:
+                pd["switch"] = sw
+            else:
+                pd.pop("switch", None)
+            self.mod.data["pictures"] = pd or True
         else:
             self.mod.data.pop("pictures", None)
+        self.changed()
+
+    def pics_dict(self):
+        pd = self.mod.data.get("pictures")
+        pd = dict(pd) if isinstance(pd, dict) else {}
+        self.mod.data["pictures"] = pd
+        return pd
+
+    def add_link(self, game="", mine=""):
+        if not self.need_mod():
+            return
+        names = sorted(self.index.get("pictures", [])) if self.index else []
+        f = ask_form(self.root, "Link a picture of yours", [
+            ("game", "The game's picture (like images/scenes/map/map_bg.png)", "combo", names),
+            ("mine", "Yours, in assets/{}/ (any name)".format(self.mod.id), "text", None)], {"game": game, "mine": mine})
+        if not f or not f["game"] or not f["mine"]:
+            return
+        pd = self.pics_dict()
+        links = pd.setdefault("link", {})
+        if game and game != f["game"]:
+            links.pop(game, None)
+        links[f["game"]] = f["mine"].replace("\\", "/").lstrip("/")
+        self.pics_on.set(True)
+        self.changed()
+        self.say("Linked. Put your picture at {}\\assets\\{}\\{}, the same size as the game's.".format(
+            self.mod.folder, self.mod.id, links[f["game"]].replace("/", "\\")))
+
+    def add_edit(self, game="", edits=None):
+        if not self.need_mod():
+            return
+        e = dict(edits or {})
+        tints = ["", "#ffd9a8", "#a8c8ff", "#ff9a9a", "#a8ffa8", "#8a9cff", "#ffe27a", "#d6a8ff"]
+        f = ask_form(self.root, "Edit one of the game's pictures", [
+            ("game", "The game's picture (like images/scenes/map/map_bg.png)", "text", None),
+            ("brightness", "Brightness, -1 to 1 (0: as it is)", "num", None),
+            ("saturation", "Colour, 0 grey to 3 (1: as it is)", "num", None),
+            ("contrast", "Contrast, 0 to 3 (1: as it is)", "num", None),
+            ("tint", "Tint (a colour like #a8c8ff, empty: none)", "combo", tints),
+            ("flip", "Flip", "combo", ["", "horizontal", "vertical", "both"]),
+            ("crop", "Crop: x, y, width, height (empty: none)", "text", None),
+            ("layer", "A picture of yours on top, in assets/{}/ (empty: none)".format(self.mod.id), "text", None),
+            ("layer_opacity", "Its opacity, 0 to 1", "num", None),
+            ("opacity", "Opacity of the whole picture, 0 to 1", "num", None)],
+            {"game": game, "brightness": e.get("brightness", 0), "saturation": e.get("saturation", 1),
+             "contrast": e.get("contrast", 1), "tint": e.get("tint", ""), "flip": e.get("flip", ""),
+             "crop": ", ".join(str(n) for n in e.get("crop", [])), "layer": e.get("layer", ""),
+             "layer_opacity": e.get("layer_opacity", 1), "opacity": e.get("opacity", 1)})
+        if not f or not f["game"]:
+            return
+        out = {}
+        for k, neutral in (("brightness", 0), ("saturation", 1), ("contrast", 1), ("layer_opacity", 1), ("opacity", 1)):
+            if f.get(k) not in ("", None) and f[k] != neutral:
+                out[k] = f[k]
+        for k in ("tint", "flip", "layer"):
+            if f.get(k):
+                out[k] = f[k]
+        if f.get("crop"):
+            try:
+                out["crop"] = [int(n) for n in f["crop"].replace(" ", "").split(",")]
+            except ValueError:
+                self.say("Crop is four whole numbers: x, y, width, height.", bad=True)
+                return
+        if "layer" not in out:
+            out.pop("layer_opacity", None)
+        pd = self.pics_dict()
+        allx = pd.setdefault("edit", {})
+        if game and game != f["game"]:
+            allx.pop(game, None)
+        if out:
+            allx[f["game"]] = out
+        else:
+            allx.pop(f["game"], None)
+        if not allx:
+            pd.pop("edit")
+        self.pics_on.set(True)
+        self.changed()
+
+    def selected_pic(self):
+        sel = self.pics_tree.selection()
+        return self.pics_tree.item(sel[0], "values") if sel else None
+
+    def edit_pic(self):
+        v = self.selected_pic()
+        if not v or self.mod is None:
+            return
+        pd = self.pics_dict()
+        if v[0] == "link":
+            self.add_link(v[1], pd.get("link", {}).get(v[1], ""))
+        else:
+            self.add_edit(v[1], pd.get("edit", {}).get(v[1], {}))
+
+    def delete_pic(self):
+        v = self.selected_pic()
+        if not v or self.mod is None:
+            return
+        pd = self.pics_dict()
+        part = pd.get(v[0], {})
+        part.pop(v[1], None)
+        if not part:
+            pd.pop(v[0], None)
         self.changed()
 
     def use_raw(self):
@@ -652,10 +882,6 @@ class App(object):
 
 def main():
     root = tk.Tk()
-    try:
-        ttk.Style().theme_use("vista")
-    except tk.TclError:
-        pass
     if "--selftest" in sys.argv:
         import tempfile
         core.SETTINGS_FILE = os.path.join(tempfile.gettempdir(), "scmk_maker_selftest_settings.json")   # the user's stay

@@ -2,7 +2,7 @@
 # scmk_60_game.rpy  (SC Mod Kit)
 #=============================================================================
 #
-# The kit's own page, "Game": things that make the game nicer to play, each
+# The kit's own page, "Game": a few extra comforts for playing, each
 # with its own switch. The game's design stays as it is: nothing here saves
 # on hard difficulty (the game has no saves there on purpose), and the start
 # warning is always shown.
@@ -65,16 +65,22 @@ init -899 python:
         page.toggle("scmk_g_crash_save", lambda: T("g_crash_save"), default=True, at_once=True,
                     show_if="scmk_g_crash", tip=lambda: T("g_crash_save_tip"))
 
+        page.section(lambda: T("g_sec_bugs"))
+        page.note(lambda: T("g_bug_note", key=scmk_key_bound_text("SCModKit.bugreport")))
+        page.choice("scmk_g_bug_mode", lambda: T("g_bug_mode"),
+                    [("ask", lambda: T("g_bug_ask")), ("auto", lambda: T("g_bug_auto")), ("off", lambda: T("g_bug_off"))],
+                    default="ask", at_once=True, tip=lambda: T("g_bug_mode_tip"))
+        page.button(lambda: T("g_bug_open"), lambda: scmk_bug_open_folder())
+
         page.section(lambda: T("g_sec_saving"))
         page.note(lambda: T("g_saving_note"))
         page.toggle("scmk_g_autosave", lambda: T("g_autosave"), default=True, at_once=True, tip=lambda: T("g_autosave_tip"))
-        page.slider("scmk_g_autosave_slots", lambda: T("g_autosave_slots"), 1, 10, default=5, at_once=True,
+        page.slider("scmk_g_autosave_slots", lambda: T("g_autosave_slots"), 1, 10, default=3, at_once=True,
                     show_if="scmk_g_autosave", tip=lambda: T("g_autosave_slots_tip"))
         page.toggle("scmk_g_autosave_quit", lambda: T("g_autosave_quit"), default=True, at_once=True,
                     show_if="scmk_g_autosave", tip=lambda: T("g_autosave_quit_tip"))
         page.note(lambda: T("g_quick_note", save=scmk_key_bound_text("SCModKit.quicksave"),
                             load=scmk_key_bound_text("SCModKit.quickload")))
-        page.button(lambda: T("g_saves_open"), lambda: scmk_saves_open())
 
         page.section(lambda: T("g_sec_speed"))
         page.toggle("scmk_g_splash", lambda: T("g_splash"), default=False, at_once=True,

@@ -1,6 +1,6 @@
 # SC Mod Kit for players
 
-Install it first. On its own it makes the game nicer to play: help when a mod has an error, autosaves, quick save and load keys, faster starts and more memory for pictures. And it's what many mods are built on, like Gallery Motion.
+Install it first. On its own it adds a few extra comforts: help when a mod has an error, autosaves, quick save and load keys, faster starts and more memory for pictures. And it's what many mods are built on, like Gallery Motion.
 
 ## Install
 1. Unzip so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's exe; create it if it isn't there.
@@ -19,14 +19,15 @@ Modifications, pick **SC Mod Kit** (or a mod built on it), press **Options**. Or
 ## The Game page
 
 **Safety**
-- **Crash help** (on): when a mod has an error, a plain window says which mod, and you choose: **Keep playing** (skips the step that failed), **Turn the mod off and restart**, or **Show the full error** (to send to the mod's author). Errors in the game itself still show the game's usual error screen.
+- **Crash help** (on): when a mod has an error, a plain window says which mod, and you choose: **Keep playing** (skips the step that failed), **Turn the mod off and restart**, or **Show the full error** (to send to the mod's author). Errors in the game itself get "The game had a problem": a bug report for the game's creator, then keep playing.
+- **Bug reports** ("When the game itself has an error": Ask me / Make a report by itself / No reports): bug reports for the game's creator, made by the kit: when the game itself has an error (it asks first, or makes them by itself, or never), or when you press F12 (a short form, mostly filled in: you only write what looks wrong, about the game or a mod). One text file with what happened, how to make it happen again (your last steps), what was on screen (its texts and picture names), the game version and the mods that are on. If something other than the game may cause it (a mod that changes a picture on screen or the game's numbers, a save from an older version), the report says so at the top, so it reaches the right person. The same error makes one report a session, and F12 needs a few words from you. No screenshots. Nothing is sent: you send the file. Send it in the game's bug report channel.
 - **Save first when an error comes** (on): a "Crash save" is made before that window, so you lose nothing.
 
 **Saving** (normal difficulty only: the game has no saves on hard, on purpose, and the kit keeps it that way)
-- **Autosave on the map** (on): each time you're back on the map, between events and battles. **Autosaves kept**: how many (the oldest is replaced).
+- **Autosave on the map and after sleeping** (on): each time you're back on the map, between events and battles, and on the daily report after sleeping. **Autosaves kept**: how many (the oldest is replaced).
 - **Autosave when you leave** (on): when you go to the main menu or quit.
 - **Quick save F5, quick load F6.** Change the keys on the Keys page.
-- Your autosaves, quick saves and the crash save: the **Autosaves** button on the Load screen, or the button on this page.
+- Your autosaves, quick saves and the crash save are in the game's own **Load Game** list, named **Autosave**, **Quick save** and **Crash save**. A new autosave takes an empty slot, or replaces the oldest autosave; your own saves are never written over. Rename one (the quill) and it's yours: the kit won't replace it.
 
 **Speed** (off at first)
 - **Click to go on from the start warning**: the warning still shows; a click goes on instead of waiting 10 seconds.

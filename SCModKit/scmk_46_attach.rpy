@@ -42,7 +42,7 @@ init -900 python:
             self.active = True
 
     SCMK_ATTACH = []                                       # SCMKAttach, in the order they were added
-    SCMK_KIT_WINDOWS = ["scmk_window", "scmk_saves", "scmk_crash"]   # attached screens hide while these are open
+    SCMK_KIT_WINDOWS = ["scmk_window", "scmk_crash"]   # attached screens hide while these are open
     SCMK_ATTACH_STATE = {"t": 0.0}
 
     def _scmk_attach(mod, game_screen, screen, when=None):

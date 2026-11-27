@@ -181,6 +181,17 @@ init -900 python:
             return Transform(art, xysize=size, fit="fill", matrixcolor=BrightnessMatrix(0.08))
         return Transform(art, xysize=size, fit="fill")
 
+    def scmk_art_frame(name):
+        # the same art as a Frame: it stretches with a row whose height depends on its text
+        try:
+            art = renpy.store.MOD_MENU_ART[name]
+        except Exception:
+            p = "images/interface/mods_menu/{}.png".format(name)
+            art = p if renpy.loadable(p) else None
+        if art is None:
+            return Solid("#3d3027")
+        return Frame(art, 12, 12)
+
     def scmk_color(c):
         return {"dim": "#8a7f70", "warn": "#e0846a"}.get(c, c)
 
@@ -369,19 +380,37 @@ screen scmk_keys_page(width):
         elif not scmk_keys_shown():
             text scmk_t("keys_no_clash") size 20 color "#e2d6c4"
         for k in scmk_keys_shown():
+            # fixed columns, so the key and the buttons line up on every row; a long name wraps and the row grows
+            $ unset = k.note == scmk_t("key_unset")
             frame:
                 xsize width
-                padding (14, 8)
-                background scmk_art("row_normal", (width, 42))
+                padding (26, 9, 20, 9)
+                background scmk_art_frame("row_normal")
                 vbox:
+                    spacing 2
                     hbox:
                         spacing 14
-                        text "{}: {}".format(k.mod.name, k.label_text()) size 20 color "#e2d6c4" xsize int(width * 0.44) yalign 0.5 substitute False
-                        text (scmk_t("press_key") if SCMK_UI["catch"] == k.full else scmk_key_text(k.bound)) size 20 color "#ffc866" xsize 110 yalign 0.5
+                        frame:
+                            background None
+                            padding (0, 0)
+                            xsize int(width * 0.48)
+                            yalign 0.5
+                            text "{}: {}".format(k.mod.name, k.label_text()) size 20 color "#e2d6c4" substitute False
+                        frame:
+                            background None
+                            padding (0, 0)
+                            xsize 130
+                            yalign 0.5
+                            if SCMK_UI["catch"] == k.full:
+                                text scmk_t("press_key") size 20 color "#ffc866"
+                            elif k.bound:
+                                text scmk_key_text(k.bound) size 20 color "#ffc866"
+                            else:
+                                text (scmk_t("key_unset") if unset else "-") size 16 color "#8a7f70"
                         textbutton scmk_t("change") action Function(scmk_catch, k.full) text_size 17 yalign 0.5
                         textbutton scmk_t("default") action Function(scmk_set_key, k.full, None) text_size 17 yalign 0.5
-                    if k.note:
-                        text k.note size 15 color "#e0846a"
+                    if k.note and not unset:
+                        text k.note size 15 color ("#e0846a" if k.clash else "#8a7f70") xsize width - 46
     if SCMK_UI["catch"]:
         add SCMKKeyCatcher(SCMK_UI["catch"])
 

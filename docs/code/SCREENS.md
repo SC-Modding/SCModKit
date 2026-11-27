@@ -19,7 +19,7 @@ init 10 python:
 
 - Yours shows while `map_screen` shows, and hides with it. It also hides while the kit's own windows are open, and when your mod is switched off.
 - If `when` raises, that attachment is switched off and logged.
-- Prefer this to replacing: several mods can attach to the same screen. The kit's Autosaves button on the load screen is made this way.
+- Prefer this to replacing: several mods can attach to the same screen. The kit's Options button in the Modifications screen is made this way.
 
 ## Replace a game screen: replace_screen
 When adding isn't enough:

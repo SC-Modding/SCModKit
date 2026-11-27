@@ -5,7 +5,9 @@ Two Mod Makers write your mod's files for you: one inside the game, one on your 
 ## In the game
 
 1. Modifications > SC Mod Kit > **Options**, the **Game** page.
-2. At the bottom, switch on **I make mods**. A **Make mods** tab appears on the left.
+2. At the bottom, switch on **I make mods**. A **Make mods** tab appears on the left, in four parts: the buttons at its top pick **Make a new mod**, **Picture finder**, **Text finder** or **Check my mods**.
+
+Step by step with pictures: [tutorial 2, a picture pack](../tutorials/02_PICTURE_PACK.md) and [tutorial 3, texts](../tutorials/03_CHANGE_TEXTS.md).
 
 ### Make a new mod
 Pick the **Kind** (click to change it):
@@ -15,11 +17,15 @@ Pick the **Kind** (click to change it):
 
 Write a **Name** in Latin letters (it becomes the folder: "Quick Fights" makes `mods/QuickFights`) and **Your name**, then **Make it and restart**. The game restarts with your mod switched on, and its page is in the kit window.
 
-### My mod
-Where the finders below save things: one of your enabled mods that has an `scmk.json`. Click to pick another.
+### Changes go to
+The finders save into one of your enabled mods that has an `scmk.json`: the **Changes go to** row shows which. Click it to pick another.
 
 ### Picture finder
-While playing, where the picture is on screen, press **F7** (change it on the Keys page), or open this tab and press **Find the pictures on screen**. You get the file of every picture that was on screen. **Copy to my mod** copies the game's picture into your mod at the right place (`assets/<your mod>/images/...`) and switches on the `pictures` part. Edit the copy, keep its size, and restart. See [Pictures](PICTURES.md).
+While playing, where the picture is on screen, press **F7** (change it on the Keys page): the window opens on the Picture finder. Or open it yourself and press **Find the pictures on screen**. You get the name and size of every picture that was on screen, each with two buttons:
+- **Link my picture**: give your picture's name; the kit makes its folder in your mod and opens it. Put your picture there (the same size as the game's) and restart.
+- **Edit in the game**: brightness, colour, contrast, tint, flip and a picture of yours on top, with a live preview. **Save the edit**; it shows after a restart.
+
+Both are saved in your `scmk.json` as references to the game's picture: the game's art is never copied. See [Pictures](PICTURES.md).
 
 ### Text finder
 Type a word you see in the game (2 letters or more) and press **Search the texts**. Short texts (buttons, names) come first. Click one, write the new text, **Save in my mod**. It shows at once, and your mod applies it from then on. See [Texts](TEXTS.md).
@@ -33,15 +39,17 @@ For everything else (rules, sliders, numbers) edit the mod's `scmk.json` in Note
 
 `tools/SCModMaker/SCModMaker.pyw` in the modder download: double-click it (it needs Python 3 from python.org; tick "Add to PATH" when you install Python). `SCModMaker.exe`, if the download has it, needs nothing. Windows may warn that it's from an unknown publisher, because it isn't signed.
 
+It opens dark; **Light mode** at the top right switches to light, and it remembers. Step by step with pictures: [tutorial 4](../tutorials/04_RULES_AND_NUMBERS.md).
+
 The window:
 - **New mod...**: pick a kind (rules, numbers, pictures), an id, a name and your name, and where to make the folder.
 - **Open mod...**: any mod folder (the one with `mod.json`).
 - **The mod** (left): name, version, author, the game versions it's made for, its page title.
-- **Settings**: add switches, sliders, choices, headings and notes; double-click a row to edit it, Up and Down to move it.
+- **Settings**: add switches, sliders, choices, headings and notes (**+ Switch**, **+ Slider** ...); double-click a row to edit it, ▲ and ▼ to move it.
 - **Rules**: add a rule with a form: when, only while (a switch), chance, up to three changes, a status to give, a notice. The list says each rule in words.
 - **Numbers**: the game's numbers and their new values. **Load a game index...** (left) offers the game's names in a list and shows the game's own value.
 - **Texts**: per language, a key and its new text.
-- **Pictures**: switch the pack on, pick the switch that turns it on and off, open the pictures folder.
+- **Pictures**: switch the pack on, pick the switch that turns it on and off, open the pictures folder, and **+ Link** / **+ Edit** the game's pictures (the same links and edits as the in-game finder, crop included).
 - **scmk.json**: the file as it will be saved. You can edit it there too and press **Use this text**.
 - **Save**, **Check** (mistakes in plain words, below), **Try it in the game** (copies your mod into the game, switches it and SC Mod Kit on, and starts the game), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes).
 

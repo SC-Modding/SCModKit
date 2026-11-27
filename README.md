@@ -2,7 +2,7 @@
 
 The first mod to install for Saintly Corruption, and the base to build mods on.
 
-- **For players:** help when a mod has an error (it names the mod and saves your game first), autosaves on the map, quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, more memory for pictures. One options window for every mod built on the kit, keys that don't clash. See [docs/PLAYERS.md](docs/PLAYERS.md).
+- **For players:** help when a mod has an error (it names the mod and saves your game first), bug reports for the game's creator (made by the kit, or with F12; they say first when a mod or an old save may be the cause), autosaves on the map and after sleeping, quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, more memory for pictures. One options window for every mod built on the kit, keys that don't clash. See [docs/PLAYERS.md](docs/PLAYERS.md).
 - **For people who don't code:** make mods with one small text file, `scmk.json`: settings, rules ("after an orgasm, she gets stamina back"), the game's numbers, its texts and pictures. Or click them together in the Mod Maker, in the game or on your desktop.
 - **For programmers:** events, hooks that chain (methods, static and class methods, properties), screens you can attach or replace, keys, settings, save data that never breaks a save, logs and an error guard, a reference built from the code, a game index of your copy of the game, and a test runner.
 
@@ -12,6 +12,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
 - `SCModKit/`: the mod players install (`mods\SCModKit`)
 - `docs/`:
   - [Start here](docs/START_HERE.md): what do you want to do?
+  - [Tutorials](docs/tutorials/README.md): six, step by step with pictures, for players, no-code modders and coders
   - [Glossary](docs/GLOSSARY.md), [Troubleshooting](docs/TROUBLESHOOTING.md), [For players](docs/PLAYERS.md), [Why](docs/WHY.md)
   - `nocode/`: [Pictures](docs/nocode/PICTURES.md), [Texts](docs/nocode/TEXTS.md), [Numbers and rules](docs/nocode/NUMBERS_AND_RULES.md) (all of `scmk.json`), [The Mod Maker](docs/nocode/MOD_MAKER.md), [Sharing](docs/nocode/SHARING.md)
   - `code/`: [Tutorial](docs/code/TUTORIAL.md), [Getting started](docs/code/GETTING_STARTED.md), [The kit by topic](docs/code/API.md), [Events](docs/code/EVENTS.md), [Hooks](docs/code/HOOKS.md), [Screens](docs/code/SCREENS.md), [How a mod loads](docs/code/LIFECYCLE.md), [Recipes](docs/code/RECIPES.md), [Game reference](docs/code/GAME_REFERENCE.md), [Versioning](docs/code/VERSIONING.md)
@@ -19,7 +20,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
 - `template/`:
   - no code: `NoCodeRules`, `NoCodeBalance`, `NoCodePictures`
   - code: `MyMod`, `MyPictures`, `MyTweak`, `MyTranslation`, `MyAddon`
-- `examples/`: `SecondWindNoCode` and `SecondWind` (the tutorial's mod, without and with code), `BalanceTweak` (sliders and a rule, no code), `PictureSwap` (a picture-only mod)
+- `examples/`: `SecondWindNoCode` and `SecondWind` (the tutorial's mod, without and with code), `BattleJournal` (events, save data, a key, a map button, a window, two languages), `BalanceTweak` (sliders and a rule, no code), `PictureSwap` (a picture-only mod)
 - `tests/test_kit.py`: the kit's self-tests, without the game (`python -I tests/test_kit.py`)
 - `tools/`:
   - `SCModMaker/`: the desktop Mod Maker (`SCModMaker.pyw`; `build_exe.ps1` makes an .exe)

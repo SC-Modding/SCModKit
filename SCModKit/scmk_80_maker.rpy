@@ -9,12 +9,20 @@
 # - Make a new mod: pick a kind (rules, numbers, pictures), a name and your
 #   name. The kit writes the mod's folder in mods/ (mod.json, README.txt,
 #   scmk.json), switches it on and restarts the game.
-# - Picture finder: the files of the pictures on screen (open the window, or
-#   press its key, where the picture is). "Copy to my mod" puts the game's
-#   picture at the right place in your mod, ready to edit.
+# - Picture finder: the names and sizes of the pictures on screen (open the
+#   window, or press its key, where the picture is). For each one:
+#   "Link my picture" puts a picture of yours in its place (any name), and
+#   "Edit in the game" changes the game's own picture in memory (colour, flip,
+#   a picture of yours on top) with a live preview. Both are saved in the
+#   mod's scmk.json as references to the game's picture. The game's art is
+#   never copied or written anywhere: it belongs to the game's creator, and
+#   some of it is paid content.
 # - Text finder: search the game's texts in your language, change one, and it
 #   is saved in your mod's scmk.json (and shown at once).
 # - Check my mods: every scmk.json checked, mistakes in plain words.
+#
+# The four parts are shown one at a time, picked with the buttons at the top
+# of the tab (F7 opens the picture finder's part).
 #
 # The kinds are the same as the modder download's templates NoCodeRules,
 # NoCodeBalance and NoCodePictures (the self-tests make sure of it).
@@ -38,7 +46,7 @@ init -900 python:
             'README.txt': 'No Code Pictures 0.1.0 by you\n\nA picture pack for Saintly Corruption with an on/off switch on its options page (Modifications > No Code Pictures > Options). Needs SC Mod Kit. Made for game 0.15.\n\nInstall: unzip so you have mods\\NoCodePictures\\mod.json, then Modifications, tick SC Mod Kit and No Code Pictures, Apply and Restart.\n\nMade with the SC Mod Kit template NoCodePictures: no code, only scmk.json and pictures.\n',
             'mod.json': '{\n  "name": "No Code Pictures",\n  "author": "you",\n  "version": "0.1.0"\n}\n',
             'scmk.json': '{\n  "_help": "Your pictures go in assets/NoCodePictures/images/, at the same path as the game\'s picture they replace: images/scenes/battle/attack_0_25.png -> assets/NoCodePictures/images/scenes/battle/attack_0_25.png. Guide: docs/nocode/PICTURES.md",\n  "game": "==0.15",\n  "title": "No Code Pictures",\n  "settings": [\n    {\n      "toggle": "nocodepictures_on",\n      "label": "Use my pictures",\n      "default": true,\n      "at_once": false,\n      "tip": "Turns the whole pack on or off. Applies after a restart."\n    },\n    {\n      "note": "Changes apply after a restart."\n    }\n  ],\n  "pictures": {\n    "switch": "nocodepictures_on"\n  }\n}\n',
-            'assets/NoCodePictures/images/PUT_PICTURES_HERE.txt': 'Put your pictures in this folder, in the same folders and with the same names as the game\'s pictures:\n\n    images/scenes/battle/attack_0_25.png   (the game\'s picture)\n    assets/NoCodePictures/images/scenes/battle/attack_0_25.png   (yours)\n\nSame size as the game\'s picture. Ask the game\'s creator before you share edits of its art.\nThe in-game picture finder (SC Mod Kit, Game page, "I make mods") shows the file of any picture on screen\nand copies it here for you.\n',
+            'assets/NoCodePictures/images/PUT_PICTURES_HERE.txt': 'Put your pictures in this folder, in the same folders and with the same names as the game\'s pictures:\n\n    images/scenes/battle/attack_0_25.png   (the game\'s picture)\n    assets/NoCodePictures/images/scenes/battle/attack_0_25.png   (yours)\n\nSame size as the game\'s picture. Share only pictures you made.\nThe in-game picture finder (SC Mod Kit, Game page, "I make mods", then F7 where the picture is) shows the\nname and size of any picture on screen. From there, "Link my picture" puts a picture of yours (any name) in\nits place, and "Edit in the game" changes the game\'s own picture while it loads (colour, flip, your layer\non top), saved as settings in scmk.json: the game\'s art is never copied.\n',
         },
     }
     # SCMK_MAKER_TEMPLATES-END
@@ -93,7 +101,18 @@ init -900 python:
 
     # ---- state of the tab ----------------------------------------------------
     SCMK_MAKER = {"kind": 0, "name": "", "author": "", "target": None, "msg": "", "pics": None,
-                  "search": "", "found": None, "pick": None, "newtext": "", "check": None}
+                  "search": "", "found": None, "pick": None, "newtext": "", "check": None,
+                  "section": "new",         # the part of the tab on show: new, pics, texts, check
+                  "pic_mode": None,         # None (the list), "link" or "edit"
+                  "pic": None,              # the game picture being linked or edited
+                  "link_file": "",
+                  "ed": {"brightness": 0.0, "saturation": 1.0, "contrast": 1.0, "tint": "", "flip": "", "layer": ""}}
+    SCMK_MAKER_SECTIONS = [("new", "mk_new"), ("pics", "mk_pics"), ("texts", "mk_texts"), ("check", "mk_check")]
+
+    def scmk_maker_section(name):
+        SCMK_MAKER["section"] = name
+        SCMK_MAKER["msg"] = ""
+        renpy.restart_interaction()
 
     def scmk_maker_on():
         return bool(scmk_get("scmk_g_maker", False))
@@ -200,37 +219,170 @@ init -900 python:
 
     def scmk_maker_find_pictures():
         SCMK_MAKER["pics"] = scmk_maker_pictures()
+        SCMK_MAKER["section"] = "pics"
+        SCMK_MAKER["msg"] = ""
         renpy.restart_interaction()
 
-    def scmk_maker_copy_picture(path):
+    def scmk_maker_picture_size(path):
+        # "1920 x 1080", or "" if it can't be read
+        try:
+            w, h = renpy.image_size(path)
+            return "{} x {}".format(int(w), int(h))
+        except Exception:
+            return ""
+
+    SCMK_TINTS = [("", "mk_tint_none"), ("#ffd9a8", "mk_tint_warm"), ("#a8c8ff", "mk_tint_cold"), ("#ff9a9a", "mk_tint_red"),
+                  ("#a8ffa8", "mk_tint_green"), ("#8a9cff", "mk_tint_blue"), ("#ffe27a", "mk_tint_gold"), ("#d6a8ff", "mk_tint_purple")]
+    SCMK_FLIP_CHOICES = [("", "mk_flip_none"), ("horizontal", "mk_flip_h"), ("vertical", "mk_flip_v"), ("both", "mk_flip_both")]
+    SCMK_ED_DEFAULTS = {"brightness": 0.0, "saturation": 1.0, "contrast": 1.0, "tint": "", "flip": "", "layer": ""}
+
+    def _scmk_maker_pictures_part(folder):
+        # the mod's "pictures" part, as a dict (true becomes {})
+        meta = scmk.active_mods().get(folder, {})
+        path = _scmk_os.path.join(meta.get("path", ""), "scmk.json")
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                pics = _scmk_json.loads(f.read()).get("pictures")
+        except Exception:
+            pics = None
+        return pics if isinstance(pics, _scmk_bdict) else {}
+
+    def _scmk_maker_open_dir(d):
+        try:
+            renpy.run(OpenDirectory(d))
+        except Exception:
+            try:
+                _scmk_os.startfile(d)
+            except Exception:
+                pass
+
+    def scmk_maker_pic_back():
+        SCMK_MAKER["pic_mode"] = None
+        SCMK_MAKER["pic"] = None
+        renpy.restart_interaction()
+
+    # ---- link: the game's picture -> a picture of yours ----
+    def scmk_maker_link_open(path):
         folder = scmk_maker_target()
         if not folder:
             return scmk_maker_say(scmk_t("mk_no_target"))
+        SCMK_MAKER["pic_mode"], SCMK_MAKER["pic"], SCMK_MAKER["msg"] = "link", path, ""
+        SCMK_MAKER["link_file"] = _scmk_maker_pictures_part(folder).get("link", {}).get(path) or path.rsplit("/", 1)[-1]
+        renpy.restart_interaction()
+
+    def scmk_maker_link_save():
+        folder, path = scmk_maker_target(), SCMK_MAKER["pic"]
+        mine = SCMK_MAKER["link_file"].strip().replace("\\", "/").lstrip("/")
+        if not folder or not path or not mine or ".." in mine.split("/"):
+            return scmk_maker_say(scmk_t("mk_failed"))
         try:
             meta = scmk.active_mods().get(folder, {})
-            dst = _scmk_os.path.join(meta.get("path", ""), "assets", folder, *path.split("/"))
-            if _scmk_os.path.exists(dst):
-                return scmk_maker_say(scmk_t("mk_pic_there", path="assets/{}/{}".format(folder, path)))
-            data = scmk.me.read(path)
-            d = _scmk_os.path.dirname(dst)
-            if not _scmk_os.path.isdir(d):
-                _scmk_os.makedirs(d)
-            with open(dst, "wb") as f:
-                f.write(data)
+            dst_dir = _scmk_os.path.join(meta.get("path", ""), "assets", folder, *mine.split("/")[:-1])
+            if not _scmk_os.path.isdir(dst_dir):
+                _scmk_os.makedirs(dst_dir)
 
-            def add_pictures(j):
+            def add_link(j):
                 pics = j.get("pictures")
-                sub = (pics.get("folder", "images") if isinstance(pics, _scmk_bdict) else "images")
-                if not pics:
-                    j["pictures"] = True
-                if not path.startswith(sub.strip("/") + "/"):
-                    scmk.log("mod maker: {} is outside the {} folder the mod swaps".format(path, sub))
-            _scmk_maker_json(folder, add_pictures)
-            scmk.log("mod maker: copied {} to {}".format(path, dst))
-            scmk_maker_say(scmk_t("mk_pic_copied", path="mods/{}/assets/{}/{}".format(folder, folder, path)))
+                pics = pics if isinstance(pics, _scmk_bdict) else {}
+                pics.setdefault("link", {})[path] = mine
+                j["pictures"] = pics
+            _scmk_maker_json(folder, add_link)
+            scmk.log("mod maker: {} links {} to its {}".format(folder, path, mine))
+            _scmk_maker_open_dir(dst_dir)
+            SCMK_MAKER["pic_mode"] = None
+            scmk_maker_say(scmk_t("mk_link_done", name=mine.rsplit("/", 1)[-1], size=scmk_maker_picture_size(path),
+                                  path="mods/{}/assets/{}/{}".format(folder, folder, "/".join(mine.split("/")[:-1])).rstrip("/")))
         except Exception as e:
-            scmk.log("mod maker: copy failed: {}".format(e))
+            scmk.log("mod maker: saving the link failed: {}".format(e))
             scmk_maker_say(scmk_t("mk_failed"))
+
+    # ---- edit: the game's picture, changed in memory ----
+    def scmk_maker_edit_open(path):
+        folder = scmk_maker_target()
+        if not folder:
+            return scmk_maker_say(scmk_t("mk_no_target"))
+        saved = _scmk_maker_pictures_part(folder).get("edit", {}).get(path) or {}
+        ed = SCMK_MAKER["ed"]
+        ed.clear()
+        ed.update(SCMK_ED_DEFAULTS)
+        for k in SCMK_ED_DEFAULTS:
+            if saved.get(k) is not None:
+                ed[k] = saved[k]
+        SCMK_MAKER["pic_mode"], SCMK_MAKER["pic"], SCMK_MAKER["msg"] = "edit", path, ""
+        renpy.restart_interaction()
+
+    def scmk_maker_ed_spec(resolve_layer=False):
+        # the edits as saved in scmk.json: only what differs from the game's picture
+        ed, out = SCMK_MAKER["ed"], {}
+        for k in ("brightness", "saturation", "contrast"):
+            v = round(float(ed.get(k, SCMK_ED_DEFAULTS[k])), 2)
+            if v != SCMK_ED_DEFAULTS[k]:
+                out[k] = v
+        for k in ("tint", "flip"):
+            if ed.get(k):
+                out[k] = ed[k]
+        layer = (ed.get("layer") or "").strip().replace("\\", "/").lstrip("/")
+        if layer:
+            out["layer"] = layer
+            if resolve_layer:
+                full = "assets/{}/{}".format(scmk_maker_target(), layer)
+                if renpy.loadable(full):
+                    out["layer"] = full
+                else:
+                    del out["layer"]
+        return out
+
+    def scmk_maker_ed_cycle(key, choices):
+        vals = [v for v, _ in choices]
+        cur = SCMK_MAKER["ed"].get(key) or ""
+        SCMK_MAKER["ed"][key] = vals[(vals.index(cur) + 1) % len(vals)] if cur in vals else vals[0]
+        renpy.restart_interaction()
+
+    def scmk_maker_ed_label(key, choices):
+        cur = SCMK_MAKER["ed"].get(key) or ""
+        for v, text in choices:
+            if v == cur:
+                return scmk_t(text)
+        return cur
+
+    def scmk_maker_preview(path, size=(400, 225)):
+        # the game's picture with the edits on show, for the preview (in memory, like in the game)
+        try:
+            w, h = renpy.image_size(path)
+            d = scmk_picture_edited(SCMKRawPicture(path), scmk_maker_ed_spec(resolve_layer=True), (int(w), int(h)))
+            return Transform(d, xysize=size, fit="contain")
+        except Exception as e:
+            scmk.log("mod maker: preview failed: {}".format(e))
+            return Null(size[0], size[1])
+
+    def scmk_maker_edit_save():
+        folder, path = scmk_maker_target(), SCMK_MAKER["pic"]
+        if not folder or not path:
+            return scmk_maker_say(scmk_t("mk_failed"))
+        spec = scmk_maker_ed_spec()
+        try:
+            def add_edit(j):
+                pics = j.get("pictures")
+                pics = pics if isinstance(pics, _scmk_bdict) else {}
+                edits = pics.setdefault("edit", {})
+                if spec:
+                    edits[path] = spec
+                else:
+                    edits.pop(path, None)
+                    if not edits:
+                        pics.pop("edit")
+                j["pictures"] = pics
+            _scmk_maker_json(folder, add_edit)
+            scmk.log("mod maker: {} edits {}: {}".format(folder, path, spec))
+            SCMK_MAKER["pic_mode"] = None
+            scmk_maker_say(scmk_t("mk_ed_saved" if spec else "mk_ed_removed"))
+        except Exception as e:
+            scmk.log("mod maker: saving the edit failed: {}".format(e))
+            scmk_maker_say(scmk_t("mk_failed"))
+
+    def scmk_maker_edit_remove():
+        SCMK_MAKER["ed"].update(SCMK_ED_DEFAULTS)
+        scmk_maker_edit_save()
 
     # ---- text finder -------------------------------------------------------------
     def scmk_maker_find_texts(query, limit=40):
@@ -248,12 +400,14 @@ init -900 python:
 
     def scmk_maker_short(text, n=180):
         # a long text cut for the list, with Ren'Py's {tags} taken out
-        plain = _scmk_re.sub(r"\{[^{}]*\}", "", text).replace("\n", " ")
+        plain = _scmk_re.sub(r"\{+[^{}]*\}+", "", text).replace("\n", " ")       # {tags} and {{escaped}} ones
         return plain if len(plain) <= n else plain[:n - 3].rsplit(" ", 1)[0] + "..."
 
     def scmk_maker_search():
         SCMK_MAKER["found"] = scmk_maker_find_texts(SCMK_MAKER["search"])
         SCMK_MAKER["pick"] = None
+        SCMK_MAKER["section"] = "texts"
+        SCMK_MAKER["msg"] = ""
         renpy.restart_interaction()
 
     def scmk_maker_pick(key, text):
@@ -295,6 +449,8 @@ init -900 python:
                 errors = ["the file can't be read: {}".format(e)]
             out.append((folder, errors))
         SCMK_MAKER["check"] = out
+        SCMK_MAKER["section"] = "check"
+        SCMK_MAKER["msg"] = ""
         renpy.restart_interaction()
 
     def scmk_maker_key():
@@ -302,14 +458,18 @@ init -900 python:
         if not scmk_maker_on():
             return
         pics = scmk_maker_pictures()
-        scmk_open("_maker")
         SCMK_MAKER["pics"] = pics
+        SCMK_MAKER["section"] = "pics"
+        SCMK_MAKER["msg"] = ""
+        scmk_open("_maker")
 
     # inputs on the tab (only one types at a time; a click on a field picks it)
     SCMK_IN_NAME = DictInputValue(SCMK_MAKER, "name", default=False)
     SCMK_IN_AUTHOR = DictInputValue(SCMK_MAKER, "author", default=False)
     SCMK_IN_SEARCH = DictInputValue(SCMK_MAKER, "search", default=False, returnable=False)
     SCMK_IN_TEXT = DictInputValue(SCMK_MAKER, "newtext", default=False)
+    SCMK_IN_LINK = DictInputValue(SCMK_MAKER, "link_file", default=False)
+    SCMK_IN_LAYER = DictInputValue(SCMK_MAKER["ed"], "layer", default=False)
 
 init -899 python:
     scmk.me.key("picfinder", "K_F7", lambda: scmk_maker_key(), lambda: scmk_t("key_picfinder"))
@@ -333,90 +493,165 @@ screen scmk_maker_btn(label, act):
     style_prefix "scmk"
     textbutton label action act text_size 19 text_color "#c9b9a4" text_hover_color "#ffc866"
 
-screen scmk_maker_page(width):
+screen scmk_maker_target_row(width):
     style_prefix "scmk"
-    vbox:
-        spacing 8
-        if SCMK_MAKER["msg"]:
-            text SCMK_MAKER["msg"] size 18 color "#80d080" xsize width substitute False
-
-        # ---- new mod
-        text scmk_t("mk_new") size 21 color "#ffc866"
-        text scmk_t("mk_new_help") size 16 color "#8a7f70" xsize width
+    if scmk_maker_target():
         button:
             xysize (width, 42)
             padding (0, 0)
             background scmk_art("row_normal", (width, 42))
             hover_background scmk_art("row_normal", (width, 42), True)
-            action Function(scmk_maker_next_kind)
-            text scmk_t("mk_kind") size 20 color "#e2d6c4" xpos 14 yalign 0.5
-            text scmk_t(SCMK_MAKER_KINDS[SCMK_MAKER["kind"]][1]) size 20 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5
-        use scmk_maker_field(scmk_t("mk_name"), SCMK_IN_NAME, width)
-        use scmk_maker_field(scmk_t("mk_author"), SCMK_IN_AUTHOR, width)
-        use scmk_maker_btn(scmk_t("mk_make"), Function(scmk_maker_new))
+            action Function(scmk_maker_next_target)
+            text scmk_t("mk_target_is") size 20 color "#e2d6c4" xpos 14 yalign 0.5
+            text scmk_maker_target() size 20 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5 substitute False
+    else:
+        text scmk_t("mk_no_target") size 17 color "#e0846a" xsize width
 
-        # ---- my mod
-        null height 8
-        text scmk_t("mk_target") size 21 color "#ffc866"
-        if scmk_maker_target():
+screen scmk_maker_page(width):
+    style_prefix "scmk"
+    vbox:
+        spacing 8
+        # the four parts
+        hbox:
+            spacing 8
+            for sec, sec_text in SCMK_MAKER_SECTIONS:
+                button:
+                    xysize ((width - 24) // 4, 44)
+                    padding (0, 0)
+                    background scmk_art("row_selected" if SCMK_MAKER["section"] == sec else "row_normal", ((width - 24) // 4, 44))
+                    hover_background scmk_art("row_normal", ((width - 24) // 4, 44), True)
+                    action Function(scmk_maker_section, sec)
+                    text scmk_t(sec_text) size 18 color "#e2d6c4" align (0.5, 0.5)
+        null height 4
+        if SCMK_MAKER["msg"]:
+            text SCMK_MAKER["msg"] size 18 color "#80d080" xsize width substitute False
+
+        if SCMK_MAKER["section"] == "new":
+            text scmk_t("mk_new_help") size 16 color "#8a7f70" xsize width
             button:
                 xysize (width, 42)
                 padding (0, 0)
                 background scmk_art("row_normal", (width, 42))
                 hover_background scmk_art("row_normal", (width, 42), True)
-                action Function(scmk_maker_next_target)
-                text scmk_t("mk_target_is") size 20 color "#e2d6c4" xpos 14 yalign 0.5
-                text scmk_maker_target() size 20 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5 substitute False
+                action Function(scmk_maker_next_kind)
+                text scmk_t("mk_kind") size 20 color "#e2d6c4" xpos 14 yalign 0.5
+                text scmk_t(SCMK_MAKER_KINDS[SCMK_MAKER["kind"]][1]) size 20 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5
+            use scmk_maker_field(scmk_t("mk_name"), SCMK_IN_NAME, width)
+            use scmk_maker_field(scmk_t("mk_author"), SCMK_IN_AUTHOR, width)
+            use scmk_maker_btn(scmk_t("mk_make"), Function(scmk_maker_new))
+
+        elif SCMK_MAKER["section"] == "pics":
+            text scmk_t("mk_pics_help", key=scmk_key_bound_text("SCModKit.picfinder")) size 16 color "#8a7f70" xsize width
+            use scmk_maker_target_row(width)
+            if SCMK_MAKER["pic_mode"] == "link":
+                use scmk_maker_link_panel(width)
+            elif SCMK_MAKER["pic_mode"] == "edit":
+                use scmk_maker_edit_panel(width)
+            else:
+                use scmk_maker_btn(scmk_t("mk_pics_find"), Function(scmk_maker_find_pictures))
+                if SCMK_MAKER["pics"] is not None:
+                    if not SCMK_MAKER["pics"]:
+                        text scmk_t("mk_pics_none") size 17 color "#e2d6c4"
+                    for p in SCMK_MAKER["pics"]:
+                        hbox:
+                            spacing 12
+                            text p size 15 color "#e2d6c4" xsize width - 400 yalign 0.5 substitute False
+                            text scmk_maker_picture_size(p) size 14 color "#8a7f70" xsize 90 yalign 0.5
+                            textbutton scmk_t("mk_pic_link_btn") action Function(scmk_maker_link_open, p) text_size 15 yalign 0.5 text_color "#c9b9a4" text_hover_color "#ffc866"
+                            textbutton scmk_t("mk_pic_edit_btn") action Function(scmk_maker_edit_open, p) text_size 15 yalign 0.5 text_color "#c9b9a4" text_hover_color "#ffc866"
+
+        elif SCMK_MAKER["section"] == "texts":
+            text scmk_t("mk_texts_help") size 16 color "#8a7f70" xsize width
+            use scmk_maker_target_row(width)
+            use scmk_maker_field(scmk_t("mk_search"), SCMK_IN_SEARCH, width)
+            use scmk_maker_btn(scmk_t("mk_search_go"), Function(scmk_maker_search))
+            if SCMK_MAKER["found"] is not None:
+                if not SCMK_MAKER["found"]:
+                    text scmk_t("mk_texts_none") size 17 color "#e2d6c4"
+                for k, v in SCMK_MAKER["found"]:
+                    if SCMK_MAKER["pick"] == k:
+                        text k size 14 color "#8a7f70" substitute False
+                        use scmk_maker_field(scmk_t("mk_new_text"), SCMK_IN_TEXT, width)
+                        use scmk_maker_btn(scmk_t("mk_text_save"), Function(scmk_maker_save_text))
+                    else:
+                        button:
+                            xsize width
+                            padding (6, 4)
+                            background None
+                            hover_background Solid("#ffffff10")
+                            action Function(scmk_maker_pick, k, v)
+                            vbox:
+                                text k size 14 color "#8a7f70" substitute False
+                                text scmk_maker_short(v) size 17 color "#e2d6c4" xsize width - 12 substitute False
+
         else:
-            text scmk_t("mk_no_target") size 17 color "#e0846a" xsize width
+            use scmk_maker_btn(scmk_t("mk_check_go"), Function(scmk_maker_check_all))
+            if SCMK_MAKER["check"] is not None:
+                if not SCMK_MAKER["check"]:
+                    text scmk_t("mk_no_target") size 17 color "#e2d6c4"
+                for folder, errors in SCMK_MAKER["check"]:
+                    text "{}: {}".format(folder, scmk_t("mk_check_ok") if not errors else "") size 18 color ("#80d080" if not errors else "#e0846a") substitute False
+                    for e in errors:
+                        text "    " + e size 16 color "#e0846a" xsize width substitute False
 
-        # ---- pictures
-        null height 8
-        text scmk_t("mk_pics") size 21 color "#ffc866"
-        text scmk_t("mk_pics_help", key=scmk_key_bound_text("SCModKit.picfinder")) size 16 color "#8a7f70" xsize width
-        use scmk_maker_btn(scmk_t("mk_pics_find"), Function(scmk_maker_find_pictures))
-        if SCMK_MAKER["pics"] is not None:
-            if not SCMK_MAKER["pics"]:
-                text scmk_t("mk_pics_none") size 17 color "#e2d6c4"
-            for p in SCMK_MAKER["pics"]:
-                hbox:
-                    spacing 14
-                    text p size 16 color "#e2d6c4" xsize width - 200 yalign 0.5 substitute False
-                    textbutton scmk_t("mk_pic_copy") action Function(scmk_maker_copy_picture, p) text_size 16 yalign 0.5 text_color "#c9b9a4" text_hover_color "#ffc866"
+screen scmk_maker_link_panel(width):
+    style_prefix "scmk"
+    vbox:
+        spacing 8
+        text scmk_t("mk_link_title", name=SCMK_MAKER["pic"], size=scmk_maker_picture_size(SCMK_MAKER["pic"])) size 19 color "#ffc866" xsize width substitute False
+        text scmk_t("mk_link_help", mod=scmk_maker_target()) size 16 color "#8a7f70" xsize width
+        use scmk_maker_field(scmk_t("mk_link_file"), SCMK_IN_LINK, width)
+        hbox:
+            spacing 24
+            use scmk_maker_btn(scmk_t("mk_link_save"), Function(scmk_maker_link_save))
+            use scmk_maker_btn(scmk_t("mk_ed_back"), Function(scmk_maker_pic_back))
 
-        # ---- texts
-        null height 8
-        text scmk_t("mk_texts") size 21 color "#ffc866"
-        text scmk_t("mk_texts_help") size 16 color "#8a7f70" xsize width
-        use scmk_maker_field(scmk_t("mk_search"), SCMK_IN_SEARCH, width)
-        use scmk_maker_btn(scmk_t("mk_search_go"), Function(scmk_maker_search))
-        if SCMK_MAKER["found"] is not None:
-            if not SCMK_MAKER["found"]:
-                text scmk_t("mk_texts_none") size 17 color "#e2d6c4"
-            for k, v in SCMK_MAKER["found"]:
-                if SCMK_MAKER["pick"] == k:
-                    text k size 14 color "#8a7f70" substitute False
-                    use scmk_maker_field(scmk_t("mk_new_text"), SCMK_IN_TEXT, width)
-                    use scmk_maker_btn(scmk_t("mk_text_save"), Function(scmk_maker_save_text))
-                else:
-                    button:
-                        xsize width
-                        padding (6, 4)
-                        background None
-                        hover_background Solid("#ffffff10")
-                        action Function(scmk_maker_pick, k, v)
-                        vbox:
-                            text k size 14 color "#8a7f70" substitute False
-                            text scmk_maker_short(v) size 17 color "#e2d6c4" xsize width - 12 substitute False
+screen scmk_maker_slider(label, key, rng, offset, width):
+    style_prefix "scmk"
+    hbox:
+        spacing 10
+        text label size 17 color "#e2d6c4" xsize 120 yalign 0.5
+        bar value DictValue(SCMK_MAKER["ed"], key, rng, offset=offset, step=0.05) xsize width - 190 ysize 14 yalign 0.5:
+            left_bar Solid("#c99a52")
+            right_bar Solid("#2a221c")
+            thumb Solid("#ffc866", xsize=6)
+        text "{:.2f}".format(float(SCMK_MAKER["ed"].get(key, 0))) size 16 color "#ffc866" yalign 0.5
 
-        # ---- check
-        null height 8
-        text scmk_t("mk_check") size 21 color "#ffc866"
-        use scmk_maker_btn(scmk_t("mk_check_go"), Function(scmk_maker_check_all))
-        if SCMK_MAKER["check"] is not None:
-            if not SCMK_MAKER["check"]:
-                text scmk_t("mk_no_target") size 17 color "#e2d6c4"
-            for folder, errors in SCMK_MAKER["check"]:
-                text "{}: {}".format(folder, scmk_t("mk_check_ok") if not errors else "") size 18 color ("#80d080" if not errors else "#e0846a") substitute False
-                for e in errors:
-                    text "    " + e size 16 color "#e0846a" xsize width substitute False
+screen scmk_maker_choice_row(label, key, choices, width):
+    style_prefix "scmk"
+    button:
+        xysize (width, 34)
+        padding (0, 0)
+        background scmk_art("row_normal", (width, 34))
+        hover_background scmk_art("row_normal", (width, 34), True)
+        action Function(scmk_maker_ed_cycle, key, choices)
+        text label size 17 color "#e2d6c4" xpos 10 yalign 0.5
+        text scmk_maker_ed_label(key, choices) size 17 color "#ffc866" xalign 1.0 xoffset -12 yalign 0.5
+
+screen scmk_maker_edit_panel(width):
+    style_prefix "scmk"
+    vbox:
+        spacing 8
+        text scmk_t("mk_ed_title", name=SCMK_MAKER["pic"]) size 19 color "#ffc866" xsize width substitute False
+        hbox:
+            spacing 16
+            frame:
+                padding (0, 0)
+                background Solid("#100d0c")
+                xysize (360, 203)
+                add scmk_maker_preview(SCMK_MAKER["pic"], (360, 203)) align (0.5, 0.5)
+            vbox:
+                spacing 6
+                use scmk_maker_slider(scmk_t("mk_ed_brightness"), "brightness", 1.0, -0.5, width - 376)
+                use scmk_maker_slider(scmk_t("mk_ed_saturation"), "saturation", 2.0, 0.0, width - 376)
+                use scmk_maker_slider(scmk_t("mk_ed_contrast"), "contrast", 1.5, 0.25, width - 376)
+                use scmk_maker_choice_row(scmk_t("mk_ed_tint"), "tint", SCMK_TINTS, width - 376)
+                use scmk_maker_choice_row(scmk_t("mk_ed_flip"), "flip", SCMK_FLIP_CHOICES, width - 376)
+        use scmk_maker_field(scmk_t("mk_ed_layer"), SCMK_IN_LAYER, width)
+        text scmk_t("mk_ed_layer_help", mod=scmk_maker_target()) size 15 color "#8a7f70" xsize width
+        text scmk_t("mk_ed_note") size 15 color "#9fd49a" xsize width
+        hbox:
+            spacing 24
+            use scmk_maker_btn(scmk_t("mk_ed_save"), Function(scmk_maker_edit_save))
+            use scmk_maker_btn(scmk_t("mk_ed_remove"), Function(scmk_maker_edit_remove))
+            use scmk_maker_btn(scmk_t("mk_ed_back"), Function(scmk_maker_pic_back))

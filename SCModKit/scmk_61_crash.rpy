@@ -10,9 +10,15 @@
 #   Turn the mod off      the game's own Modifications list without that mod, then a restart
 #   Show the full error   Ren'Py's usual error screen, with the traceback for the mod's author
 #
-# Errors in the game's own code are left to the game's usual error screen, so
-# the game's creator still gets real reports. Errors while the game starts
-# (before the main menu) can't show a window yet and also go the usual way.
+# Errors in the game's own code get a window too, "The game had a problem",
+# with a bug report for the game's creator (scmk_64), made by the kit as one
+# text file: what happened, the player's last steps, the error, the mods that
+# are on. No screenshot is taken. The Game page says whether the kit asks first (one
+# click), makes it by itself, or makes none; with none, those errors go straight
+# to the usual error screen. Keep playing and Ren'Py's full error screen are
+# always there. Errors while the
+# game starts (before the main menu) can't show a window yet and also go the
+# usual way.
 
 init -900 python:
 
@@ -74,13 +80,8 @@ init -900 python:
         if not scmk_get("scmk_g_crash_save", True) or not scmk_can_save(in_menu_ok=True):
             return False
         try:
-            try:
-                renpy.take_screenshot()
-            except Exception:
-                pass
-            renpy.save("crash-1", extra_info=getattr(renpy.store, "save_name", "") or "")
-            scmk.log("crash save made")
-            return True
+            # in the game's own Load list, named "Crash save" (scmk_62)
+            return scmk_kit_save("crash", 1, scmk_t("save_name_crash")) is not None
         except Exception as e:
             scmk.log("crash save failed: {}".format(e))
             return False
@@ -107,6 +108,25 @@ init -900 python:
         if hidden:
             scmk.log("crash help: hid the screens of {}: {}".format(folder, ", ".join(hidden)))
 
+    def _scmk_hide_file_screens(filenames):
+        # Keep playing after a game error: the screens of the file where it happened, if shown,
+        # would fail again at once, so they go away
+        game = [f for f in filenames if f and not str(f).replace("\\", "/").startswith(("renpy/", "<"))]
+        if not game:
+            return
+        last = str(game[-1]).replace("\\", "/")
+        hidden = []
+        try:
+            for (name, variant), scr in renpy.renpy.display.screen.screens.items():
+                loc = getattr(scr, "location", None) or getattr(getattr(scr, "ast", None), "location", None)
+                if loc and str(loc[0]).replace("\\", "/") == last and renpy.get_screen(name):
+                    renpy.hide_screen(name)
+                    hidden.append(name)
+        except Exception as e:
+            scmk.log("crash help: could not hide screens: {}".format(e))
+        if hidden:
+            scmk.log("crash help: hid {} (from {})".format(", ".join(hidden), last))
+
     def _scmk_turn_off(folder):
         scmk.log("crash help: turning off {} and restarting".format(folder))
         ms = renpy.store.mod_support
@@ -128,7 +148,9 @@ init -900 python:
             folder = scmk_blame(files)
             scmk.log("error: {}  (from {})".format(te, folder or "the game"))
             if folder is None:
-                return usual()
+                if scmk_bug_mode() == "off":
+                    return usual()
+                return _scmk_game_error(te, usual)
             saved = _scmk_crash_save()
             key = (folder, str(te))
             SCMK_CRASH["seen"][key] = SCMK_CRASH["seen"].get(key, 0) + 1
@@ -157,13 +179,48 @@ init -900 python:
                 pass
             return False
 
+    def _scmk_game_error(te, usual):
+        # an error in the game itself: a bug report for its creator, then keep playing or the full error
+        onscreen = scmk_bug_onscreen()          # what the player saw, before any window of the kit
+        saved = _scmk_crash_save()
+        key = ("<game>", str(te))
+        SCMK_CRASH["seen"][key] = SCMK_CRASH["seen"].get(key, 0) + 1
+        can_keep = renpy.game.context().next_node is not None and SCMK_CRASH["seen"][key] <= 3
+        others = len([f for f in scmk.active_mods() if f != scmk.me.folder])
+        err = (getattr(te, "simple", None) or str(te)).rstrip()
+        full = getattr(te, "full", None)
+        if full:
+            err += "\n\n-- Full traceback --\n" + full.rstrip()
+
+        def report():
+            return scmk_bug_make(error=err, crash_save=saved, onscreen=onscreen)
+
+        reported = report() if scmk_bug_mode() == "auto" else None
+        while True:
+            renpy.renpy.ui.reset()
+            choice = renpy.game.invoke_in_new_context(
+                renpy.renpy.display.error.call_exception_screen, "scmk_crash", mod=None, saved=saved,
+                can_keep=can_keep, again=SCMK_CRASH["seen"][key] > 3, game=True, mods=others, reported=reported,
+                dup=bool(reported and SCMK_BUG["dup"]))
+            scmk.log("crash help (game error): player chose {}".format(choice))
+            if choice == "report":
+                reported = report() or reported
+            elif choice == "open":
+                scmk_bug_open_folder()
+            else:
+                break
+        if choice == "keep" and can_keep:
+            _scmk_hide_file_screens(_scmk_te_files(te))
+            return True
+        return usual()
+
 init 1000 python:
     # last, so a handler another mod set is kept and asked when the error isn't from a mod
     if config.exception_handler is not _scmk_exception_handler:
         SCMK_CRASH["prev"] = config.exception_handler
         config.exception_handler = _scmk_exception_handler
 
-screen scmk_crash(mod, saved, can_keep, again):
+screen scmk_crash(mod, saved, can_keep, again, game=False, mods=0, reported=None, dup=False):
     style_prefix "scmk"
     zorder 5000
     modal True
@@ -172,42 +229,48 @@ screen scmk_crash(mod, saved, can_keep, again):
 
     frame:
         align (0.5, 0.5)
-        xsize 1060
+        xsize 1120
         background scmk_panel()
         padding (60, 50)
         vbox:
             spacing 16
-            text scmk_t("crash_title") size 32 color "#ffc866"
-            text scmk_t("crash_mod", mod=mod) size 22 color "#e2d6c4" xsize 880 substitute False
+            if game:
+                text scmk_t("crash_title_game") size 32 color "#ffc866"
+                text scmk_t("crash_game") size 22 color "#e2d6c4" xsize 1000
+                if mods:
+                    text scmk_t("crash_game_mods") size 18 color "#c9b9a4" xsize 1000
+            else:
+                text scmk_t("crash_title") size 32 color "#ffc866"
+                text scmk_t("crash_mod", mod=mod) size 22 color "#e2d6c4" xsize 1000 substitute False
             if saved:
-                text scmk_t("crash_saved") size 18 color "#c9b9a4" xsize 880
+                text scmk_t("crash_saved") size 18 color "#c9b9a4" xsize 1000
+            if reported:
+                text scmk_t("crash_reported_dup" if dup else "crash_reported", path=reported) size 18 color "#9fd49a" xsize 1000 substitute False
+                text scmk_t("bug_send") size 17 color "#c9b9a4" xsize 1000
             if again:
-                text scmk_t("crash_again") size 18 color "#e0846a" xsize 880
+                text scmk_t("crash_again") size 18 color "#e0846a" xsize 1000
             elif can_keep:
-                text scmk_t("crash_keep_note") size 18 color "#8a7f70" xsize 880
+                text scmk_t("crash_keep_note_game" if game else "crash_keep_note") size 18 color "#8a7f70" xsize 1000
             null height 10
             hbox:
                 spacing 24
                 xalign 0.5
+                if game and not reported:
+                    use scmk_crash_button(scmk_t("crash_report"), Return("report"), True, 300)
+                if game and reported:
+                    use scmk_crash_button(scmk_t("bug_open"), Return("open"), False, 260)
                 if can_keep:
-                    button:
-                        xysize (260, 64)
-                        padding (0, 0)
-                        background scmk_art("button_primary", (260, 64))
-                        hover_background scmk_art("button_primary", (260, 64), True)
-                        action Return("keep")
-                        text scmk_t("crash_keep") style scmk_btn_style() size 22 align (0.5, 0.5)
-                button:
-                    xysize (340, 64)
-                    padding (0, 0)
-                    background scmk_art("button_secondary", (340, 64))
-                    hover_background scmk_art("button_secondary", (340, 64), True)
-                    action Return("off")
-                    text scmk_t("crash_off") style scmk_btn_style() size 20 align (0.5, 0.5)
-                button:
-                    xysize (260, 64)
-                    padding (0, 0)
-                    background scmk_art("button_secondary", (260, 64))
-                    hover_background scmk_art("button_secondary", (260, 64), True)
-                    action Return("full")
-                    text scmk_t("crash_full") style scmk_btn_style() size 20 align (0.5, 0.5)
+                    use scmk_crash_button(scmk_t("crash_keep"), Return("keep"), not game or bool(reported), 260)
+                if not game:
+                    use scmk_crash_button(scmk_t("crash_off"), Return("off"), False, 340)
+                use scmk_crash_button(scmk_t("crash_full"), Return("full"), False, 260)
+
+screen scmk_crash_button(label, act, primary, w):
+    style_prefix "scmk"
+    button:
+        xysize (w, 64)
+        padding (0, 0)
+        background scmk_art("button_primary" if primary else "button_secondary", (w, 64))
+        hover_background scmk_art("button_primary" if primary else "button_secondary", (w, 64), True)
+        action act
+        text label style scmk_btn_style() size (22 if primary else 20) align (0.5, 0.5)

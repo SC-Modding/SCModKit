@@ -20,6 +20,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Texts](#texts)
 - [Locked content](#locked-content)
 - [Pictures and files](#pictures-and-files)
+- [Picture edits](#picture-edits)
 - [Settings](#settings)
 - [The kit window](#the-kit-window)
 - [Screens](#screens)
@@ -197,6 +198,14 @@ _From `SCModKit/scmk_35_swap.rpy`._
 ### `MOD.swap_file(game_path, our_path, when=None) -> bool`
 
 Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning. Pictures already on screen change when they are loaded again, so mark the setting "after a restart".
+
+## Picture edits
+
+_From `SCModKit/scmk_36_picedit.rpy`._
+
+### `MOD.edit_picture(game_path, when=None, tint=None, brightness=0, saturation=1, contrast=1, opacity=1, flip=None, crop=None, layer=None, layer_opacity=1) -> bool`
+
+Changes one of the game's pictures in memory while the game loads it: nothing is copied. `tint` is a `"#rrggbb"` colour the picture is multiplied by; `brightness` -1 to 1 (0: as it is); `saturation` 0 (grey) to 2 (1: as it is); `contrast` 0 to 2 (1: as it is); `opacity` 0 to 1; `flip` `"horizontal"`, `"vertical"` or `"both"`; `crop` `[x, y, width, height]`, scaled back to the picture's size; `layer` a picture of yours drawn on top (a path like `MOD.asset("stars.png")`), with `layer_opacity`. Applies while `when()` is True; changes show after a restart.
 
 ## Settings
 

@@ -3,6 +3,8 @@ Put your pictures in this folder, in the same folders and with the same names as
     images/scenes/battle/attack_0_25.png   (the game's picture)
     assets/NoCodePictures/images/scenes/battle/attack_0_25.png   (yours)
 
-Same size as the game's picture. Ask the game's creator before you share edits of its art.
-The in-game picture finder (SC Mod Kit, Game page, "I make mods") shows the file of any picture on screen
-and copies it here for you.
+Same size as the game's picture. Share only pictures you made.
+The in-game picture finder (SC Mod Kit, Game page, "I make mods", then F7 where the picture is) shows the
+name and size of any picture on screen. From there, "Link my picture" puts a picture of yours (any name) in
+its place, and "Edit in the game" changes the game's own picture while it loads (colour, flip, your layer
+on top), saved as settings in scmk.json: the game's art is never copied.

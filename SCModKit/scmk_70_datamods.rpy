@@ -68,6 +68,37 @@ init -900 python:
     def _scmk_is_num(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool)
 
+    SCMK_PIC_EDIT_KEYS = ("tint", "brightness", "saturation", "contrast", "opacity", "flip", "crop", "layer", "layer_opacity")
+    SCMK_PIC_FLIPS = ("horizontal", "vertical", "both")
+
+    def scmk_check_picture_edits(edits):
+        # [mistakes in plain words] of one picture's edits (scmk.json "pictures" > "edit", and MOD.edit_picture)
+        import re as _re
+        out = []
+        for k, v in edits.items():
+            num = isinstance(v, (int, float)) and not isinstance(v, bool)
+            if k not in SCMK_PIC_EDIT_KEYS:
+                out.append("unknown edit \"{}\" (edits: {})".format(k, ", ".join(SCMK_PIC_EDIT_KEYS)))
+            elif k == "tint" and not (isinstance(v, str) and _re.match(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$", v)):
+                out.append("\"tint\" is a colour like \"#80a0ff\"")
+            elif k == "flip" and v not in SCMK_PIC_FLIPS:
+                out.append("\"flip\" is \"horizontal\", \"vertical\" or \"both\"")
+            elif k == "crop" and not (isinstance(v, (_scmk_blist, tuple)) and len(v) == 4
+                                      and all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in v)
+                                      and v[2] > 0 and v[3] > 0):
+                out.append("\"crop\" is [x, y, width, height] in whole pixels")
+            elif k == "layer" and not (isinstance(v, str) and v):
+                out.append("\"layer\" is the name of a picture of yours")
+            elif k in ("brightness", "saturation", "contrast", "opacity", "layer_opacity") and not num:
+                out.append("\"{}\" is a number".format(k))
+            elif k == "brightness" and not -1 <= v <= 1:
+                out.append("\"brightness\" goes from -1 to 1 (0: as it is)")
+            elif k in ("saturation", "contrast") and not 0 <= v <= 3:
+                out.append("\"{}\" goes from 0 to 3 (1: as it is)".format(k))
+            elif k in ("opacity", "layer_opacity") and not 0 <= v <= 1:
+                out.append("\"{}\" goes from 0 to 1".format(k))
+        return out
+
     def scmk_json_check(text, known_events=None):
         events = tuple(known_events or SCMK_DATA_EVENTS)
         errors = []
@@ -156,10 +187,23 @@ init -900 python:
             if pics is True:
                 pass
             elif isinstance(pics, _scmk_bdict):
+                for k in pics:
+                    if not k.startswith("_") and k not in ("folder", "switch", "link", "edit"):
+                        err("pictures", "unknown part \"{}\" (pictures has: folder, switch, link, edit)".format(k), '"{}"'.format(k))
                 if "folder" in pics and not isinstance(pics["folder"], str):
                     err("pictures", "\"folder\" is a text, like \"images\"", '"pictures"')
                 if "switch" in pics:
                     check_key_ref("pictures", pics["switch"])
+                link = pics.get("link", {})
+                if not (isinstance(link, _scmk_bdict) and all(isinstance(a, str) and isinstance(b, str) and b for a, b in link.items())):
+                    err("pictures", "\"link\" looks like {\"images/the/game's.png\": \"my_picture.png\"}", '"link"')
+                edit = pics.get("edit", {})
+                if not (isinstance(edit, _scmk_bdict) and all(isinstance(a, str) and isinstance(b, _scmk_bdict) for a, b in edit.items())):
+                    err("pictures", "\"edit\" looks like {\"images/the/game's.png\": {\"tint\": \"#80a0ff\"}}", '"edit"')
+                else:
+                    for path, edits in edit.items():
+                        for mistake in scmk_check_picture_edits(edits):
+                            err("pictures, edit of {}".format(path), mistake, '"{}"'.format(path))
             else:
                 err("pictures", "is true, or {\"switch\": \"mymod_on\"}", '"pictures"')
 
@@ -402,9 +446,20 @@ init -900 python:
                 if f.startswith(root + sub + "/") and not f.lower().endswith((".txt", ".md")):
                     if m.swap_file(f[len(root):], f, when=when):
                         count += 1
+            # "link": the game's picture -> a picture of yours, any name, under assets/<folder>/
+            for game_path, mine in pics.get("link", {}).items():
+                if m.swap_file(game_path, root + mine.lstrip("/"), when=when):
+                    count += 1
+            # "edit": the game's picture, changed in memory (nothing copied); a layer is a picture of yours
+            for game_path, edits in pics.get("edit", {}).items():
+                edits = dict(edits)
+                if edits.get("layer"):
+                    edits["layer"] = root + edits["layer"].lstrip("/")
+                if m.edit_picture(game_path, when=when, **edits):
+                    count += 1
             m.log("{} picture(s) ready".format(count))
             if not count:
-                m.warn(scmk_t("w_file"))
+                m.warn(scmk_t("w_no_pictures", folder=root + sub + "/"), notify=False)    # a new pack: on its page only
 
         # texts of the game: applied each time the game loads its texts (hooked at init 999)
         if data.get("texts"):

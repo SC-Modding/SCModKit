@@ -4,17 +4,31 @@
 The kit becomes the first mod to install, and mods no longer need code.
 
 **For players: the Game page** (Modifications > SC Mod Kit > Options), every part with its own switch
-- Crash help: an error in a mod shows a plain window that names the mod, with a crash save first. Keep playing (and the mod's screens are hidden), turn the mod off and restart, or show the full error. Errors in the game's own code still show Ren'Py's screen.
-- Autosaves when back on the map, and when leaving (main menu, quit). Quick save F5, quick load F6. An Autosaves button on the load screen lists them with the crash save. Normal difficulty only, like the game's own saves.
+- Crash help: an error in a mod shows a plain window that names the mod, with a crash save first. Keep playing (and the mod's screens are hidden), turn the mod off and restart, or show the full error. Errors in the game's own code get "The game had a problem", with a bug report for the game's creator.
+- Autosaves when back on the map, on the daily report after sleeping, and when leaving (main menu, quit). Quick save F5, quick load F6. They are in the game's own Save / Load list, named Autosave, Quick save and Crash save, with the game's picture, day and stats: a new one takes an empty slot or replaces the oldest of its kind, never a save of the player's (a renamed one is the player's). Normal difficulty only, like the game's own saves.
 - Speed (off at first): click to go on from the start warning (still shown); shorter long pauses, down to 25%.
 - Performance: more picture memory, loading ahead, frame rate and power saving.
 - The Game tab comes first, in the 6 languages.
 
 **Mods without code**
 - `scmk.json`: settings, rules ("when X happens, change Y"), the game's numbers, its texts, picture packs with a switch, game and mod versions. Texts can be per language. Mistakes are shown in plain words with their line; the mod stays off until they're fixed.
-- The in-game Mod Maker ("I make mods" on the Game page): make a new mod and restart into it, a picture finder (F7) that copies the game's picture into your mod, a text finder that saves changed texts in your mod, a check of every `scmk.json`.
-- The desktop Mod Maker (`tools/SCModMaker`): forms for every part, check, try in the game, make the zip.
+- The in-game Mod Maker ("I make mods" on the Game page): make a new mod and restart into it, a picture finder (F7) that shows the names and sizes of the pictures on screen, with "Link my picture" (a picture of yours in its place) and "Edit in the game" (sliders, tint, flip, your layer, live preview); both are saved as references to the game's picture, which is never copied; a text finder that saves changed texts in your mod, a check of every `scmk.json`.
+- The desktop Mod Maker (`tools/SCModMaker`): forms for every part, check, try in the game, make the zip. Dark mode
+  (the default) and light mode. `SCModMaker.exe` for people without Python (`build_exe.ps1`, `--selftest`).
+- The in-game Mod Maker's tab comes in four parts (new mod, picture finder, text finder, check); F7 and Search open
+  their own part.
 - Templates `NoCodeRules`, `NoCodeBalance`, `NoCodePictures`; `examples/SecondWindNoCode`; `BalanceTweak` and `PictureSwap` are now data mods.
+- A new picture pack without pictures yet says where to put them (on its page), instead of "a file is missing".
+
+**Bug reports for the game's creator**
+- Made by the kit: when the game itself has an error, the player writes nothing (the Game page says: ask first, make it by itself, or never). With F12, a short form, mostly filled in: about the game or a mod (the one whose window is open is picked), how they got there (from their last clicks, editable); the player only writes what looks wrong. One text file in `bug_reports`, no screenshots, written for the developer to fix it: at the top, only what's needed (the problem or the error in one line, the script position and screens, day and difficulty, any missing picture, and short steps to make it happen again: from the new game or the loaded save, each click with what it sets and what it opens; the player's own steps only if they changed them; other mods that are on). Below a line, the details only if needed: versions, every label the story passed click by click, what was on screen as text (texts and picture file names), the error in full, and only the errors and warnings from the mods' logs. A new game or a loaded save starts the steps again, so nothing from before it gets in. The last steps are kept only in memory, as text; folder and user names are taken out. Nothing is sent.
+- Fewer false reports: a "Check first" list at the top names what may cause it instead of the game (a mod that changes a picture on screen, a mod's own screen that is open, mods that change game numbers, rules or functions, a save made in an older game version, Ren'Py's console used this session), so the developer can send it on to a mod's author or ask for a new game. The same error, or the same words at the same place, makes one report a session: the player is told it's already reported. F12 needs the player's own words on what's wrong (a few) before it makes a report. A small screen a mod only adds to a game screen (a button on the map) no longer makes the F12 report "about" that mod.
+- Keep playing after a game error closes the screen that failed, so the game goes on.
+
+**Picture edits**
+- `"pictures"` in `scmk.json` takes `"link"` (the game's picture -> a picture of yours, any name) and `"edit"` (brightness,
+  saturation, contrast, tint, opacity, flip, crop, a layer of yours): the game's picture is changed in memory while
+  it loads, nothing is copied. `MOD.edit_picture(...)` does the same in code.
 
 **For programmers**
 - Events: `MOD.on("orgasm", fn)` and `game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `label`; custom ones with `scmk.emit`. The game's code is touched only for events someone listens to.
@@ -27,6 +41,9 @@ The kit becomes the first mod to install, and mods no longer need code.
 
 **Changed**
 - Docs in two tracks: `docs/nocode/` and `docs/code/`, with `docs/START_HERE.md` and a glossary. The tutorial makes its mod without code first, then in code.
+- `docs/tutorials/`: six tutorials with pictures: a tour for players, a picture pack, texts, a balance mod in the
+  desktop Mod Maker, Second Wind, and Battle Journal (`examples/BattleJournal`: events, save data, a key, a map
+  button, its own window, two languages).
 - The settings window moved to `scmk_41_window.rpy`. Labels, tips and titles can be functions (to follow the language).
 - The hooks report lists mods in the order they run (newest first).
 - Opening the kit window closes the notice list.

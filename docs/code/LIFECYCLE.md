@@ -55,4 +55,4 @@ game start
 - The kit's autosaves happen on the map, on normal difficulty only (the game has no saves on hard).
 
 ## Errors while playing
-With crash help on (the default), an error in a mod's file shows the kit's window: which mod, a crash save, keep playing or turn the mod off. An error in the game's own code shows Ren'Py's usual error screen, so the game's creator still gets real reports.
+With crash help on (the default), an error in a mod's file shows the kit's window: which mod, a crash save, keep playing or turn the mod off. An error in the game's own code shows "The game had a problem", with a bug report for the game's creator (one text file: the error, the player's last steps, what was on screen as text, the mods that are on; no screenshots), unless the player chose no reports: then Ren'Py's usual error screen. Mods don't need to do anything for this.

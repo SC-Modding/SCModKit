@@ -77,7 +77,8 @@ def make_renpy(tmp, files=None):
         interact_callbacks=[], periodic_callbacks=[], start_callbacks=[], after_load_callbacks=[],
         label_callbacks=[], label_overrides={}, basedir=tmp, gamedir=os.path.join(tmp, "game"),
         file_open_callback=None, version="0.15", developer=False, exception_handler=None, has_autosave=False,
-        autosave_slots=10, image_cache_size_mb=400, predict_statements=32, save=True)
+        autosave_slots=10, image_cache_size_mb=400, predict_statements=32, save=True,
+        save_json_callbacks=[])
     store = types.SimpleNamespace(persistent=Persistent(), NOT_FOUND_TRANSLATE="Translation not found",
                                   main_menu=True, _in_replay=None)
 
@@ -98,7 +99,76 @@ def make_renpy(tmp, files=None):
                                    preferences=types.SimpleNamespace(gl_framerate=None, gl_powersave="auto")),
     )
     renpy.renpy = renpy
+    renpy.display = types.SimpleNamespace(im=make_fake_im())
     return renpy, config, store
+
+
+class FakeSurface(object):
+    """A loaded picture: its size and what was done to it."""
+
+    def __init__(self, size, steps):
+        self.size, self.steps = size, steps
+
+    def get_size(self):
+        return self.size
+
+
+def make_fake_im():
+    """Ren'Py's image manipulators, reduced to recording what each one does."""
+    im = types.SimpleNamespace()
+
+    class ImageBase(object):
+        def __init__(self, *args, **properties):
+            self.cache = properties.pop("cache", True)
+            self.identity = (type(self).__name__,) + args
+
+    class Image(ImageBase):
+        def __init__(self, filename, **properties):
+            super(Image, self).__init__(filename, **properties)
+            self.filename = filename
+
+        def load(self, *args, **kwargs):
+            return FakeSurface((1920, 1080), [("file", self.filename)])
+
+    def op(name):
+        class Op(ImageBase):
+            def __init__(self, child, *params, **properties):
+                super(Op, self).__init__(child, *params, **properties)
+                self.child, self.params = child, params
+
+            def load(self):
+                s = self.child.load()
+                return FakeSurface(s.size, s.steps + [(name,) + tuple(self.params)])
+        Op.__name__ = name
+        return Op
+
+    class Composite(ImageBase):
+        def __init__(self, size, *args, **properties):
+            super(Composite, self).__init__(size, *args, **properties)
+            self.size, self.parts = size, args
+
+        def load(self):
+            base = self.parts[1].load()
+            top = self.parts[3].load()
+            return FakeSurface(self.size, base.steps + [("layer", top.steps)])
+
+    class Matrix(object):
+        def __init__(self, names):
+            self.names = names
+
+        def __mul__(self, other):
+            return Matrix(other.names + self.names)
+
+        def __repr__(self):
+            return "+".join(self.names)
+
+    im.ImageBase, im.Image, im.Composite = ImageBase, Image, Composite
+    im.MatrixColor, im.Flip, im.Crop, im.Scale = op("color"), op("flip"), op("crop"), op("scale")
+    im.matrix = types.SimpleNamespace(
+        brightness=lambda b: Matrix(["brightness"]), saturation=lambda s: Matrix(["saturation"]),
+        contrast=lambda c: Matrix(["contrast"]), tint=lambda r, g, b: Matrix(["tint"]),
+        opacity=lambda o: Matrix(["opacity"]))
+    return im
 
 
 class ControlFlow(Exception):
@@ -372,6 +442,241 @@ class GamePage(unittest.TestCase):
         self.assertIsNone(blame(["mods/SCModKit/scmk_15_hooks.rpy", "game/source/core/battle.rpy"]))  # passed through the kit
 
 
+class SavesInTheGamesList(unittest.TestCase):
+    def test_never_the_players_saves(self):
+        k = load_kit()
+        renpy, config = k["renpy"], k["config"]
+        disk = {}                                            # slot -> json
+        clock = [0]
+
+        def save(slot, extra_info=""):
+            d = {"_save_name": extra_info}
+            for cb in config.save_json_callbacks:
+                cb(d)
+            clock[0] += 1
+            d["_t"] = clock[0]
+            disk[slot] = d
+        renpy.list_slots = lambda regexp=None: list(disk)
+        renpy.slot_json = lambda s: disk.get(s)
+        renpy.slot_mtime = lambda s: disk[s]["_t"] if s in disk else None
+        renpy.save = save
+        renpy.unlink_save = lambda s: disk.pop(s, None)
+        renpy.take_screenshot = lambda: None
+        renpy.notify = lambda m: None
+        k["scmk_can_save"] = lambda **kw: True
+        disk["1-1"] = {"_save_name": "", "_t": 0}             # the player's own saves
+        disk["1-3"] = {"_save_name": "My run", "_t": 0}
+        saves = [k["scmk_kit_save"]("auto", 2, "Autosave") for _ in range(4)]
+        self.assertEqual(saves, [2, 4, 2, 4])                 # free slots, then the oldest autosave
+        self.assertEqual(disk["1-1"]["_save_name"], "")       # never written over
+        self.assertEqual(disk["1-3"]["_save_name"], "My run")
+        disk["1-2"]["_save_name"] = "Before the boss"         # renamed by the player: theirs now
+        self.assertEqual(k["scmk_kit_save"]("auto", 2, "Autosave"), 5)
+        self.assertEqual(disk["1-2"]["_save_name"], "Before the boss")
+        self.assertEqual(k["scmk_kit_save"]("quick", 1, "Quick save"), 6)
+        self.assertEqual(k["scmk_kit_save"]("quick", 1, "Quick save"), 6)     # one quick save, replaced
+        self.assertIn(k["scmk_kit_save"]("auto", 1, "Autosave"), (4, 5))
+        self.assertEqual(len(k["scmk_kit_slots"]("auto")), 1)                  # keeping fewer: the kit's extra ones go
+        self.assertEqual(disk["1-2"]["_save_name"], "Before the boss")
+        for n in range(7, 51):
+            disk["1-{}".format(n)] = {"_save_name": "", "_t": 0}
+        disk.pop("1-4", None)
+        disk.pop("1-5", None)
+        for n in (4, 5):
+            disk["1-{}".format(n)] = {"_save_name": "", "_t": 0}
+        self.assertIsNone(k["scmk_kit_save"]("crash", 1, "Crash save"))       # every slot is the player's: none
+
+
+class BugReport(unittest.TestCase):
+    TB = """While running game code:
+  File "game/source/scenes/map.rpy", line 46, in script
+  File "game/source/gui/sleep.rpy", line 24, in <module>
+NameError: name 'int_size' is not defined
+
+-- Full traceback --
+Traceback (most recent call last):
+  File "renpy/ast.py", line 2251, in execute
+NameError: name 'int_size' is not defined
+"""
+
+    def test_made_by_the_kit(self):
+        k = load_kit()
+        self.assertIn("scmk_g_bug_mode", [i.key for i in k["scmk"].me.page.items if i.key])
+        self.assertIn("SCModKit.bugreport", [x.full for x in k["SCMK_KEYS"]])
+        self.assertEqual(k["scmk_bug_mode"](), "ask")               # asks first, until the player says otherwise
+        what = k["scmk_bug_what"](self.TB)
+        self.assertEqual(what, "NameError: name 'int_size' is not defined (game/source/gui/sleep.rpy, line 24)")
+        text = k["scmk_bug_report_text"]({
+            "kit": "0.2.0", "game": "0.15", "renpy": "8.5.3", "system": "Windows 11", "date": "2026-11-27 16:00",
+            "lang": "ru", "difficulty": "normal", "day": 3, "where": "game/source/scenes/map.rpy:46",
+            "screens": ["map_screen"], "said": "Hello.", "error": self.TB, "crash_save": True,
+            "begin": {"kind": "load", "day": 3},
+            "steps": [{"t": "15:59:01", "day": 3, "kind": "place", "text": "the story went to map"},
+                      {"t": "15:59:40", "day": 3, "kind": "click", "text": 'clicked "Sump City"  -> Jump(sump)'}],
+            "mods": [("SCModKit", "0.2.0", "SC Mod Kit"), ("Pics", "1.0", "Pics")],
+            "hooks": [("Hero.apply_status", ["SCModKit"])],
+            "logs": [("SCModKit", "12:00 registered\n12:01 key Pics.open: can't use F8")],
+            "onscreen": [("screen sleep_screen", ['"Riot Risk: -36%"', "picture images/a.png   MISSING: the game can't find this file"])]})
+        top, _, details = text.partition("-------- Details (only if you need them) --------")
+        for part in ("after an error in the game", "Saintly Corruption 0.15: bug report",
+                     "Error:     NameError: name 'int_size' is not defined (game/source/gui/sleep.rpy, line 24)",
+                     "Where:     game/source/scenes/map.rpy:46", "Last line: Hello.", "Game:      day 3, normal difficulty, language ru",
+                     "Missing:   the game can't find images/a.png",
+                     "  1. Load the player's save from day 3", '  2. Click "Sump City".', "  3. The error happens.",
+                     "\"Crash save\"", "Other mods on: Pics 1.0", "fan-made mod"):
+            self.assertIn(part, top)                                # what fixes it, first
+        for part in ("Versions: game 0.15, SC Mod Kit 0.2.0, Ren'Py 8.5.3, Windows 11", "Hero.apply_status (SCModKit)",
+                     '15:59:40 day 3  click "Sump City"  -> Jump(sump)', "Loaded a save: map", "The error in full:",
+                     "  [screen sleep_screen]", "    texts: Riot Risk: -36%", "    picture images/a.png   MISSING",
+                     "Log of SCModKit: its errors and warnings", "can't use F8"):
+            self.assertIn(part, details)                            # the rest, below the line
+        self.assertNotIn("12:00 registered", text)                 # a log's ordinary lines are left out
+        for gone in ("screenshot", ".save", "steps/"):            # text only: no pictures, no save
+            self.assertNotIn(gone, text)
+        key = k["scmk_bug_report_text"]({"mods": [("SCModKit", "0.2.0", "SC Mod Kit")]})
+        self.assertIn("when the player pressed the report key", key)
+        self.assertIn("ask them what it was", key)
+        self.assertIn("Here the player sees the problem.", key)
+        self.assertNotIn("Crash save", key)
+        self.assertNotIn("Other mods on", key)                     # no other mod to suspect
+
+    def test_steps_in_a_developers_words(self):
+        k = load_kit()
+        steps = [{"kind": "place", "text": "the story went to map"},
+                 {"kind": "click", "words": "Chapel", "act": "Jump(church)", "on": "map_screen",
+                  "now": {"screens": ["map_screen", "quick_menu"], "where": "game/map.rpy:10"}},
+                 {"kind": "place", "text": "the story went to church.main"},
+                 {"kind": "click", "words": "", "act": "SetVariable(game.location = church), Jump(map.enter)",
+                  "pic": "images/map/church.png", "now": {"screens": ["church_screen", "quick_menu"], "where": "game/church.rpy:5"}}]
+        now = {"screens": ["church_screen", "location_ui", "quick_menu"], "where": "game/church.rpy:108"}
+        lines = k["scmk_bug_repro"](steps, {"kind": "new"}, now)
+        self.assertEqual(lines[0], "Start a new game.")
+        self.assertEqual(lines[1], 'On map_screen, click "Chapel". Then church_screen opens, at game/church.rpy:5.')
+        self.assertEqual(lines[2], "Click the button showing images/map/church.png (sets game.location = church). "
+                                   "Then location_ui opens.")       # where it ends is the report's Where line
+        used = [{"kind": "click", "words": "Go", "on": ["location_ui", "map_screen"],
+                 "now": {"screens": ["location_ui", "map_screen"]}}]
+        self.assertTrue(k["scmk_bug_repro"](used, None, {"screens": ["location_ui"]})[0].startswith("On map_screen,"))
+        tb = k["_scmk_bug_tb"]('  File "a.py", line 1\n    f(x)\n    ~^^^\nNameError: x')
+        self.assertNotIn("^", tb)
+        self.assertIn("NameError: x", tb)
+        many = [{"kind": "click", "words": str(i)} for i in range(15)]
+        lines = k["scmk_bug_repro"](many)
+        self.assertEqual(len(lines), 11)                           # the last clicks, and a line for the rest
+        self.assertIn("5 more clicks", lines[0])
+
+    def test_form_filled_in_and_about_a_mod(self):
+        k = load_kit()
+        steps = [{"kind": "place", "text": "the story went to map"},
+                 {"kind": "click", "text": 'clicked "Chapel"  -> Jump(church)'},
+                 {"kind": "place", "text": "the story went to church.main"}]
+        self.assertEqual(k["scmk_bug_prefill"](steps), '1. Click "Chapel".')
+        auto = k["scmk_bug_prefill"](steps, {"kind": "new"})
+        self.assertEqual(auto, '1. Start a new game.\n2. Click "Chapel".')
+        info = {"about": ("GalleryMotion", "Gallery Motion", "1.3.0", "gAmb1t"), "wrong": "The frames jump.",
+                "expect": "Smooth motion.", "how": auto, "how_auto": auto, "steps": steps, "mods": []}
+        text = k["scmk_bug_report_text"](info)
+        for part in ("Bug report for the mod Gallery Motion 1.3.0 (by gAmb1t)", "Problem:   The frames jump.",
+                     "Expected:  Smooth motion."):
+            self.assertIn(part, text)
+        self.assertNotIn("The player's own words", text)           # not changed: the steps aren't given twice
+        info["how"] = "I went to the gallery and pressed Play twice"
+        self.assertIn("I went to the gallery and pressed Play twice", k["scmk_bug_report_text"](info))
+        self.assertEqual(k["SCMK_BUG_FORM"]["wrong"], "")         # the one thing only the player can say starts empty
+
+    def test_check_first_the_usual_false_reports(self):
+        files = {"assets/Pics/a.png": b"MINE"}
+        k = load_kit(files=files)
+        pics = k["scmk"].register("Pics", name="Picture Pack")
+        state = {"on": True}
+        pics.swap_file("images/a.png", "assets/Pics/a.png", when=lambda: state["on"])
+        info = {"onscreen": [("scene", ["picture images/a.png", "picture images/b.png"])], "screens": []}
+        facts = k["_scmk_bug_facts"](info)
+        self.assertEqual(facts["pics"], [("images/a.png", "Picture Pack")])
+        state["on"] = False                                         # its switch is off: not its picture now
+        self.assertEqual(k["_scmk_bug_facts"](info)["pics"], [])
+        lines = k["scmk_bug_check_lines"]({"pics": [("images/a.png", "Picture Pack")],
+                                           "screens": [("journal_screen", "Battle Journal")],
+                                           "changers": [("Balance Tweak", "game numbers")],
+                                           "save_version": "0.14", "console": True}, "0.15")
+        text = "\n".join(lines)
+        for part in ("Picture Pack changes pictures on screen (images/a.png)", "send the report to its author",
+                     "A screen of the mod Battle Journal is open (journal_screen)", "Balance Tweak changes game numbers",
+                     "a save made in version 0.14 (the game is now 0.15)", "console was opened"):
+            self.assertIn(part, text)
+        self.assertEqual(k["scmk_bug_check_lines"]({"save_version": "0.15"}, "0.15"), [])     # a save of this version is fine
+        about = k["scmk_bug_check_lines"]({"screens": [("journal_screen", "Battle Journal")]}, "0.15", "Battle Journal")
+        self.assertEqual(about, [])                                 # a report about that mod: no need to point at it
+        report = k["scmk_bug_report_text"]({"game": "0.15", "facts": {"console": True}, "mods": []})
+        self.assertIn("Check first (these, not the game, may cause it):", report.split("Steps to make it happen again")[0])
+
+    def test_one_report_for_the_same_thing(self):
+        k = load_kit()
+        S = k["scmk_bug_sig"]
+        self.assertEqual(S(self.TB), S(self.TB + "\nmore"))         # the same error, however long
+        self.assertEqual(S(wrong="The  candles flicker", where="a.rpy:1"), S(wrong="the candles flicker ", where="a.rpy:1"))
+        self.assertNotEqual(S(wrong="The candles flicker", where="a.rpy:1"), S(wrong="The candles flicker", where="b.rpy:9"))
+
+    def test_the_key_needs_the_players_words(self):
+        k = load_kit()
+        F = k["SCMK_BUG_FORM"]
+        F["wrong"] = "   "
+        self.assertFalse(k["scmk_bug_form_ready"]())
+        F["wrong"] = "bad"
+        self.assertFalse(k["scmk_bug_form_ready"]())
+        F["wrong"] = "The candles flicker"
+        self.assertTrue(k["scmk_bug_form_ready"]())
+        F["wrong"] = ""
+
+    def test_a_new_game_starts_the_steps_again(self):
+        k = load_kit()
+        for name in ("splashscreen", "main_menu_screen", "start.init_variables", "start.populate_breadcrumbs", "map"):
+            k["_scmk_bug_label"](name, False)
+        self.assertEqual(k["SCMK_BUG"]["begin"]["kind"], "new")
+        self.assertEqual([s["label"] for s in k["SCMK_BUG"]["steps"]],
+                         ["start.init_variables", "start.populate_breadcrumbs", "map"])
+
+    def test_no_screenshots_anywhere(self):
+        code = _read(os.path.join(KIT, "scmk_64_bugreport.rpy"), "utf-8") + _read(os.path.join(KIT, "scmk_61_crash.rpy"), "utf-8")
+        for call in ("renpy.screenshot(", "screenshot_to_bytes", "renpy.save(\"bug"):
+            self.assertNotIn(call, code)
+
+    def test_no_user_names(self):
+        k = load_kit()
+        game = r"C:\Users\Someone\Games\SC"
+        out = k["scmk_bug_clean"]('File "' + game + r'\game\a.rpy"' + "\nC:/Users/Someone/AppData/x.txt",
+                                  game, r"C:\Users\Someone")
+        self.assertNotIn("Someone", out)
+        self.assertIn("<game>", out)
+
+    def test_actions_in_words(self):
+        k = load_kit()
+        A = k["scmk_bug_action_text"]
+        Jump = type("Jump", (), {})
+        j = Jump()
+        j.label = "chapel_menu"
+        Function = type("Function", (), {})
+        f = Function()
+        f.callable, f.args, f.kwargs = (lambda: None), ("church",), {"fast": True}
+        f.callable.__name__ = "go_to"
+        self.assertEqual(A(j), "Jump(chapel_menu)")
+        self.assertEqual(A(f), "Function go_to(church, fast=True)")
+        self.assertEqual(A([j, None]), "Jump(chapel_menu)")
+        SetVariable = type("SetVariable", (), {})
+        s = SetVariable()
+        s.variable, s.value = "game.location", type("Location", (), {"key": "church"})()
+        self.assertEqual(A(s), "SetVariable(game.location = church)")
+
+    def test_last_steps_only(self):
+        k = load_kit()
+        for i in range(100):
+            k["_scmk_bug_label"]("place_{}".format(i), False)
+        k["_scmk_bug_label"]("_hidden", False)                     # Ren'Py's own labels aren't places
+        steps = k["SCMK_BUG"]["steps"]
+        self.assertEqual(len(steps), k["SCMK_BUG_KEEP"])
+        self.assertEqual(steps[-1]["text"], "the story went to place_99")
+
+
 class Keys(unittest.TestCase):
     def test_clash_and_rebind(self):
         k = load_kit()
@@ -505,6 +810,36 @@ class ModMaker(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout)
 
+    def test_picture_finder_never_copies_the_games_art(self):
+        # the picker keeps references to the game's picture: a link to a picture of the modder's, or edits.
+        # Its only file is the mod's scmk.json; the game's picture is never written anywhere.
+        files = {"images/scenes/map/map_bg.png": b"THE GAME'S ART"}
+        k = load_kit(files=files, active={"MyPack": {"name": "My Pack"}})
+        root = k["store"].mod_support.active["MyPack"]
+        os.makedirs(root)
+        _write(os.path.join(root, "scmk.json"), b'{"game": ">=0.15", "pictures": true}')
+        k["renpy"].run = lambda action: None
+        k["OpenDirectory"] = lambda path: None
+        k["renpy"].image_size = lambda path: (1920, 1080)
+        game = "images/scenes/map/map_bg.png"
+        k["scmk_maker_link_open"](game)
+        k["SCMK_MAKER"]["link_file"] = "skies/my_sky.png"
+        k["scmk_maker_link_save"]()
+        self.assertIn("1920 x 1080", k["SCMK_MAKER"]["msg"])
+        k["scmk_maker_edit_open"](game)
+        k["SCMK_MAKER"]["ed"].update(brightness=0.2, tint="#a8c8ff", flip="horizontal")
+        k["scmk_maker_edit_save"]()
+        made = [os.path.relpath(os.path.join(r, f), root) for r, _, fs in os.walk(root) for f in fs]
+        self.assertEqual(made, ["scmk.json"])
+        self.assertTrue(os.path.isdir(os.path.join(root, "assets", "MyPack", "skies")))
+        pics = json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["pictures"]
+        self.assertEqual(pics["link"], {game: "skies/my_sky.png"})
+        self.assertEqual(pics["edit"], {game: {"brightness": 0.2, "tint": "#a8c8ff", "flip": "horizontal"}})
+        self.assertEqual(k["scmk_json_check"](_read(os.path.join(root, "scmk.json"), "utf-8"))[1], [])
+        k["scmk_maker_edit_open"](game)
+        k["scmk_maker_edit_remove"]()
+        self.assertNotIn("edit", json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["pictures"])
+
     def test_bad_names(self):
         k = load_kit()
         tmp = tempfile.mkdtemp()
@@ -549,6 +884,58 @@ class DesktopApp(unittest.TestCase):
 
 def self_check(k, text):
     return k["scmk_json_check"](text)[1]
+
+
+class PictureEdits(unittest.TestCase):
+    def test_edits_are_made_in_memory(self):
+        files = {"images/map/bg.png": b"x", "assets/A/stars.png": b"y"}
+        k = load_kit(files=files)
+        a = k["scmk"].register("A")
+        state = {"on": True}
+        self.assertTrue(a.edit_picture("images/map/bg.png", when=lambda: state["on"], tint="#80a0ff",
+                                       brightness=0.1, flip="horizontal", layer="assets/A/stars.png"))
+        IM = k["renpy"].display.im
+        steps = IM.Image("images/map/bg.png").load().steps
+        self.assertEqual(steps[0], ("file", "images/map/bg.png"))          # the game's own picture, loaded as usual
+        self.assertEqual([s[0] for s in steps[1:]], ["color", "flip", "layer"])
+        self.assertEqual(steps[-1][1], [("file", "assets/A/stars.png")])
+        state["on"] = False
+        self.assertEqual(IM.Image("images/map/bg.png").load().steps, [("file", "images/map/bg.png")])
+        self.assertEqual(IM.Image("images/other.png").load().steps, [("file", "images/other.png")])
+        # the Mod Maker's preview starts from the game's picture without edits
+        self.assertEqual(k["SCMKRawPicture"]("images/map/bg.png").load().steps, [("file", "images/map/bg.png")])
+
+    def test_mistakes_and_clashes(self):
+        k = load_kit(files={"images/map/bg.png": b"x"})
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        self.assertFalse(a.edit_picture("images/map/bg.png", flip="sideways"))
+        self.assertFalse(a.edit_picture("images/nope.png", tint="#fff"))
+        self.assertTrue(a.edit_picture("images/map/bg.png", crop=[0, 0, 960, 540]))
+        self.assertFalse(b.edit_picture("images/map/bg.png", tint="#fff"))   # the first mod keeps it
+        check = k["scmk_check_picture_edits"]
+        self.assertEqual(check({"brightness": 0.2, "saturation": 1.5, "tint": "#abc"}), [])
+        self.assertEqual(len(check({"brightness": 5, "crop": [1, 2, 3], "glow": 1})), 3)
+
+    def test_link_and_edit_from_scmk_json(self):
+        files = {"images/map/bg.png": b"x", "images/map/logo.png": b"z", "assets/Data/my_bg.png": b"mine",
+                 "assets/Data/stars.png": b"y"}
+        k = load_kit(files=files)
+        k["renpy"].list_files = lambda: list(files)
+        data = {"settings": [{"toggle": "d_on", "label": "On"}],
+                "pictures": {"switch": "d_on", "link": {"images/map/logo.png": "my_bg.png"},
+                             "edit": {"images/map/bg.png": {"tint": "#80a0ff", "layer": "stars.png"}}}}
+        self.assertEqual(k["scmk_json_check"](json.dumps(data))[1], [])
+        bad = dict(data, pictures={"edit": {"images/map/bg.png": {"flip": "up"}}, "linky": 1})
+        self.assertEqual(len(k["scmk_json_check"](json.dumps(bad))[1]), 2)
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "Data"))
+        _write(os.path.join(tmp, "Data", "scmk.json"), json.dumps(data).encode("utf-8"))
+        m = k["_scmk_data_load"]("Data", {"path": os.path.join(tmp, "Data"), "version": "1.0", "name": "Data"})
+        self.assertTrue(m.enabled, m.warnings)
+        self.assertEqual(k["config"].file_open_callback("images/map/logo.png").read(), b"mine")
+        steps = k["renpy"].display.im.Image("images/map/bg.png").load().steps
+        self.assertEqual(steps[-1], ("layer", [("file", "assets/Data/stars.png")]))
+        self.assertEqual(m.warnings, [])
 
 
 class Reference(unittest.TestCase):
