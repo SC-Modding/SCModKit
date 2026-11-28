@@ -2,3 +2,5 @@
 *.bak
 __pycache__/
 mod_logs/
+tools/SCModMaker/build/
+tools/SCModMaker/dist/

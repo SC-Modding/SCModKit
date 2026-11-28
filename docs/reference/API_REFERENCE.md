@@ -156,7 +156,7 @@ Your mod's folder in `mods/`, or None if the kit can't tell.
 
 ### `scmk.version`
 
-The kit's version, like `"0.3.0"`.
+The kit's version, like `"0.5.0"`.
 
 ## Hooks
 

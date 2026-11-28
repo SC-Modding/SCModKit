@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.3.0 (not released yet; public as 1.0.0)
-Refined before going public, and everything Gallery Motion needs to run fully on the kit. 0.1.0 and 0.2.0 were never
-released: their parts are all in here.
+## 0.5.0 (work in progress, test build, 2026-11-28; public as 1.0.0)
+The first build for players and modders to test, about half of what 1.0.0 will have. Refined, and everything Gallery
+Motion needs to run fully on the kit. 0.3.0 was this version's working number; 0.1.0 and 0.2.0 were never released:
+their parts are all in here.
 
 **For programmers: new**
 - `MOD.replace_image(name, picture, when=, make=)` / `MOD.restore_image(name)`: one of the game's images by its name.
