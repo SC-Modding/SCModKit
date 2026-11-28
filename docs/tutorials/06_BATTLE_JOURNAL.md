@@ -136,14 +136,14 @@ screen journal_map_button():
         pos (24, 205)
         xysize (230, 50)
         padding (0, 0)
-        background scmk_art("button_secondary", (230, 50))
-        hover_background scmk_art("button_secondary", (230, 50), True)
+        background scmk.ui.art("button_secondary", (230, 50))
+        hover_background scmk.ui.art("button_secondary", (230, 50), True)
         action Function(journal_open)
-        text journal_t("button") style scmk_btn_style() size 22 align (0.5, 0.5)
+        text journal_t("button") style scmk.ui.button_style() size 22 align (0.5, 0.5)
 ```
 
 - `pos (24, 205)`: under the game's day panel. The game's screen is 1920 x 1080.
-- `scmk_art("button_secondary", ...)` is the game's own button picture; `scmk_btn_style()` the game's button font (all languages, Chinese too).
+- `scmk.ui.art("button_secondary", ...)` is the game's own button picture; `scmk.ui.button_style()` the game's button font (all languages, Chinese too).
 
 ![The Journal button on the map](../img/tutorials/t06_map.jpg)
 
@@ -160,7 +160,7 @@ screen journal_window():
     frame:
         align (0.5, 0.5)
         xsize 760
-        background scmk_panel()
+        background scmk.ui.panel()
         padding (50, 40)
         vbox:
             spacing 10
@@ -177,7 +177,7 @@ screen journal_window():
 ```
 
 - `modal True`: clicks don't reach the game behind it. `zorder 1500`: above the game, under the kit's window (2000).
-- `scmk_panel()`: the game's framed panel.
+- `scmk.ui.panel()`: the game's framed panel.
 - Escape closes it.
 
 ![The journal](../img/tutorials/t06_window.jpg)

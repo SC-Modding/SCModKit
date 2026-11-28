@@ -7,8 +7,19 @@
 
 init 10 python:
 
+    if "scmk" not in globals():
+        # without SC Mod Kit the mod does nothing, and the player gets one notice
+        def _mypictures_no_kit(*args, **kwargs):
+            # after the main menu (or a running game) is up: they clear notices shown before them
+            if not renpy.get_screen("main_menu") and "hero" not in renpy.store.__dict__:
+                return
+            if _mypictures_no_kit in config.start_interact_callbacks:
+                config.start_interact_callbacks.remove(_mypictures_no_kit)
+                renpy.notify("My Pictures needs SC Mod Kit: install it and tick it in Modifications.")
+        config.start_interact_callbacks.append(_mypictures_no_kit)
+
     if "scmk" in globals():
-        MYPICS = scmk.register("MyPictures", version="0.1.0", game="==0.15")   # pictures fit one game version
+        MYPICS = scmk.register("MyPictures", version="0.1.0", game="==0.15", kit=">=0.3")   # pictures fit one game version
 
         @MYPICS.init
         def mypictures_setup():

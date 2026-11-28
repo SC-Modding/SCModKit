@@ -13,16 +13,15 @@ The kit's version is `MAJOR.MINOR.PATCH` (`scmk.version`, and `version` in its `
 
 Before 1.0 (now), MINOR versions may still change the API. Every change is listed in the changelog with what to do.
 
-Only what's in the reference (and the `scmk.json` parts in [Numbers and rules](../nocode/NUMBERS_AND_RULES.md)) is promised. Names starting with `_scmk`, `SCMK_` and anything not in the reference may change in any version.
+Only what's in the reference (and the `scmk.json` parts in [Numbers and rules](../nocode/NUMBERS_AND_RULES.md)) is promised. Names starting with `_scmk`, `scmk_` or `SCMK_` (the kit's own functions, used by its screens) and anything not in the reference may change in any version.
 
 ## Saying what your mod needs
 ```python
-MYMOD = scmk.register("MyMod", version="1.2.0", game=">=0.15", needs={"Raise Arms": ">=1.0"})
-if not scmk.version_ok(scmk.version, ">=0.2"):
-    MYMOD.warn("needs SC Mod Kit 0.2 or newer")
+MYMOD = scmk.register("MyMod", version="1.2.0", game=">=0.15", kit=">=0.3", needs={"Raise Arms": ">=1.0"})
 ```
 - `game=` is the game versions you tested on. Use `">=0.15"` for code that works on newer versions, and `"==0.15"` for pictures made for one version.
-- A spec that doesn't match only warns. The player decides.
+- `kit=` is the kit versions your mod needs. With an older kit your mod stays off (`MYMOD.enabled` is False) and the player is told to update the kit. Without `kit=` it runs on any kit that has what it calls.
+- A `game` or `needs` spec that doesn't match only warns. The player decides.
 
 ## Your own versions
 - Bump `version` in `mod.json` for every release. The release tool refuses a tag that doesn't match.

@@ -18,23 +18,24 @@
 # See docs/code/API.md and docs/reference/API_REFERENCE.md for everything.
 
 ## api-section: Mods and the game
-## api: scmk.register(mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None) -> MOD
-## Registers your mod with the kit and gives you its handle. Call it once, at `init 10` or later.
+## api: scmk.register(mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None, kit=None) -> MOD
+## Registers your mod with the kit and gives you its handle. Call it once, at `init -899` or later (the templates use `init 10`).
 ## - `mod_id`: your mod folder's name (letters, digits, `_` and `-`).
 ## - `version`: your mod's version, like `"1.0.0"`.
 ## - `name`, `author`: shown on your tab. `name` defaults to the name in your `mod.json`.
 ## - `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning.
 ## - `needs`: other mods you need, like `{"Gallery Motion": ">=1.3"}`. Missing ones get a plain warning.
 ## - `log_file`: your log, under the game folder. Default `mod_logs/<mod_id>.txt`.
+## - `kit`: the kit versions your mod needs, like `">=0.3"`. With an older kit the player is told to update it and your mod stays switched off (`MOD.enabled` is False), so none of its hooks, keys or pictures are set up.
 ## Registering twice returns the same handle with a warning that the mod is installed twice.
 ## api: scmk.mod(mod_id) -> MOD or None
 ## The handle of another mod on the kit, or None.
 ## api: scmk.active_mods() -> dict
 ## Every enabled mod, with or without the kit: `{folder: {"name", "version", "author", "path"}}`.
 ## api: scmk.has_mod(name, spec=None) -> bool
-## True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`).
+## True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`). A mod the kit switched off after an error counts as not there.
 ## api: scmk.mod_version(name) -> str or None
-## Another mod's version, or None if it isn't enabled.
+## Another mod's version, or None if it isn't enabled (or the kit switched it off).
 ## api: scmk.game_version() -> str
 ## The game's version, like `"0.15"`.
 ## api: scmk.version_ok(have, spec) -> bool
@@ -51,6 +52,7 @@
 ## Tells the player about a problem in plain words: in the notice list at start (unless `notify=False`), at the top of your tab, and in your log. Each text is shown once.
 ## api: MOD.fail(where, exc=None)
 ## Switches your mod off after an error, with a plain warning; the details go to your log. The game goes on.
+## Everything the kit set up for it is undone: hooks come off, file swaps and replaced pictures go back to the game's, its keys are freed and its screens are hidden.
 ## api: MOD.init(fn)
 ## A decorator: runs `fn` now. If it raises, your mod is switched off with a warning and the game goes on.
 ## ```python
@@ -59,7 +61,7 @@
 ##     ...
 ## ```
 ## api: MOD.guard(fn)
-## A decorator for callbacks and actions: an error is logged and warned once, the call returns None and the game goes on.
+## A decorator for callbacks and actions: on an error it is logged and warned, and that function is switched off (later calls return None); the rest of your mod and the game go on.
 ## api: MOD.asset(rel) -> str
 ## The path of a file of yours: `MOD.asset("pics/a.png")` gives `"assets/<id>/pics/a.png"`. Keep your files under `assets/<id>/`, since every mod shares one file space.
 ## api: MOD.loadable(path) -> bool
@@ -70,8 +72,21 @@
 ## The text of a file (UTF-8), or `default` if it can't be read.
 ## api: MOD.image(path, fallback=None) -> displayable
 ## A picture, or `fallback` (an empty one by default) with a log line when the file is missing.
-## api: MOD.check_file_version(path, need, missing_msg=None, wrong_msg=None) -> None or str
+## api: MOD.check_file_version(path, need, missing_msg=None, wrong_msg=None, optional=False) -> None or str
 ## For files packed apart from your scripts: `path` is a small text file holding their version. Returns None when it matches `need`, otherwise the message, which is also warned.
+## With `optional=True` (an add-on players may leave out), a missing file is only logged and it returns `"missing"`.
+## api: MOD.every_interaction(fn)
+## Calls `fn()` each time the game waits for the player (a new screen, a click). Keep it quick. It stops while your mod is switched off, and an error switches it off with a warning.
+## api: MOD.enabled
+## False when your mod is switched off (after an error, or on a kit version it can't run on).
+## api: MOD.id
+## Your mod id, as given to `scmk.register`.
+## api: MOD.name
+## Your mod's name, from `scmk.register` or your `mod.json`.
+## api: MOD.folder
+## Your mod's folder in `mods/`, or None if the kit can't tell.
+## api: scmk.version
+## The kit's version, like `"0.3.0"`.
 
 init -900 python:
 
@@ -80,7 +95,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.2.0"
+    SCMK_VERSION = "0.3.0"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -188,6 +203,7 @@ init -900 python:
             self.log("ERROR: " + text)
             self.log(_scmk_traceback.format_exc())
             self.warn(scmk_t("w_off", log=self._log_name()))
+            _scmk_undo(self)
 
         def _log_name(self):
             return self.log_file or "{}/{}.txt".format(SCMK_LOG_DIR, self.id)
@@ -211,8 +227,8 @@ init -900 python:
             mod = self
             state = {"failed": False}
             def guarded(*args, **kwargs):
-                if not mod.enabled:
-                    return None
+                if not mod.enabled or state["failed"]:
+                    return None             # off after its first error, as the warning says
                 try:
                     return fn(*args, **kwargs)
                 except Exception as e:
@@ -257,12 +273,15 @@ init -900 python:
             self.log("missing picture: " + path)
             return fallback if fallback is not None else Null()
 
-        def check_file_version(self, path, need, missing_msg=None, wrong_msg=None):
+        def check_file_version(self, path, need, missing_msg=None, wrong_msg=None, optional=False):
             # for art packed apart from the scripts (an .rpa): a small text file holds its version.
             # Returns None when fine, otherwise the message (also warned).
+            # optional: an add-on players may leave out, so a missing file is only logged.
             if not self.loadable(path):
-                msg = missing_msg or scmk_t("w_file")
                 self.log("file version check: {} not found".format(path))
+                if optional:
+                    return "missing"
+                msg = missing_msg or scmk_t("w_file")
                 self.warn(msg)
                 return msg
             have = (self.read_text(path, "?") or "?").strip()
@@ -273,6 +292,30 @@ init -900 python:
                 return msg
             self.log("files found: {} version {}".format(path, have))
             return None
+
+        # ---- each interaction -------------------------------------------
+        def every_interaction(self, fn):
+            # fn() each time the game waits for the player; it stops while the mod is off
+            SCMK_EVERY.append((self, self.guard(fn)))
+            return fn
+
+    SCMK_EVERY = []             # (mod, guarded fn), run at each interaction
+    SCMK_UNDO = []              # fn(mod): each part of the kit takes back what it set up for a mod switched off
+
+    def _scmk_every_tick(*args, **kwargs):
+        for mod, fn in list(SCMK_EVERY):
+            if mod.enabled:
+                fn()
+
+    def _scmk_undo(mod):
+        for undo in list(SCMK_UNDO):
+            try:
+                undo(mod)
+            except Exception as e:
+                try:
+                    mod.log("switching off: {} failed: {}".format(getattr(undo, "__name__", "?"), e))
+                except Exception:
+                    pass
 
     #-----------------------------------------------------------------------
     # The kit
@@ -285,9 +328,11 @@ init -900 python:
             self.notices = []           # texts shown once at the first interaction
             self._notified = False
             self.me = None              # the kit's own SCMKMod
+            self._active = None         # active_mods(), read once
+            self._active_failed = False
 
         # ---- registry ---------------------------------------------------
-        def register(self, mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None):
+        def register(self, mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None, kit=None):
             # mod_id: use your mod folder name (letters, digits, _ and -)
             if not _scmk_re.match(r"^[A-Za-z0-9_\-]+$", str(mod_id)):
                 raise ValueError("SC Mod Kit: mod id {!r} may only use letters, digits, _ and -".format(mod_id))
@@ -318,6 +363,10 @@ init -900 python:
             for other, spec in m.needs.items():
                 if not self.has_mod(other, spec):
                     m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
+            if kit and not _scmk_version_ok(self.version, kit):
+                m.enabled = False
+                m.log("needs SC Mod Kit {}, this is {}: switched off".format(kit, self.version))
+                m.warn(scmk_t("w_kit", spec=kit, have=self.version))
             return m
 
         def mod(self, mod_id):
@@ -340,7 +389,10 @@ init -900 python:
 
         # ---- the game's mods (built on the kit or not) -------------------
         def active_mods(self):
-            # {folder: {"name", "version", "author", "path"}} of the enabled mods, {} if unknown
+            # {folder: {"name", "version", "author", "path"}} of the enabled mods, {} if unknown.
+            # Read once: the enabled mods only change with a restart.
+            if self._active is not None:
+                return dict(self._active)
             out = {}
             try:
                 ms = renpy.store.mod_support
@@ -348,17 +400,25 @@ init -900 python:
                     meta = dict(ms.metadata(path))
                     meta["path"] = str(path)
                     out[folder] = meta
-            except Exception:
-                pass
-            return out
+            except Exception as e:
+                if not self._active_failed:
+                    self._active_failed = True
+                    try:
+                        self.me.log("WARNING: the game's list of enabled mods can't be read ({}): mod folders, "
+                                    "crash help naming a mod and mods without code won't work".format(e))
+                    except Exception:
+                        pass
+                return out
+            self._active = out
+            return dict(out)
 
         def has_mod(self, name, spec=None):
             # True if a mod is enabled, by kit id, folder name or its mod.json name (any case),
             # and its version matches spec (">=1.0") when given
             key = str(name).casefold()
             for m in self.mods.values():
-                if key in (m.id.casefold(), m.name.casefold()) and m.enabled:
-                    return _scmk_version_ok(m.version, spec)
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key == m.folder.casefold()):
+                    return m.enabled and _scmk_version_ok(m.version, spec)
             for folder, meta in self.active_mods().items():
                 if key in (folder.casefold(), meta.get("name", "").casefold()):
                     return _scmk_version_ok(meta.get("version", "0"), spec)
@@ -367,8 +427,8 @@ init -900 python:
         def mod_version(self, name):
             key = str(name).casefold()
             for m in self.mods.values():
-                if key in (m.id.casefold(), m.name.casefold()):
-                    return m.version
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key == m.folder.casefold()):
+                    return m.version if m.enabled else None
             for folder, meta in self.active_mods().items():
                 if key in (folder.casefold(), meta.get("name", "").casefold()):
                     return meta.get("version")
@@ -428,3 +488,4 @@ init -900 python:
     scmk.me = scmk.register("SCModKit", version=SCMK_VERSION, name="SC Mod Kit", author="gAmb1t")
     config.start_interact_callbacks.append(scmk._show_notices)
     config.periodic_callbacks.append(scmk._show_notices)
+    config.start_interact_callbacks.append(_scmk_every_tick)

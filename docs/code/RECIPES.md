@@ -63,7 +63,7 @@ page.toggle("mymod_exp_b", "Thing B", default=False, half=True, show_if="mymod_e
 
 ## A key
 ```python
-MYMOD.key("open", "K_F6", MYMOD.open_settings, "Open my options")
+MYMOD.key("open", "K_o", MYMOD.open_settings, "Open my options")
 ```
 Don't worry about other mods: a clash is shown on the Keys page, and the player picks another key.
 

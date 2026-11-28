@@ -40,6 +40,8 @@
 ## A button that calls `fn()`.
 ## api: page.custom(screen, key=None, default=None, show_if=None)
 ## A row drawn by your own screen: `screen mymod_row(page, item, width)`. With a `key`, the value is saved like the others and Reset sets it back to `default`.
+## api: page.value(key, default=None)
+## A value of yours saved with the settings but not shown on the page (a list the player builds elsewhere, for example). Read it with `page.get`, change it with `page.set`; Reset sets it back to `default`.
 ## api: page.get(key)
 ## A value of this page (or its default).
 ## api: page.set(key, value)
@@ -111,6 +113,10 @@ init -900 python:
             # saved like the others (page.get(key), scmk_set(page, item, value)) and Reset sets it back.
             return self._add(SCMKItem("custom", key, "", screen=screen, default=default, show_if=show_if))
 
+        def value(self, key, default=None):
+            # a value saved like the settings, with no row on the page; Reset sets it back to default
+            return self._add(SCMKItem("value", key, "", default=default, show_if=lambda: False))
+
         def get(self, key):
             return scmk_get(key, self.defaults.get(key))
 
@@ -146,18 +152,34 @@ init -900 python:
         v = getattr(persistent, key, None)
         return default if v is None else v
 
-    def scmk_set(page, item, value):
+    SCMK_SAVE_LATER = {"dirty": False}
+
+    def _scmk_on_change(page, item, value):
+        # the setting's own function, after its value changed (a change, or Reset)
+        if item.on_change is None:
+            return
+        try:
+            item.on_change(value)
+        except Exception as e:
+            page.mod.log("ERROR in on_change of {}: {}".format(item.key, e))
+            page.mod.log(_scmk_traceback.format_exc())
+            page.mod.warn(scmk_t("w_part_off", log=page.mod._log_name()))
+
+    def scmk_set(page, item, value, dragging=False):
+        # dragging: a slider moving; saved (and logged) once, when the window closes
         setattr(persistent, item.key, value)
-        renpy.save_persistent()
-        page.mod.log("setting {} = {}".format(item.key, value))
-        if item.on_change is not None:
-            try:
-                item.on_change(value)
-            except Exception as e:
-                page.mod.log("ERROR in on_change of {}: {}".format(item.key, e))
-                page.mod.log(_scmk_traceback.format_exc())
-                page.mod.warn(scmk_t("w_part_off", log=page.mod._log_name()))
+        if dragging:
+            SCMK_SAVE_LATER["dirty"] = True
+        else:
+            renpy.save_persistent()
+            page.mod.log("setting {} = {}".format(item.key, value))
+        _scmk_on_change(page, item, value)
         renpy.restart_interaction()
+
+    def scmk_save_later():
+        if SCMK_SAVE_LATER["dirty"]:
+            SCMK_SAVE_LATER["dirty"] = False
+            renpy.save_persistent()
 
     def scmk_flip(page, item):
         scmk_set(page, item, not page.get(item.key))
@@ -185,7 +207,7 @@ init -900 python:
             if isinstance(self.item.step, int) and isinstance(self.item.lo, int):
                 val = int(round(val))
             if val != self.page.get(self.item.key):
-                scmk_set(self.page, self.item, val)
+                scmk_set(self.page, self.item, val, dragging=True)
 
         def get_adjustment(self):
             cur = self.page.get(self.item.key)

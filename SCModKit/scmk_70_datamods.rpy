@@ -21,8 +21,8 @@
 # Mod Maker app and the self-tests use the very same one.
 
 ## api-section: Data mods (scmk.json)
-## api: scmk_json_check(text, known_events=None) -> (data, errors)
-## Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it.
+## api: scmk.json_check(text, known_events=None) -> (data, errors)
+## Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)
 
 init -900 python:
 
@@ -143,6 +143,12 @@ init -900 python:
                 err(where, "a row has one of {} (it has {})".format(", ".join(SCMK_DATA_KINDS), ", ".join(kinds) or "none"))
                 continue
             kind = kinds[0]
+            row_parts = {"toggle": ("label", "default", "half"), "slider": ("label", "min", "max", "step", "default", "format"),
+                         "choice": ("label", "options", "default"), "section": (), "note": ()}[kind]
+            allowed = (kind, "show_if") + row_parts + (("tip", "at_once") if row_parts else ())
+            for k in it:
+                if not k.startswith("_") and k not in allowed:
+                    err(where, "unknown part \"{}\" (a {} has: {})".format(k, kind, ", ".join(allowed)), '"{}"'.format(k))
             if kind in ("toggle", "slider", "choice"):
                 key = it[kind]
                 if not (isinstance(key, str) and key and key.replace("_", "").isalnum() and key[0].isalpha()):
@@ -285,6 +291,7 @@ init -900 python:
 
 init -900 python:
 
+    SCMKKit.json_check = lambda self, text, known_events=None: scmk_json_check(text, known_events)
     SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None}
 
     def _scmk_data_text(v):
@@ -398,7 +405,8 @@ init -900 python:
         data, errors = scmk_json_check(text)
         good = data if not errors else {}
         m = scmk.register(mod_id, version=meta.get("version", "0"), name=meta.get("name") or folder,
-                          author=meta.get("author"), game=good.get("game"), needs=good.get("needs"))
+                          author=meta.get("author"), game=good.get("game"), needs=good.get("needs"),
+                          kit=good.get("kit"))
         m.folder = folder
         m._data = data or {}
         if errors:
@@ -417,7 +425,13 @@ init -900 python:
                 if show_if and show_if.startswith("!"):
                     k = show_if[1:]
                     show_if = (lambda k=k: not m.get(k))
-                kw = dict(at_once=it.get("at_once", True), show_if=show_if, tip=_scmk_data_label(it["tip"]) if "tip" in it else None)
+                # a switch for the game's numbers or a picture pack is read at start: "after restart" unless told
+                restart_keys = set()
+                for part in (data.get("numbers"), data.get("pictures")):
+                    if isinstance(part, _scmk_bdict) and part.get("switch"):
+                        restart_keys.add(part["switch"])
+                row_key = it.get("toggle") or it.get("slider") or it.get("choice")
+                kw = dict(at_once=it.get("at_once", row_key not in restart_keys), show_if=show_if, tip=_scmk_data_label(it["tip"]) if "tip" in it else None)
                 if "toggle" in it:
                     page.toggle(it["toggle"], _scmk_data_label(it["label"]), default=it.get("default", True), half=it.get("half", False), **kw)
                 elif "slider" in it:

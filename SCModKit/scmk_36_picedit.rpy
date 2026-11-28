@@ -20,14 +20,14 @@
 
 ## api-section: Picture edits
 ## api: MOD.edit_picture(game_path, when=None, tint=None, brightness=0, saturation=1, contrast=1, opacity=1, flip=None, crop=None, layer=None, layer_opacity=1) -> bool
-## Changes one of the game's pictures in memory while the game loads it: nothing is copied. `tint` is a `"#rrggbb"` colour the picture is multiplied by; `brightness` -1 to 1 (0: as it is); `saturation` 0 (grey) to 2 (1: as it is); `contrast` 0 to 2 (1: as it is); `opacity` 0 to 1; `flip` `"horizontal"`, `"vertical"` or `"both"`; `crop` `[x, y, width, height]`, scaled back to the picture's size; `layer` a picture of yours drawn on top (a path like `MOD.asset("stars.png")`), with `layer_opacity`. Applies while `when()` is True; changes show after a restart.
+## Changes one of the game's pictures in memory while the game loads it: nothing is copied. `tint` is a `"#rrggbb"` colour the picture is multiplied by; `brightness` -1 to 1 (0: as it is); `saturation` 0 (grey) to 3 (1: as it is); `contrast` 0 to 3 (1: as it is); `opacity` 0 to 1; `flip` `"horizontal"`, `"vertical"` or `"both"`; `crop` `[x, y, width, height]`, scaled back to the picture's size; `layer` a picture of yours drawn on top (a path like `MOD.asset("stars.png")`), with `layer_opacity`. Applies while `when()` is True; changes show after a restart.
 
 init -900 python:
 
     SCMK_PIC_EDITS = {}          # game path -> (mod, edits, when)
     # SCMK_PIC_EDIT_KEYS, SCMK_PIC_FLIPS and scmk_check_picture_edits are in scmk_70_datamods.rpy (the shared checker)
     _SCMK_PIC_STATE = {"hooked": False}
-    _SCMK_IM = renpy.renpy.display.im
+    _SCMK_IM = renpy.display.im
 
     class SCMKRawPicture(_SCMK_IM.Image):
         # the game's picture as it is, without any mod's edits (for the Mod Maker's preview)
@@ -117,6 +117,7 @@ init -900 python:
     def _scmk_edit_picture(mod, game_path, when=None, **edits):
         if not mod.enabled:
             return False
+        edits = {k: v for k, v in edits.items() if v is not None}       # None: that edit isn't used
         bad = scmk_check_picture_edits(edits)
         if bad:
             for b in bad:
@@ -126,7 +127,7 @@ init -900 python:
         if game_path in SCMK_PIC_EDITS and SCMK_PIC_EDITS[game_path][0] is not mod:
             other = SCMK_PIC_EDITS[game_path][0]
             mod.log("picture edit clash: {} is already edited by {}, this one is skipped".format(game_path, other.id))
-            mod.warn(scmk_t("w_swap_taken", other=other.name), notify=False)
+            mod.warn(scmk_t("w_image_taken", other=other.name), notify=False)
             return False
         if not mod.loadable(game_path):
             mod.log("edit_picture: the game has no {}".format(game_path))

@@ -42,7 +42,7 @@ init -900 python:
             self.active = True
 
     SCMK_ATTACH = []                                       # SCMKAttach, in the order they were added
-    SCMK_KIT_WINDOWS = ["scmk_window", "scmk_crash"]   # attached screens hide while these are open
+    SCMK_KIT_WINDOWS = ["scmk_window", "scmk_crash", "scmk_bug_form", "scmk_notices"]   # the kit's own windows: attached screens hide while they are open
     SCMK_ATTACH_STATE = {"t": 0.0}
 
     def _scmk_attach(mod, game_screen, screen, when=None):
@@ -108,27 +108,49 @@ init -900 python:
             return False
         SCMK_REPLACED[name] = (mod, mine)
         mod.log("will replace screen {} with {}".format(name, mine))
+        if SCMK_REPLACED_STATE["ready"]:
+            _scmk_replace_apply()           # after start: at once
         return True
+
+    SCMK_REPLACED_STATE = {"ready": False, "done": {}}     # done: game screen name -> {variant: the game's screen}
 
     def _scmk_replace_apply():
         if not SCMK_REPLACED:
             return
-        sm = renpy.renpy.display.screen
+        sm = renpy.display.screen
         for name, (mod, mine) in SCMK_REPLACED.items():
-            if not mod.enabled:
+            if not mod.enabled or name in SCMK_REPLACED_STATE["done"]:
                 continue
             theirs = [v for (n, v) in list(sm.screens) if n == mine]
             if not theirs:
                 mod.log("replace_screen: there is no screen {!r}, the game's {} stays".format(mine, name))
                 mod.warn(scmk_t("w_part_missing", log=mod._log_name()))
                 continue
+            orig = {}
             for variant in theirs:
+                orig[variant] = sm.screens.get((name, variant))
                 scr = sm.screens[(mine, variant)]
                 sm.screens[(name, variant)] = scr
                 sm.screens_by_name[name][variant] = scr
+            SCMK_REPLACED_STATE["done"][name] = orig
             mod.log("replaced screen {} with {}".format(name, mine))
 
+    def _scmk_replace_undo(mod):
+        # a mod switched off: the game's own screens come back
+        sm = renpy.display.screen
+        for name, (m, mine) in list(SCMK_REPLACED.items()):
+            if m is not mod:
+                continue
+            for variant, scr in SCMK_REPLACED_STATE["done"].pop(name, {}).items():
+                if scr is not None:
+                    sm.screens[(name, variant)] = scr
+                    sm.screens_by_name[name][variant] = scr
+            del SCMK_REPLACED[name]
+            mod.log("the game's screen {} is back".format(name))
+
+    SCMK_UNDO.append(_scmk_replace_undo)
     SCMKMod.replace_screen = lambda self, name, mine: _scmk_replace_screen(self, name, mine)
 
 init 1000 python:
+    SCMK_REPLACED_STATE["ready"] = True
     _scmk_replace_apply()

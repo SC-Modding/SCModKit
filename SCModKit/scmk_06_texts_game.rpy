@@ -2,8 +2,9 @@
 # scmk_06_texts_game.rpy  (SC Mod Kit)
 #=============================================================================
 #
-# Texts of the kit's Game page (crash help, saving, speed, performance) in the
-# game's languages, added to the kit's texts. Same rules as scmk_05_texts.rpy.
+# Texts of the kit's Game page (crash help, saving, speed, performance), the
+# bug reports and the in-game Mod Maker, in the game's languages, added to the
+# kit's texts. Same rules as scmk_05_texts.rpy.
 
 init -901 python:
 
@@ -53,7 +54,7 @@ init -901 python:
             "g_fps_screen": "Screen's own",
             "g_power": "Power saving",
             "g_power_tip": "Draws less often while nothing moves.",
-            "g_auto": "Auto",
+            "g_auto": "Game's own",
             "g_on": "On",
             "g_off": "Off",
             "key_quicksave": "Quick save",
@@ -61,7 +62,6 @@ init -901 python:
             "n_quicksaved": "Quick save done.",
             "n_no_quick": "There is no quick save yet.",
             "n_no_save_here": "You can't save here.",
-            "n_autosaved": "Autosaved.",
             "crash_title": "A mod had a problem",
             "crash_mod": "The error happened while {mod} was running.",
             "crash_saved": "Your game was saved first: \"Crash save\" in the Load list.",
@@ -224,7 +224,7 @@ init -901 python:
             "g_fps_screen": "Как у экрана",
             "g_power": "Энергосбережение",
             "g_power_tip": "Реже перерисовывает, пока ничего не движется.",
-            "g_auto": "Авто",
+            "g_auto": "Как в игре",
             "g_on": "Вкл",
             "g_off": "Выкл",
             "key_quicksave": "Быстрое сохранение",
@@ -232,7 +232,6 @@ init -901 python:
             "n_quicksaved": "Быстрое сохранение готово.",
             "n_no_quick": "Быстрого сохранения пока нет.",
             "n_no_save_here": "Здесь сохраниться нельзя.",
-            "n_autosaved": "Автосохранение.",
             "crash_title": "В моде произошла ошибка",
             "crash_mod": "Ошибка случилась, когда работал мод {mod}.",
             "crash_saved": "Сначала игра была сохранена: «Сохранение при сбое» в списке загрузки.",
@@ -395,7 +394,7 @@ init -901 python:
             "g_fps_screen": "Wie der Bildschirm",
             "g_power": "Energiesparen",
             "g_power_tip": "Zeichnet seltener, solange sich nichts bewegt.",
-            "g_auto": "Auto",
+            "g_auto": "Wie im Spiel",
             "g_on": "An",
             "g_off": "Aus",
             "key_quicksave": "Schnellspeichern",
@@ -403,7 +402,6 @@ init -901 python:
             "n_quicksaved": "Schnellspeicherung fertig.",
             "n_no_quick": "Es gibt noch keine Schnellspeicherung.",
             "n_no_save_here": "Hier kann man nicht speichern.",
-            "n_autosaved": "Automatisch gespeichert.",
             "crash_title": "Eine Mod hatte ein Problem",
             "crash_mod": "Der Fehler kam, während {mod} lief.",
             "crash_saved": "Dein Spiel wurde zuerst gespeichert: \"Absturz-Spielstand\" in der Ladeliste.",
@@ -566,7 +564,7 @@ init -901 python:
             "g_fps_screen": "Celle de l'écran",
             "g_power": "Économie d'énergie",
             "g_power_tip": "Dessine moins souvent quand rien ne bouge.",
-            "g_auto": "Auto",
+            "g_auto": "Celui du jeu",
             "g_on": "Oui",
             "g_off": "Non",
             "key_quicksave": "Sauvegarde rapide",
@@ -574,7 +572,6 @@ init -901 python:
             "n_quicksaved": "Sauvegarde rapide faite.",
             "n_no_quick": "Pas encore de sauvegarde rapide.",
             "n_no_save_here": "Impossible de sauvegarder ici.",
-            "n_autosaved": "Sauvegarde auto faite.",
             "crash_title": "Un mod a eu un problème",
             "crash_mod": "L'erreur est arrivée pendant que {mod} tournait.",
             "crash_saved": "Votre partie a d'abord été sauvegardée : « Sauvegarde de secours » dans la liste de chargement.",
@@ -737,7 +734,7 @@ init -901 python:
             "g_fps_screen": "Los de la pantalla",
             "g_power": "Ahorro de energía",
             "g_power_tip": "Dibuja menos a menudo mientras nada se mueve.",
-            "g_auto": "Auto",
+            "g_auto": "El del juego",
             "g_on": "Sí",
             "g_off": "No",
             "key_quicksave": "Guardado rápido",
@@ -745,7 +742,6 @@ init -901 python:
             "n_quicksaved": "Guardado rápido hecho.",
             "n_no_quick": "Aún no hay guardado rápido.",
             "n_no_save_here": "Aquí no se puede guardar.",
-            "n_autosaved": "Autoguardado hecho.",
             "crash_title": "Un mod tuvo un problema",
             "crash_mod": "El error ocurrió mientras {mod} estaba funcionando.",
             "crash_saved": "Tu partida se guardó primero: \"Guardado de emergencia\" en la lista de carga.",
@@ -908,7 +904,7 @@ init -901 python:
             "g_fps_screen": "跟随屏幕",
             "g_power": "省电",
             "g_power_tip": "画面不动时减少绘制。",
-            "g_auto": "自动",
+            "g_auto": "游戏默认",
             "g_on": "开",
             "g_off": "关",
             "key_quicksave": "快速存档",
@@ -916,7 +912,6 @@ init -901 python:
             "n_quicksaved": "快速存档完成。",
             "n_no_quick": "还没有快速存档。",
             "n_no_save_here": "这里不能存档。",
-            "n_autosaved": "已自动存档。",
             "crash_title": "有模组出了问题",
             "crash_mod": "错误发生在 {mod} 运行时。",
             "crash_saved": "已先保存游戏：读档列表中的“崩溃存档”。",

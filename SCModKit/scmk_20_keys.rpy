@@ -14,8 +14,9 @@
 # Key names are Ren'Py's: "K_F8", "K_SLASH", "K_a", "shift_K_F8", "ctrl_K_s".
 
 ## api-section: Keys
-## api: MOD.key(name, default, action, label=None) -> key
+## api: MOD.key(name, default, action, label=None, when=None) -> key
 ## Asks for a key. `default` is a Ren'Py key name (`"K_F8"`, `"K_SLASH"`, `"shift_K_F8"`, `"ctrl_K_s"`), `action` a function with no arguments, `label` the text on the Keys page (text, or a function giving it, to follow the language).
+## `when`: a function; the key only works while it returns True (in a replay, while your screen shows). At other times the key does what it did without your mod.
 ## When two mods want the same key, the first in load order keeps it and the other gets none until the player picks one on the Keys page.
 
 init -900 python:
@@ -24,8 +25,9 @@ init -900 python:
         persistent._scmk_keys = {}      # "mod.name" -> keysym the player picked ("" = no key)
 
     class SCMKKey(object):
-        def __init__(self, mod, name, default, action, label):
+        def __init__(self, mod, name, default, action, label, when=None):
             self.mod = mod
+            self.when = when            # None, or a function: the key works only while it is True
             self.full = "{}.{}".format(mod.id, name)
             self.keymap_name = "scmk_" + _scmk_re.sub(r"[^A-Za-z0-9_]", "_", self.full)
             self.default = default or ""
@@ -51,8 +53,8 @@ init -900 python:
                      "performance", "bubble_editor", "launch_editor", "help"}
     SCMK_KEYS_STATE = {"ready": False}
 
-    def _scmk_key(mod, name, default, action, label=None):
-        k = SCMKKey(mod, name, default, action, label)
+    def _scmk_key(mod, name, default, action, label=None, when=None):
+        k = SCMKKey(mod, name, default, action, label, when)
         SCMK_KEYS.append(k)
         if SCMK_KEYS_STATE["ready"]:
             _scmk_keys_apply()
@@ -99,6 +101,24 @@ init -900 python:
         except Exception:
             pass
 
+    def _scmk_key_when(k):
+        if k.when is None:
+            return True
+        try:
+            return bool(k.when())
+        except Exception as e:
+            k.when = lambda: False
+            k.mod.log("ERROR in the condition of key {}: {}".format(k.full, e))
+            k.mod.log(_scmk_traceback.format_exc())
+            k.mod.warn(scmk_t("w_key_off", log=k.mod._log_name()))
+            return False
+
+    def _scmk_keys_undo(mod):
+        if SCMK_KEYS_STATE["ready"] and any(k.mod is mod for k in SCMK_KEYS):
+            _scmk_keys_apply()
+
+    SCMK_UNDO.append(_scmk_keys_undo)
+
     def _scmk_key_run(k):
         if not k.mod.enabled:
             return
@@ -118,6 +138,8 @@ init -900 python:
         def event(self, ev, x, y, st):
             for k in SCMK_KEYS:
                 if k.bound and renpy.map_event(ev, k.keymap_name):
+                    if not _scmk_key_when(k):
+                        continue
                     _scmk_key_run(k)
                     renpy.restart_interaction()
                     raise renpy.IgnoreEvent()
@@ -191,7 +213,7 @@ init -900 python:
             renpy.restart_interaction()
             raise renpy.IgnoreEvent()
 
-    SCMKMod.key = lambda self, name, default, action, label=None: _scmk_key(self, name, default, action, label)
+    SCMKMod.key = lambda self, name, default, action, label=None, when=None: _scmk_key(self, name, default, action, label, when)
     config.underlay.append(_SCMKKeymap())
 
 init 1000 python:

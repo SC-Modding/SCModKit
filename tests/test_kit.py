@@ -29,6 +29,25 @@ sys.path.insert(0, TOOLS)
 import scmk_pack  # noqa: E402
 import scmk_update_check  # noqa: E402
 
+# every temp folder the tests make is removed when they end
+_TMPS = []
+_mkdtemp = tempfile.mkdtemp
+
+
+def _tracked_mkdtemp(*args, **kwargs):
+    d = _mkdtemp(*args, **kwargs)
+    _TMPS.append(d)
+    return d
+
+
+tempfile.mkdtemp = _tracked_mkdtemp
+
+
+@__import__("atexit").register
+def _remove_tmps():
+    for d in _TMPS:
+        shutil.rmtree(d, ignore_errors=True)
+
 def _read(path, encoding=None):
     # read a whole file and close it
     if encoding is None:
@@ -94,7 +113,7 @@ def make_renpy(tmp, files=None):
         loader=types.SimpleNamespace(load=lambda p: FakeFile(files[p])),
         show_screen=lambda *a, **k: None, get_screen=lambda name: None, has_label=lambda l: l == "start",
         hide_screen=lambda *a, **k: None, has_screen=lambda name: False, context_nesting_level=lambda: 0,
-        force_autosave=lambda *a, **k: None, pause=lambda *a, **k: None,
+        force_autosave=lambda *a, **k: None, pause=lambda *a, **k: None, load=lambda *a, **k: None,
         game=types.SimpleNamespace(CONTROL_EXCEPTIONS=(ControlFlow,),
                                    preferences=types.SimpleNamespace(gl_framerate=None, gl_powersave="auto")),
     )
@@ -268,6 +287,25 @@ class Registration(unittest.TestCase):
         self.assertIn("boom", _read(os.path.join(k["_tmp"], "mod_logs", "Crashy.txt"), "utf-8"))
 
 
+    def test_guarded_function_stays_off(self):
+        k = load_kit()
+        m = k["scmk"].register("A")
+        calls = []
+
+        @m.guard
+        def tick():
+            calls.append(1)
+            raise ValueError("x")
+        self.assertIsNone(tick())
+        self.assertIsNone(tick())
+        self.assertEqual(calls, [1])
+        self.assertTrue(m.enabled)
+
+    def test_data_events_are_the_kits(self):
+        k = load_kit()
+        self.assertEqual(sorted(k["SCMK_DATA_EVENTS"]), sorted(e for e in k["SCMK_EVENTS"] if e != "label"))
+
+
 class Hooks(unittest.TestCase):
     def test_chain_and_fallback(self):
         k = load_kit()
@@ -284,7 +322,7 @@ class Hooks(unittest.TestCase):
         b.wrap(Target, "go", broken)
         self.assertEqual(Target().go(3), 7)          # B fell back to A's version, which calls the original
         self.assertEqual(Target().go(3), 7)
-        infos = k["SCMK_HOOKS"]
+        infos = [h for h in k["SCMK_HOOKS"] if h.mod in ("A", "B")]
         self.assertFalse(infos[1].active)
         self.assertEqual(k["_scmk_hooks_report"](), [("Target.go", ["B", "A"])])     # in the order they run
 
@@ -796,6 +834,8 @@ class DataMods(unittest.TestCase):
         self.assertIn("min smaller than max", errors[0])
         _, errors = self.check('{"numbers": {"lowercase_name": 1}}')
         self.assertIn("CAPITALS", errors[0])
+        _, errors = self.check('{"settings": [{"toggle": "a_on", "label": "On", "defualt": false}]}')
+        self.assertIn('unknown part "defualt"', errors[0])
 
     def test_every_shipped_file_is_right(self):
         for root, _, files in os.walk(REPO):
@@ -1097,6 +1137,27 @@ class UpdateCheck(unittest.TestCase):
         self.assertTrue(scmk_update_check.has_method(syms, "Hero", "apply_status"))
         self.assertFalse(scmk_update_check.has_method(syms, "Hero", "nope"))
 
+    def test_mods_without_code_and_new_calls(self):
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        mod = os.path.join(tmp, "MyPack")
+        os.makedirs(os.path.join(mod, "assets", "MyPack", "images", "map"))
+        _write(os.path.join(mod, "assets", "MyPack", "images", "map", "bg.png"), b"x")
+        _write(os.path.join(mod, "scmk.json"), json.dumps({
+            "pictures": {"switch": "on", "link": {"images/a.png": "assets/MyPack/a.png"}},
+            "numbers": {"switch": "on", "MAX_STAMINA": 300}}).encode())
+        _write(os.path.join(mod, "code.rpy"), b'MY.replace_image("image_some_frame", "x.png")\n'
+                                              b'MY.attach_screen("map_screen", "my_btn")\n'
+                                              b'MY.gallery_redirect("some_entry", "my_label")\n')
+        uses, replaces = scmk_update_check.scan_mod(mod)
+        self.assertIn("images/a.png", uses["file"])
+        self.assertIn("MAX_STAMINA", uses["store"])
+        self.assertNotIn("switch", uses["store"])
+        self.assertIn("images/map/bg.png", replaces)
+        self.assertEqual(uses["image"], {"image_some_frame"})
+        self.assertEqual(uses["screen"], {"map_screen"})
+        self.assertIn("some_entry", uses["replay"])
+
 
 class NewMod(unittest.TestCase):
     def test_every_template(self):
@@ -1114,6 +1175,234 @@ class NewMod(unittest.TestCase):
                 for fn in fs:
                     self.assertNotIn(tpl.lower(), fn.lower())
         shutil.rmtree(out, ignore_errors=True)
+
+
+def with_images(k):
+    """Stand-ins for the game's image table and the displayables replace_image builds."""
+    r = k["renpy"]
+    r.display.image = types.SimpleNamespace(images={})
+    r.easy = types.SimpleNamespace(displayable=lambda d: ("D", d))
+    k["ConditionSwitch"] = lambda *a: ("CS",) + a
+    return r.display.image.images
+
+
+class Images(unittest.TestCase):
+    def test_replace_reapply_clash_and_off(self):
+        k = load_kit()
+        images = with_images(k)
+        a = k["scmk"].register("A")
+        b = k["scmk"].register("B")
+        images[("pic",)] = "game1"
+        self.assertTrue(a.replace_image("pic", make=lambda cur: ("mine", cur)))
+        self.assertEqual(images[("pic",)], ("mine", "game1"))
+        self.assertFalse(b.replace_image("pic", "theirs.png"))            # first one keeps it
+        self.assertTrue(b.warnings)
+        images[("pic",)] = "game2"                                         # the game defines it again
+        k["_scmk_images_check"]()
+        self.assertEqual(images[("pic",)], ("mine", "game2"))
+        a.fail("test")                                                     # switched off: the game's is back
+        self.assertEqual(images[("pic",)], "game2")
+
+    def test_layers_of_one_mod_stack(self):
+        k = load_kit()
+        images = with_images(k)
+        a = k["scmk"].register("A")
+        images[("pic",)] = "game"
+        a.replace_image("pic", make=lambda cur: ("loop", cur))
+        a.replace_image("pic", make=lambda cur: ("red", cur))          # on top of the first
+        self.assertEqual(images[("pic",)], ("red", ("loop", "game")))
+        images[("pic",)] = "game2"
+        k["_scmk_images_check"]()
+        self.assertEqual(images[("pic",)], ("red", ("loop", "game2")))
+        self.assertTrue(a.restore_image("pic"))
+        self.assertEqual(images[("pic",)], "game2")
+
+    def test_when_keeps_the_games_image(self):
+        k = load_kit()
+        images = with_images(k)
+        a = k["scmk"].register("A")
+        images[("pic",)] = "game"
+        state = {"on": False}
+        a.replace_image("pic", "mine.png", when=lambda: state["on"])
+        cs = images[("pic",)]
+        self.assertEqual((cs[0], cs[2], cs[3], cs[4]), ("CS", ("D", "mine.png"), "True", "game"))
+        cond = getattr(k["store"], cs[1][:-2])
+        self.assertFalse(cond())
+        state["on"] = True
+        self.assertTrue(cond())
+        self.assertTrue(a.restore_image("pic"))
+        self.assertEqual(images[("pic",)], "game")
+
+
+class Replays(unittest.TestCase):
+    def test_replay_helpers(self):
+        k = load_kit()
+        g, store = k["scmk"].game, k["store"]
+        store.hero = "her"
+        self.assertFalse(g.in_replay())
+        self.assertIsNone(g.replay_id())
+        self.assertIsNone(g.replay_hero)
+        store._in_replay = "gallery_replay"
+        store.str_gallery_scene = "some_entry"
+        self.assertTrue(g.in_replay())
+        self.assertEqual(g.replay_id(), "some_entry")
+        self.assertEqual(g.replay_hero, "her")
+        self.assertIsNone(g.hero)                                          # a replay is not a playthrough
+
+    def test_pauses_in_replays_stay_whole(self):
+        k = load_kit()
+        got = []
+        k["renpy"].pause = lambda *a, **kw: got.append((a, kw))
+        k["persistent"].scmk_g_pauses = 50
+        k["_scmk_pause_install"]()
+        k["renpy"].pause(2.0, hard=True)
+        k["store"]._in_replay = "gallery_replay"
+        k["renpy"].pause(2.0, hard=True)
+        k["store"]._in_replay = None
+        k["scmk"].pause(2.0, hard=True)
+        self.assertEqual([a[0] for a, kw in got], [1.0, 2.0, 2.0])
+
+    def test_gallery_redirect_and_entry(self):
+        k = load_kit()
+        store = k["store"]
+        store.REPLAY_MENU_DATA = [{"id": "some_entry", "label": "game_label"}]
+        k["renpy"].has_label = lambda l: l in ("game_label", "my_label")
+        store.Translate = type("Translate", (object,), {})
+        a = k["scmk"].register("A")
+        b = k["scmk"].register("B")
+        self.assertTrue(a.gallery_redirect("some_entry", "my_label"))
+        self.assertFalse(b.gallery_redirect("some_entry", "my_label"))     # first keeps it
+        self.assertFalse(a.gallery_redirect("nothing", "my_label"))
+        self.assertEqual(store.REPLAY_MENU_DATA[0]["label"], "my_label")
+        self.assertTrue(a.gallery_redirect("some_entry", None))
+        self.assertEqual(store.REPLAY_MENU_DATA[0]["label"], "game_label")
+        self.assertTrue(a.gallery_entry({"id": "A_scene", "label": "my_label"},
+                                        texts={"en": {"title": "Mine"}, "ru": {"title": "Моя"}}))
+        added = store.REPLAY_MENU_DATA[-1]
+        self.assertEqual(added["title_key"], "ui.gallery.A_scene_title")
+        self.assertEqual(getattr(store.Translate, "ui.gallery.A_scene_title"), "Mine")
+        self.assertIs(store.persistent.A_scene, True)
+        a.gallery_redirect("some_entry", "my_label")
+        a.fail("test")                                                     # switched off: all back
+        self.assertEqual([e["id"] for e in store.REPLAY_MENU_DATA], ["some_entry"])
+        self.assertEqual(store.REPLAY_MENU_DATA[0]["label"], "game_label")
+
+
+class NewInThisVersion(unittest.TestCase):
+    def test_order_holds_when_hooks_come_later(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+
+        class T(object):
+            def go(self):
+                return ""
+        a.wrap(T, "go", lambda o, s: "a" + o(s), before=["B"])        # A must run before B
+        b.wrap(T, "go", lambda o, s: "b" + o(s))                       # added later: still after A
+        self.assertEqual(T().go(), "ab")
+
+    def test_call_original_and_caller(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        seen = {}
+
+        class T(object):
+            def go(self, x):
+                return x
+        a.wrap(T, "go", lambda o, s, x: o(s, x) + 1)
+        b.wrap(T, "go", lambda o, s, x: o(s, x) * 10)
+
+        def b_check(o, s, x):
+            seen["caller"] = k["scmk"].caller().f_code.co_name
+            return o(s, x)
+        b.wrap(T, "go", b_check)
+        self.assertEqual(a.call_original(T, "go", T(), 2), 2)          # under A: the game's
+        self.assertEqual(b.call_original(T, "go", T(), 2), 3)          # under B's hooks: A's, then the game's
+
+        def game_code():
+            return T().go(1)
+        game_code()
+        self.assertEqual(seen["caller"], "game_code")                  # the kit's own frames are left out
+
+    def test_keys_when(self):
+        k = load_kit()
+        a = k["scmk"].register("A")
+        ran, state = [], {"here": False}
+        a.key("place", "K_F8", lambda: ran.append(1), when=lambda: state["here"])
+        k["_scmk_keys_apply"]()
+        k["renpy"].map_event = lambda ev, name: name == "scmk_A_place"
+        keymap = [u for u in k["config"].underlay if type(u).__name__ == "_SCMKKeymap"][0]
+        self.assertIsNone(keymap.event(object(), 0, 0, 0))             # not here: the key does what it did
+        state["here"] = True
+        with self.assertRaises(Exception):
+            keymap.event(object(), 0, 0, 0)                            # ran, and the key is eaten
+        self.assertEqual(ran, [1])
+
+    def test_switched_off_undoes_everything(self):
+        files = {"assets/A/a.png": b"MINE"}
+        k = load_kit(files=files)
+        a = k["scmk"].register("A")
+
+        class T(object):
+            def go(self):
+                return "game"
+        a.wrap(T, "go", lambda o, s: "mine")
+        a.swap_file("images/a.png", "assets/A/a.png")
+        a.key("open", "K_F8", lambda: None)
+        ticks = []
+        a.every_interaction(lambda: ticks.append(1))
+        k["_scmk_every_tick"]()
+        a.fail("test")
+        k["_scmk_every_tick"]()
+        self.assertEqual(T().go(), "game")
+        self.assertIsNone(k["config"].file_open_callback("images/a.png"))
+        self.assertEqual([x.bound for x in k["SCMK_KEYS"] if x.mod is a], [""])
+        self.assertEqual(ticks, [1])
+        self.assertFalse(k["scmk"].has_mod("A"))
+        self.assertIsNone(k["scmk"].mod_version("A"))
+
+    def test_prefix_swap_and_live_switch(self):
+        files = {"assets/SCModKit/blank.png": b"BLANK"}
+        k = load_kit(files=files)
+        flushed = []
+        k["renpy"].flush_cache_file = flushed.append
+        k["renpy"].list_files = lambda: ["images/interface/chat_0.png", "images/interface/chat_1.png", "images/x.png"]
+        a = k["scmk"].register("A")
+        state = {"on": False}
+        self.assertTrue(a.swap_file("images/interface/chat_", k["scmk"].BLANK, when=lambda: state["on"], prefix=True))
+        cb = k["config"].file_open_callback
+        k["_scmk_swap_watch"]()
+        self.assertIsNone(cb("images/interface/chat_1.png"))
+        state["on"] = True
+        self.assertEqual(cb("images/interface/chat_1.png").read(), b"BLANK")
+        self.assertIsNone(cb("images/x.png"))
+        k["_scmk_swap_watch"]()                                        # it changed: those leave picture memory
+        self.assertEqual(flushed, ["images/interface/chat_0.png", "images/interface/chat_1.png"])
+
+    def test_blame_through_hooks_and_archives(self):
+        k = load_kit(active={"SCModKit": {"name": "SC Mod Kit"}, "Pics": {"name": "Pics"}})
+        blame = k["scmk_blame"]
+        hooks = "mods/SCModKit/scmk_15_hooks.rpy"
+        # the game called a function Pics hooks; Pics called original; the game's code raised: the game's error
+        self.assertIsNone(blame([("game/a.rpy", "x"), (hooks, "hooked"), (hooks, "call"), ("mods/Pics/p.rpy", "my_hook"),
+                                 (hooks, "original"), (hooks, "call"), ("game/source/core/battle.rpy", "go")]))
+        # Pics's own hook raised past the kit
+        self.assertEqual(blame([("game/a.rpy", "x"), (hooks, "hooked"), (hooks, "call"), ("mods/Pics/p.rpy", "my_hook")]), "Pics")
+        # a script inside Pics's archive
+        k["renpy"].loader.archives = [(os.path.join(k["_tmp"], "Pics", "extra.rpa"), {"pics_extra.rpyc": None})]
+        self.assertEqual(blame(["game/a.rpy", "pics_extra.rpy"]), "Pics")
+
+    def test_kit_version_needed(self):
+        k = load_kit()
+        m = k["scmk"].register("Later", kit=">=9.0")
+        self.assertFalse(m.enabled)
+        self.assertTrue(any("9.0" in w for w in m.warnings))
+        self.assertTrue(k["scmk"].register("Now", kit=">=0.3").enabled)
+
+    def test_optional_file_version(self):
+        k = load_kit()
+        m = k["scmk"].register("A")
+        self.assertEqual(m.check_file_version("addon/version.txt", "1.0", optional=True), "missing")
+        self.assertEqual(m.warnings, [])
 
 
 if __name__ == "__main__":

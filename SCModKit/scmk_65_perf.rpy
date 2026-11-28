@@ -5,8 +5,8 @@
 # Performance, measured and helped (the Game page's Performance section):
 # - Picture memory "Auto": picked from this PC's memory (RAM). Under 8 GB: Normal (Ren'Py's own 400 MB),
 #   8 to 16 GB: More (800 MB), 16 GB or more: Most (1200 MB).
-# - How the game runs: the graphics card (from Ren'Py's own log.txt), how full picture memory is, the frame
-#   CPU use (the game's CPU time over 5 s; one core = 100%), and the stops: times the game didn't answer for more than 0.15 s (counted only
+# - How the game runs: the graphics card (from Ren'Py's own log.txt), how full picture memory is, the
+#   game's CPU use (its CPU time over 5 s; one core = 100%), and the stops: times the game didn't answer for more than 0.15 s (counted only
 #   while its window is in front). Shown on the Game page and written in bug reports; kept nowhere else.
 # - Places ready on the map (off at first): while the map is open, Ren'Py gets the places' pictures ready,
 #   as many as half of picture memory holds, through Ren'Py's own loading thread (the one its "predict"
@@ -254,10 +254,10 @@ init -900 python:
             return 1.0 / SCMK_STARS["fps"]
         return f
 
-    def _scmk_star_move(ypos, xpos, duration):
+    def _scmk_star_move(original, ypos, xpos, duration):
         if scmk_get("scmk_g_light_stars", True):
             return Transform(function=_scmk_star_function(ypos, xpos, duration))
-        return SCMK_STARS["orig"](ypos, xpos, duration)
+        return original(ypos, xpos, duration)
 
 init 999 python:
     # after the game's own transforms are made: take over star_move only if it's the game's, as known
@@ -267,8 +267,8 @@ init 999 python:
         _scmk_names = list(_scmk_params.keys()) if hasattr(_scmk_params, "keys") else [p[0] for p in (_scmk_params or [])]
         if _scmk_orig_star is not None and _scmk_names[:3] == ["ypos", "xpos", "duration"]:
             SCMK_STARS["orig"] = _scmk_orig_star
-            store.star_move = _scmk_star_move
-            scmk.log("performance: lighter map stars ready")
+            if scmk.me.wrap(store, "star_move", _scmk_star_move):
+                scmk.log("performance: lighter map stars ready")
         elif _scmk_orig_star is not None:
             scmk.log("performance: the map's star_move has changed ({}): left as it is".format(_scmk_names))
     except Exception as _e:

@@ -8,8 +8,19 @@
 
 init 10 python:
 
+    if "scmk" not in globals():
+        # without SC Mod Kit the mod does nothing, and the player gets one notice
+        def _mytweak_no_kit(*args, **kwargs):
+            # after the main menu (or a running game) is up: they clear notices shown before them
+            if not renpy.get_screen("main_menu") and "hero" not in renpy.store.__dict__:
+                return
+            if _mytweak_no_kit in config.start_interact_callbacks:
+                config.start_interact_callbacks.remove(_mytweak_no_kit)
+                renpy.notify("My Tweak needs SC Mod Kit: install it and tick it in Modifications.")
+        config.start_interact_callbacks.append(_mytweak_no_kit)
+
     if "scmk" in globals():
-        MYTWEAK = scmk.register("MyTweak", version="0.1.0", game=">=0.15")
+        MYTWEAK = scmk.register("MyTweak", version="0.1.0", game=">=0.15", kit=">=0.3")
 
         def mytweak_apply_status(original, self, status):
             had_it = self.get_status(status.key) is not None      # the game returns the one she has: change new ones only

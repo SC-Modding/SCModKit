@@ -73,7 +73,7 @@ When the error is in the game, not in a mod, the window says **The game had a pr
 
 Then **Keep playing**. Send the file to the game's creator in the game's bug report channel: it helps them fix it.
 
-Something wrong that isn't an error (a picture missing, a button that does nothing)? Press **F12** where it shows. A short form opens, mostly filled in: **About** (the game, or the mod whose window is open), **How you got here** (your last clicks, which you can change), and what's on screen is added by itself. You only write **What looks wrong?**, then **Make the report**.
+Something wrong that isn't an error (a picture missing, a button that does nothing)? Press **Shift + F12** where it shows. A short form opens, mostly filled in: **About** (the game, or the mod whose window is open), **How you got here** (your last clicks, which you can change), and what's on screen is added by itself. You only write **What looks wrong?**, then **Make the report**.
 
 On the Game page, **When the game itself has an error**: *Ask me* (the default), *Make a report by itself*, or *No reports*. Your last steps are only kept in memory, and the kit never sends anything: you choose to send the file.
 

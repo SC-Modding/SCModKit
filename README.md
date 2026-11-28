@@ -2,7 +2,7 @@
 
 The first mod to install for Saintly Corruption, and the base to build mods on.
 
-- **For players:** help when a mod has an error (it names the mod and saves your game first), bug reports for the game's creator (made by the kit, or with F12; they say first when a mod or an old save may be the cause), autosaves on the map and after sleeping, quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, more memory for pictures (or Auto, by the PC), a lighter map that no longer keeps a CPU core busy, and a line on how the game runs (also in bug reports). One options window for every mod built on the kit, keys that don't clash. See [docs/PLAYERS.md](docs/PLAYERS.md).
+- **For players:** help when a mod has an error (it names the mod and saves your game first), bug reports for the game's creator (made by the kit, or with Shift + F12; they say first when a mod or an old save may be the cause), autosaves on the map and after sleeping, quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, more memory for pictures (or Auto, by the PC), a lighter map that no longer keeps a CPU core busy, and a line on how the game runs (also in bug reports). One options window for every mod built on the kit, keys that don't clash. See [docs/PLAYERS.md](docs/PLAYERS.md).
 - **For people who don't code:** make mods with one small text file, `scmk.json`: settings, rules ("after an orgasm, she gets stamina back"), the game's numbers, its texts and pictures. Or click them together in the Mod Maker, in the game or on your desktop.
 - **For programmers:** events, hooks that chain (methods, static and class methods, properties), screens you can attach or replace, keys, settings, save data that never breaks a save, logs and an error guard, a reference built from the code, a game index of your copy of the game, and a test runner.
 
@@ -32,7 +32,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
   - `scmk_docs.py`: builds the reference from the code; `scmk_maker_sync.py`: copies the no-code templates into the kit
 
 ## Status
-0.2.0 (not released yet): the Game page, mods without code, the Mod Maker, events, hooks on anything, screens, the reference. Gallery Motion 1.3.0 runs on it. Next: Battle Motion and game helpers (skills, statuses, scenes).
+0.3.0 (not released yet; public as 1.0.0): the Game page, mods without code, the Mod Maker, events, hooks on anything, screens, game images by name, the gallery, the reference. Gallery Motion 1.3.1 runs fully on it. Next: Battle Motion and game helpers (skills, statuses, scenes).
 
 ## Credits
 Made by gAmb1t. The game Saintly Corruption and its art belong to its creator. Ideas learned from Gallery Motion, Raise Arms (Code), OrgasmDebuffMod, zlzk's gallery unlocker and SCModStore (0pt1mist).

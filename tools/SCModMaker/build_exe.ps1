@@ -17,8 +17,17 @@ try {
     python -m PyInstaller --version | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller is missing: python -m pip install pyinstaller" }
     $sep = ";"
+    # the kit's scripts only: no compiled .rpyc, logs or caches from a game run
+    $stage = Join-Path $here "build\stage"
+    if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    Copy-Item -Recurse "$repo\SCModKit" "$stage\SCModKit"
+    Get-ChildItem -Recurse "$stage\SCModKit" -Include *.rpyc, *.pyc | Remove-Item -Force
+    foreach ($d in "mod_logs", "__pycache__") {
+        Get-ChildItem -Recurse -Directory "$stage\SCModKit" -Filter $d | Remove-Item -Recurse -Force
+    }
     python -m PyInstaller --noconfirm --onefile --windowed --name SCModMaker `
-        --add-data "$repo\SCModKit${sep}SCModKit" `
+        --add-data "$stage\SCModKit${sep}SCModKit" `
         --add-data "$repo\tools\scmk_new.py${sep}tools" `
         --add-data "$repo\template${sep}template" `
         --distpath "$here\dist" --workpath "$here\build" --specpath "$here\build" `

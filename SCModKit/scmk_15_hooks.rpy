@@ -40,8 +40,13 @@
 ## The newest hook runs first; `before=["OtherMod"]` / `after=["OtherMod"]` put yours before or after theirs.
 ## If your function raises, that hook is switched off with a warning and the game's version runs. Errors and Ren'Py jumps from inside `original` pass through.
 ## Returns False (with a warning) if the function doesn't exist in this game version.
+## An order set with `before` / `after` still holds when other mods hook the same function later.
 ## api: MOD.unwrap(owner, attr, fn=None) -> bool
 ## Takes your hooks (or just `fn`) off that function again. With no hook left, the game's own function is put back.
+## api: MOD.call_original(owner, attr, *args, **kwargs)
+## Calls what lies under your own hooks on that function: the other mods' hooks that run after yours, then the game's version. Use it where your own code must skip what your hook does (a property: pass the object as the one argument).
+## api: scmk.caller(depth=1) -> frame or None
+## Inside your hook: the Python frame of the code that called the hooked function, with the kit's own frames left out (`depth=2` is its caller, and so on). Read `frame.f_code.co_filename` to see which game file it was.
 
 init -900 python:
 
@@ -58,6 +63,8 @@ init -900 python:
             self.active = True
             self.error = None
             self.chain = None
+            self.before = []
+            self.after = []
 
     SCMK_HOOKS = []         # SCMKHookInfo, in the order they were added
     SCMK_CHAINS = {}        # (id(owner), attr) -> SCMKChain
@@ -198,12 +205,15 @@ init -900 python:
             return False
         info = SCMKHookInfo(_scmk_owner_name(owner), attr, mod, fn)
         info.chain = chain
-        # where it goes: first by default (the newest runs first), moved by before/after
+        info.before = list(before or [])
+        info.after = list(after or [])
+        # where it goes: first by default (the newest runs first), moved by its own before/after
+        # and by the before/after of the hooks already there, so their order still holds
         lo, hi = 0, len(chain.hooks)
         for j, h in enumerate(chain.hooks):
-            if after and h.mod in after:
+            if h.mod in info.after or mod.id in h.before:
                 lo = max(lo, j + 1)
-            if before and h.mod in before:
+            if h.mod in info.before or mod.id in h.after:
                 hi = min(hi, j)
         if lo > hi:
             mod.log("hook order for {}.{} can't be kept (before={}, after={}): it runs first".format(
@@ -242,5 +252,40 @@ init -900 python:
                 out.append(("{}.{}".format(_scmk_owner_name(chain.owner), chain.attr), ids))
         return sorted(out)
 
+    def _scmk_call_original(mod, owner, attr, *args, **kwargs):
+        # what lies under this mod's own hooks: the other mods' hooks that run after it, then the game's
+        chain = SCMK_CHAINS.get((id(owner), attr))
+        if chain is None:
+            return getattr(owner, attr)(*args, **kwargs)
+        mine = [j for j, h in enumerate(chain.hooks) if h.mod_obj is mod]
+        return chain.call(mine[-1] + 1 if mine else 0, args, kwargs)
+
+    _SCMK_HOOK_FRAMES = ("call", "hooked", "hooked_cls", "fget", "original")
+
+    def _scmk_caller(depth=1):
+        # the frame that called the function your hook is on: depth 1 is the caller of the code
+        # that called scmk.caller(), with the kit's own hook frames left out
+        import sys as _sys
+        f = _sys._getframe(2)
+        while f is not None:
+            fn = f.f_code.co_filename.replace("\\", "/")
+            if fn.endswith("scmk_15_hooks.rpy") and f.f_code.co_name in _SCMK_HOOK_FRAMES:
+                f = f.f_back
+                continue
+            depth -= 1
+            if depth <= 0:
+                return f
+            f = f.f_back
+        return None
+
+    def _scmk_hooks_undo(mod):
+        for chain in list(SCMK_CHAINS.values()):
+            if any(h.mod_obj is mod for h in chain.hooks):
+                _scmk_unwrap(mod, chain.owner, chain.attr)
+
+    SCMK_UNDO.append(_scmk_hooks_undo)
+
     SCMKMod.wrap = lambda self, owner, attr, fn, before=None, after=None: _scmk_wrap(self, owner, attr, fn, before, after)
     SCMKMod.unwrap = lambda self, owner, attr, fn=None: _scmk_unwrap(self, owner, attr, fn)
+    SCMKMod.call_original = lambda self, owner, attr, *args, **kwargs: _scmk_call_original(self, owner, attr, *args, **kwargs)
+    SCMKKit.caller = lambda self, depth=1: _scmk_caller(depth + 1)

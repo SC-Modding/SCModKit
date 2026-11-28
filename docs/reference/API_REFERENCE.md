@@ -21,26 +21,30 @@ For how to use these together, see the guides in `docs/code/`.
 - [Locked content](#locked-content)
 - [Pictures and files](#pictures-and-files)
 - [Picture edits](#picture-edits)
+- [Game images by name](#game-images-by-name)
 - [Settings](#settings)
 - [The kit window](#the-kit-window)
 - [Screens](#screens)
 - [Save data](#save-data)
 - [Events and game helpers](#events-and-game-helpers)
+- [Gallery and the game's texts](#gallery-and-the-games-texts)
+- [Pauses](#pauses)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
 ## Mods and the game
 
 _From `SCModKit/scmk_00_core.rpy`._
 
-### `scmk.register(mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None) -> MOD`
+### `scmk.register(mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None, kit=None) -> MOD`
 
-Registers your mod with the kit and gives you its handle. Call it once, at `init 10` or later.
+Registers your mod with the kit and gives you its handle. Call it once, at `init -899` or later (the templates use `init 10`).
 - `mod_id`: your mod folder's name (letters, digits, `_` and `-`).
 - `version`: your mod's version, like `"1.0.0"`.
 - `name`, `author`: shown on your tab. `name` defaults to the name in your `mod.json`.
 - `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning.
 - `needs`: other mods you need, like `{"Gallery Motion": ">=1.3"}`. Missing ones get a plain warning.
 - `log_file`: your log, under the game folder. Default `mod_logs/<mod_id>.txt`.
+- `kit`: the kit versions your mod needs, like `">=0.3"`. With an older kit the player is told to update it and your mod stays switched off (`MOD.enabled` is False), so none of its hooks, keys or pictures are set up.
 Registering twice returns the same handle with a warning that the mod is installed twice.
 
 ### `scmk.mod(mod_id) -> MOD or None`
@@ -53,11 +57,11 @@ Every enabled mod, with or without the kit: `{folder: {"name", "version", "autho
 
 ### `scmk.has_mod(name, spec=None) -> bool`
 
-True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`).
+True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`). A mod the kit switched off after an error counts as not there.
 
 ### `scmk.mod_version(name) -> str or None`
 
-Another mod's version, or None if it isn't enabled.
+Another mod's version, or None if it isn't enabled (or the kit switched it off).
 
 ### `scmk.game_version() -> str`
 
@@ -90,6 +94,7 @@ Tells the player about a problem in plain words: in the notice list at start (un
 ### `MOD.fail(where, exc=None)`
 
 Switches your mod off after an error, with a plain warning; the details go to your log. The game goes on.
+Everything the kit set up for it is undone: hooks come off, file swaps and replaced pictures go back to the game's, its keys are freed and its screens are hidden.
 
 ### `MOD.init(fn)`
 
@@ -102,7 +107,7 @@ def mymod_setup():
 
 ### `MOD.guard(fn)`
 
-A decorator for callbacks and actions: an error is logged and warned once, the call returns None and the game goes on.
+A decorator for callbacks and actions: on an error it is logged and warned, and that function is switched off (later calls return None); the rest of your mod and the game go on.
 
 ### `MOD.asset(rel) -> str`
 
@@ -124,9 +129,34 @@ The text of a file (UTF-8), or `default` if it can't be read.
 
 A picture, or `fallback` (an empty one by default) with a log line when the file is missing.
 
-### `MOD.check_file_version(path, need, missing_msg=None, wrong_msg=None) -> None or str`
+### `MOD.check_file_version(path, need, missing_msg=None, wrong_msg=None, optional=False) -> None or str`
 
 For files packed apart from your scripts: `path` is a small text file holding their version. Returns None when it matches `need`, otherwise the message, which is also warned.
+With `optional=True` (an add-on players may leave out), a missing file is only logged and it returns `"missing"`.
+
+### `MOD.every_interaction(fn)`
+
+Calls `fn()` each time the game waits for the player (a new screen, a click). Keep it quick. It stops while your mod is switched off, and an error switches it off with a warning.
+
+### `MOD.enabled`
+
+False when your mod is switched off (after an error, or on a kit version it can't run on).
+
+### `MOD.id`
+
+Your mod id, as given to `scmk.register`.
+
+### `MOD.name`
+
+Your mod's name, from `scmk.register` or your `mod.json`.
+
+### `MOD.folder`
+
+Your mod's folder in `mods/`, or None if the kit can't tell.
+
+### `scmk.version`
+
+The kit's version, like `"0.3.0"`.
 
 ## Hooks
 
@@ -141,18 +171,28 @@ Call `original(...)` to run the game's version (and other mods' hooks). Return w
 The newest hook runs first; `before=["OtherMod"]` / `after=["OtherMod"]` put yours before or after theirs.
 If your function raises, that hook is switched off with a warning and the game's version runs. Errors and Ren'Py jumps from inside `original` pass through.
 Returns False (with a warning) if the function doesn't exist in this game version.
+An order set with `before` / `after` still holds when other mods hook the same function later.
 
 ### `MOD.unwrap(owner, attr, fn=None) -> bool`
 
 Takes your hooks (or just `fn`) off that function again. With no hook left, the game's own function is put back.
 
+### `MOD.call_original(owner, attr, *args, **kwargs)`
+
+Calls what lies under your own hooks on that function: the other mods' hooks that run after yours, then the game's version. Use it where your own code must skip what your hook does (a property: pass the object as the one argument).
+
+### `scmk.caller(depth=1) -> frame or None`
+
+Inside your hook: the Python frame of the code that called the hooked function, with the kit's own frames left out (`depth=2` is its caller, and so on). Read `frame.f_code.co_filename` to see which game file it was.
+
 ## Keys
 
 _From `SCModKit/scmk_20_keys.rpy`._
 
-### `MOD.key(name, default, action, label=None) -> key`
+### `MOD.key(name, default, action, label=None, when=None) -> key`
 
 Asks for a key. `default` is a Ren'Py key name (`"K_F8"`, `"K_SLASH"`, `"shift_K_F8"`, `"ctrl_K_s"`), `action` a function with no arguments, `label` the text on the Keys page (text, or a function giving it, to follow the language).
+`when`: a function; the key only works while it returns True (in a replay, while your screen shows). At other times the key does what it did without your mod.
 When two mods want the same key, the first in load order keeps it and the other gets none until the player picks one on the Keys page.
 
 ## Texts
@@ -195,9 +235,15 @@ A locked picture, opened in memory and made once.
 
 _From `SCModKit/scmk_35_swap.rpy`._
 
-### `MOD.swap_file(game_path, our_path, when=None) -> bool`
+### `MOD.swap_file(game_path, our_path, when=None, prefix=False) -> bool`
 
-Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning. Pictures already on screen change when they are loaded again, so mark the setting "after a restart".
+Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning.
+With `prefix=True`, `game_path` is the start of the paths: every file whose path begins with it is swapped (`"images/interface/chat_"`).
+When `when()` changes, the kit drops those pictures from memory, so the new look shows the next time they are drawn.
+
+### `scmk.BLANK`
+
+The path of an empty (fully see-through) picture that comes with the kit: `MOD.swap_file("images/some/box.png", scmk.BLANK, when=...)` hides one of the game's pictures.
 
 ## Picture edits
 
@@ -205,7 +251,23 @@ _From `SCModKit/scmk_36_picedit.rpy`._
 
 ### `MOD.edit_picture(game_path, when=None, tint=None, brightness=0, saturation=1, contrast=1, opacity=1, flip=None, crop=None, layer=None, layer_opacity=1) -> bool`
 
-Changes one of the game's pictures in memory while the game loads it: nothing is copied. `tint` is a `"#rrggbb"` colour the picture is multiplied by; `brightness` -1 to 1 (0: as it is); `saturation` 0 (grey) to 2 (1: as it is); `contrast` 0 to 2 (1: as it is); `opacity` 0 to 1; `flip` `"horizontal"`, `"vertical"` or `"both"`; `crop` `[x, y, width, height]`, scaled back to the picture's size; `layer` a picture of yours drawn on top (a path like `MOD.asset("stars.png")`), with `layer_opacity`. Applies while `when()` is True; changes show after a restart.
+Changes one of the game's pictures in memory while the game loads it: nothing is copied. `tint` is a `"#rrggbb"` colour the picture is multiplied by; `brightness` -1 to 1 (0: as it is); `saturation` 0 (grey) to 3 (1: as it is); `contrast` 0 to 3 (1: as it is); `opacity` 0 to 1; `flip` `"horizontal"`, `"vertical"` or `"both"`; `crop` `[x, y, width, height]`, scaled back to the picture's size; `layer` a picture of yours drawn on top (a path like `MOD.asset("stars.png")`), with `layer_opacity`. Applies while `when()` is True; changes show after a restart.
+
+## Game images by name
+
+_From `SCModKit/scmk_37_images.rpy`._
+
+### `MOD.replace_image(name, picture=None, when=None, make=None) -> bool`
+
+Shows `picture` (a file path or a displayable) wherever the game shows its image `name` (the name used in `show` / `scene`, like `"image_some_event_frame"`).
+- `when`: a function; while it returns False the game's own image shows.
+- `make`: instead of `picture`, a function `make(game_image)` that builds yours from the game's (None if the game has no such image yet). It runs again each time the game defines the image anew.
+Calling it again for the same image adds a layer: `make` then gets your previous layer as its image.
+When two mods replace the same image, the first one registered keeps it and the other gets a quiet warning. Returns False if it can't be used.
+
+### `MOD.restore_image(name) -> bool`
+
+Gives the game its own image back (all your layers on it).
 
 ## Settings
 
@@ -252,6 +314,10 @@ A button that calls `fn()`.
 
 A row drawn by your own screen: `screen mymod_row(page, item, width)`. With a `key`, the value is saved like the others and Reset sets it back to `default`.
 
+### `page.value(key, default=None)`
+
+A value of yours saved with the settings but not shown on the page (a list the player builds elsewhere, for example). Read it with `page.get`, change it with `page.set`; Reset sets it back to `default`.
+
 ### `page.get(key)`
 
 A value of this page (or its default).
@@ -287,6 +353,22 @@ One of the kit's own texts in the player's language.
 ### `scmk.ui.restart()`
 
 Saves the settings and restarts the game.
+
+### `scmk.ui.panel() -> displayable`
+
+The game's own window background (a flat color if the game's file is missing), for your screens.
+
+### `scmk.ui.art(name, size, hover=False) -> displayable`
+
+One of the game's Modifications-menu pictures (`"button_primary"`, `"button_secondary"`, ...) at `size`, brighter with `hover=True`.
+
+### `scmk.ui.art_frame(name) -> displayable`
+
+The same picture as a frame that stretches with its content.
+
+### `scmk.ui.button_style() -> str`
+
+The style name for text on those buttons, in the game's font for every language.
 
 ## Screens
 
@@ -353,10 +435,48 @@ True on normal difficulty, False on hard or outside a playthrough.
 
 Saving is allowed here and now, by the game's rules (normal difficulty, not in a replay or a menu).
 
+## Gallery and the game's texts
+
+_From `SCModKit/scmk_57_gallery.rpy`._
+
+### `scmk.game.in_replay() -> bool`
+
+A gallery replay is running.
+
+### `scmk.game.replay_id() -> str or None`
+
+The id of the gallery entry that is replaying, or None.
+
+### `scmk.game.replay_hero`
+
+The heroine during a replay, or None. (`scmk.game.hero` is None in replays.)
+
+### `MOD.gallery_redirect(entry_id, label) -> bool`
+
+Makes the game's gallery entry `entry_id` play your `label` instead of the game's replay. `label=None` gives the entry its own label back. When two mods redirect the same entry, the first keeps it. Returns False if the entry or label doesn't exist.
+
+### `MOD.gallery_entry(entry, show=True, unlock=True, texts=None) -> bool`
+
+Adds your own entry to the game's gallery (`show=False` takes it out again). `entry` is a dict like the game's: `id` (start it with your mod id), `label`, `preview` (a picture), and the game's other keys if you need them.
+- `unlock`: the entry can be played without being seen in the story first.
+- `texts`: `{"en": {"title": "...", "hint": "..."}, "ru": {...}}`. Missing languages show English.
+
+### `MOD.game_texts(by_lang) -> None`
+
+Changes the game's own texts (the keys in its `translation` files), per language: `MOD.game_texts({"en": {"ui.some.key": "New text"}})`. The same as `"texts"` in `scmk.json`.
+
+## Pauses
+
+_From `SCModKit/scmk_63_speed.rpy`._
+
+### `scmk.pause(delay=None, hard=False, ...)`
+
+The same as `renpy.pause`, but never made shorter by the player's "long pauses" setting on the Game page. Use it where your pictures are timed to the pause. (Pauses in gallery replays are never shortened.)
+
 ## Data mods (scmk.json)
 
 _From `SCModKit/scmk_70_datamods.rpy`._
 
-### `scmk_json_check(text, known_events=None) -> (data, errors)`
+### `scmk.json_check(text, known_events=None) -> (data, errors)`
 
-Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it.
+Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)

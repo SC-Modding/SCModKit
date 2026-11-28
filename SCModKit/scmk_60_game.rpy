@@ -10,7 +10,7 @@
 #   Safety       crash help, a save before the error window   (scmk_61_crash.rpy)
 #   Saving       autosaves, quick save and load keys            (scmk_62_saves.rpy)
 #   Speed        start warning, long pauses                     (scmk_63_speed.rpy)
-#   Performance  picture memory, loading ahead, frame rate, power saving (here)
+#   Performance  picture memory, loading ahead, frame rate, power saving (here; measuring and the map in scmk_65_perf.rpy)
 
 init -900 python:
 
@@ -98,7 +98,8 @@ init -899 python:
         page.note(lambda: T("g_bug_note", key=scmk_key_bound_text("SCModKit.bugreport")))
         page.choice("scmk_g_bug_mode", lambda: T("g_bug_mode"),
                     [("ask", lambda: T("g_bug_ask")), ("auto", lambda: T("g_bug_auto")), ("off", lambda: T("g_bug_off"))],
-                    default="ask", at_once=True, tip=lambda: T("g_bug_mode_tip"))
+                    default="ask", at_once=True, tip=lambda: T("g_bug_mode_tip"),
+                    on_change=lambda v: v != "off" and _scmk_bug_hook_clicks())
         page.button(lambda: T("g_bug_open"), lambda: scmk_bug_open_folder())
 
         page.section(lambda: T("g_sec_saving"))
@@ -138,7 +139,8 @@ init -899 python:
         page.note(scmk_perf_text)
 
         page.section(lambda: T("g_sec_making"))
-        page.toggle("scmk_g_maker", lambda: T("g_maker"), default=False, at_once=True, tip=lambda: T("g_maker_tip"))
+        page.toggle("scmk_g_maker", lambda: T("g_maker"), default=False, at_once=True, tip=lambda: T("g_maker_tip"),
+                    on_change=lambda v: _scmk_maker_key_default(v))
         return page
 
     scmk.me.init(_scmk_game_page)

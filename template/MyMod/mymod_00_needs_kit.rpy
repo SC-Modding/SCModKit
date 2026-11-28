@@ -6,6 +6,9 @@ init -899 python:
     _MYMOD_NOTICE = {"shown": False}
 
     def _mymod_no_kit_notice(*args, **kwargs):
+        # after the main menu (or a running game) is up: they clear notices shown before them
+        if not renpy.get_screen("main_menu") and "hero" not in renpy.store.__dict__:
+            return
         if not _MYMOD_NOTICE["shown"]:
             _MYMOD_NOTICE["shown"] = True
             renpy.notify("My Mod needs SC Mod Kit: install it and tick it in Modifications.")

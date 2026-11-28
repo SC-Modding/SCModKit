@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.2.0)
+# SC Mod Kit by topic (0.3.0)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -62,13 +62,15 @@ MYMOD.warn("pictures missing")     # in the notice list at start, top of your pa
 def mymod_setup():                 # the player gets a notice, the game keeps running
     ...
 
-@MYMOD.guard                       # for callbacks and actions: an error is logged and warned once
-def mymod_on_start():
+@MYMOD.guard                       # for callbacks and actions: on an error it is logged, warned
+def mymod_on_start():              # and that function stays off
     ...
 config.start_callbacks.append(mymod_on_start)
+
+MYMOD.every_interaction(mymod_check)   # each time the game waits for the player; guarded, stops when your mod is off
 ```
 
-Check `MYMOD.enabled` before doing work in code that runs later.
+Check `MYMOD.enabled` before doing work in code that runs later. When the kit switches your mod off, it also takes back everything it set up for it: hooks, keys, swaps, replaced images and screens, gallery changes.
 
 The guard only covers code run through the kit. An error directly in `init python` still stops the game, so put your setup in a `@MYMOD.init` function.
 
@@ -94,7 +96,27 @@ MYMOD.swap_file("images/scenes/battle/attack_0_25.png", MYMOD.asset("battle/atta
 
 - The kit owns Ren'Py's one file-open hook (`config.file_open_callback`) and shares it, so swaps from several mods work together. It also chains a hook another mod set.
 - When two mods swap the same file, the first one registered wins. The other gets a warning on its page.
-- Pictures already shown keep their look until they're loaded again, so tell players the switch applies after a restart.
+- When `when()` changes, the kit drops those pictures from memory, so the new look shows the next time they're drawn.
+- `prefix=True` swaps every file whose path starts with the text you give: `MYMOD.swap_file("images/interface/chat_", scmk.BLANK, when=..., prefix=True)`. `scmk.BLANK` is an empty picture that comes with the kit.
+
+Change one of the game's pictures in memory, without a file of yours (colour, flip, crop, a layer on top):
+
+```python
+MYMOD.edit_picture("images/map/background.png", brightness=-0.2, tint="#a0b0ff",
+                   when=lambda: MYMOD.get("mymod_night"))
+```
+
+- Nothing is copied: the game's picture is changed while it loads. See [Pictures](../nocode/PICTURES.md) for every edit and its range.
+
+Replace one of the game's images by its name (the name in `show` and `scene`), not a file:
+
+```python
+MYMOD.replace_image("image_some_event_frame", MYMOD.asset("frame.webp"), when=lambda: MYMOD.get("mymod_on"))
+MYMOD.replace_image("image_other_frame", make=lambda game_image: Transform(game_image, zoom=1.1))
+```
+
+- `make` builds yours from the game's own image, again each time the game defines it anew while it runs.
+- `when` keeps the game's image while it returns False. `MYMOD.restore_image(name)` gives it back for good.
 
 ## Hooks
 
@@ -111,6 +133,9 @@ MYMOD.unwrap(Hero, "apply_status")          # off again
 - Every mod's hook runs; the newest first. `before=["OtherMod"]` / `after=["OtherMod"]` place yours. The Mods tab lists functions changed by more than one mod.
 - Methods, static and class methods, properties, store and Ren'Py functions.
 - If your hook raises, the kit switches that hook off, calls `original` instead, logs it and warns. Errors from inside `original` (the game's) pass through.
+- `MYMOD.call_original(Hero, "apply_status", hero, status)`: from your own code, call what lies under your hook (skip what your hook does).
+- `scmk.caller()` inside your hook: the frame of the code that called the hooked function, without the kit's frames (`scmk.caller().f_code.co_filename`).
+- An error from the game's code that only passes through your hook is reported as the game's error, with your mod named under "Check first" in the bug report.
 
 See [Hooks](HOOKS.md).
 
@@ -137,6 +162,23 @@ MYMOD.key("open", "K_SLASH", mymod_open, "Open my window")
 - Key names are Ren'Py's: `"K_F8"`, `"K_SLASH"`, `"K_a"`, `"shift_K_F8"`, `"ctrl_K_s"`.
 - When two mods want the same key, the first in load order keeps it. The other gets no key until the player picks one on the **Keys** page, where the clash is shown.
 - Keys the game or a mod without the kit put in `config.keymap` are reported there too, except Ren'Py's developer-only keys.
+- `when=fn`: the key only works while `fn()` is True (in a replay, while your screen shows); otherwise the key does what it did without your mod.
+
+## Gallery and replays
+
+```python
+scmk.game.in_replay()                         # a gallery replay is running
+scmk.game.replay_id()                         # which entry, or None
+scmk.game.replay_hero                         # the heroine in a replay (scmk.game.hero is None there)
+MYMOD.gallery_redirect("some_entry", "mymod_label")    # the entry plays your label; None gives it back
+MYMOD.gallery_entry({"id": "MyMod_scene", "label": "mymod_scene", "preview": MYMOD.asset("preview.webp")},
+                    texts={"en": {"title": "My scene", "hint": "What it shows"}})
+MYMOD.game_texts({"en": {"ui.some.key": "New text"}})  # the game's own texts, per language
+scmk.pause(2.0, hard=True)                    # renpy.pause, never shortened by the player's "long pauses"
+```
+
+- The game's gallery reads its list when it opens: a redirect shows the next time it opens, a new entry after a restart.
+- The player's "long pauses" setting never shortens pauses in replays.
 
 ## Settings
 
@@ -146,9 +188,10 @@ page.toggle("mymod_fast", "Fast mode", default=False)
 page.toggle("mymod_a", "Option A", half=True, show_if="mymod_fast")   # two half-width toggles share a row
 page.slider("mymod_power", "Power", 0, 100, step=5, default=20)
 page.choice("mymod_side", "Side", [("l", "Left"), ("r", "Right")], default="l")
-page.note("Changes apply after a restart.")      # color "dim", "warn" or "#hex"
+page.note("Read this first.")                   # color "dim", "warn" or "#hex"
 page.section("Experimental")                     # a heading that groups the rows below it
 page.button("Do something", mymod_action)
+page.value("mymod_seen", default=[])            # saved with the settings, no row; Reset clears it
 
 if MYMOD.get("mymod_fast"):
     ...
@@ -156,11 +199,11 @@ MYMOD.open_settings()                            # open the window on your page
 ```
 
 - Values are saved in `persistent` under the key you give, so use your prefix.
-- `at_once=True` marks a setting that applies without a restart. Use `on_change=fn` to apply it.
+- `at_once=True` marks a setting that applies without a restart. Use `on_change=fn` to apply it. The others show "after restart" on the page.
 - `tip="..."` on a toggle, slider, choice or button shows that line at the bottom of the window while the mouse is on the row. Use it to say what a setting does.
 - Your tab starts with your mod's version, author and description. The description is the second paragraph of your `README.txt` (the first if it's long). Every mod on the kit gets a tab, even without settings.
 - The window opens from your mod's **Options** button in the game's Modifications menu, or from a key you bind to `MYMOD.open_settings`.
-- Every page gets a **Reset to defaults** button by itself. It clears the saved values and calls each `on_change` with the default.
+- Every page gets a **Reset to defaults** button by itself. It clears the saved values and calls the `on_change` of each setting it changes, with the default.
 
 ## What players see
 

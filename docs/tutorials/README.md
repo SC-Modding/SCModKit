@@ -8,7 +8,7 @@ Step by step, with pictures, from installing the kit to a coded mod with its own
 | 2 | [Your first picture pack](02_PICTURE_PACK.md): make a mod in the game, find a picture, replace it, switch it on and off | people who draw or edit | no | 20 min |
 | 3 | [Change the game's texts](03_CHANGE_TEXTS.md): find a text, change it, in your language | translators, writers | no | 10 min |
 | 4 | [Rules and numbers with the Mod Maker](04_RULES_AND_NUMBERS.md): a balance mod with a slider, made in the desktop app | anyone with an idea for the game's balance | no | 30 min |
-| 5 | [Second Wind: your first coded mod](../code/TUTORIAL.md): the same mod without code, then in code | new coders | yes | 1 hour |
+| 5 | [Second Wind: your first coded mod](05_SECOND_WIND.md): the same mod without code, then in code | new coders | yes | 1 hour |
 | 6 | [Battle Journal: a bigger coded mod](06_BATTLE_JOURNAL.md): events, save data, a key, a button on the map, your own window, two languages | coders | yes | 1 to 2 hours |
 
 Then: [Sharing your mod](../nocode/SHARING.md). Words you don't know: the [glossary](../GLOSSARY.md). Stuck: [troubleshooting](../TROUBLESHOOTING.md).

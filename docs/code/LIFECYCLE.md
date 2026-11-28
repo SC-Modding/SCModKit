@@ -43,7 +43,18 @@ game start
 - Within one init number, files run in the order of their names (all mods together), so don't rely on running before another mod at the same number.
 - Code at init below -900 runs before the kit: `scmk` doesn't exist yet.
 - An error directly in `init python` stops the whole game at start. Put your setup in an `@MYMOD.init` function: an error there switches only your mod off.
-- Keys, file swaps and events added later than init still work: the kit applies them as they come.
+- Keys, file swaps, replaced images and screens and events added after init (from init 1000, or while playing) still work: the kit applies them as they come.
+
+## Who wins when two mods want the same thing
+| what | who wins | the other mod |
+|---|---|---|
+| hooks (`MOD.wrap`) | all run, the newest first; `before=` / `after=` set the order, and it holds when more hooks come later | runs too |
+| keys (`MOD.key`) | the first in load order | gets no key until the player picks one on the Keys page |
+| file swaps, picture edits, replaced images (`swap_file`, `edit_picture`, `replace_image`) | the first registered | a quiet warning, the game's or the first mod's picture shows |
+| replaced screens (`replace_screen`), gallery entries (`gallery_redirect`) | the first registered | a warning |
+| events (`MOD.on`) | all run, in the order they were added (load order) | runs too |
+
+When a mod is switched off (after an error, or a kit version it can't run on), the kit takes back all of the above for it.
 
 ## The kit window and notices
 - Each mod on the kit gets a tab (its version, author, the description from its README, its settings).
@@ -52,7 +63,7 @@ game start
 ## Saves
 - Settings (`persistent`) are shared by every playthrough; save data goes in each save.
 - The kit saves only plain values for mods, so a save still loads when a mod is removed.
-- The kit's autosaves happen on the map, on normal difficulty only (the game has no saves on hard).
+- The kit's autosaves happen on the map, on the daily report after sleeping and when leaving (main menu, quit), on normal difficulty only (the game has no saves on hard).
 
 ## Errors while playing
 With crash help on (the default), an error in a mod's file shows the kit's window: which mod, a crash save, keep playing or turn the mod off. An error in the game's own code shows "The game had a problem", with a bug report for the game's creator (one text file: the error, the player's last steps, what was on screen as text, the mods that are on; no screenshots), unless the player chose no reports: then Ren'Py's usual error screen. Mods don't need to do anything for this.

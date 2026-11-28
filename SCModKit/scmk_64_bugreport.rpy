@@ -11,7 +11,7 @@
 #
 # A report is made only with the player's yes: when the game itself has an error,
 # crash help asks first (or, if the player chose so on the Game page, makes it by
-# itself, or never); or the player presses the report key (F12 by default). It is
+# itself, or never); or the player presses the report key (Shift + F12 by default). It is
 # one text file in the game folder's bug_reports, written for the developer to fix it:
 #   at the top, only what's needed: the problem (or the error in one line), the script
 #   position and screens, day and difficulty, any picture the game can't find, short
@@ -22,7 +22,7 @@
 #   is copied), the error in full, and only the errors and warnings of the mods' logs.
 # Against false reports: a "Check first" list names what may cause it instead of the game (mods that change
 #   pictures on screen, numbers, rules or functions, a mod's own screen open, a save from an older version, the
-#   console used); the same error is one report a session; F12 needs the player's own words.
+#   console used); the same error is one report a session; the report key needs the player's own words.
 # The player's folder and user names are taken out. Nothing is sent: the player
 # sends the file.
 
@@ -99,7 +99,7 @@ init -900 python:
 
     # ---- the steps, in the words a developer would use to make it happen again ------------
     def _scmk_bug_parts(s):
-        # a click's words and action (older steps kept them only in "text")
+        # a click's words and action (steps made from text alone keep them only in "text")
         if "words" in s or "act" in s:
             return s.get("words") or "", s.get("act") or ""
         text = s.get("text", "")
@@ -407,20 +407,18 @@ init -900 python:
 
     def _scmk_bug_hook_load():
         # which save is loaded, and the game version it was made in (from the save's own record)
-        orig = renpy.load
-        if getattr(orig, "_scmk_bug", False):
+        if SCMK_BUG.get("load_hooked"):
             return
 
-        def load(filename, *args, **kwargs):
+        def scmk_note_load(original, filename, *args, **kwargs):
             try:
                 j = renpy.slot_json(filename) or {}
                 SCMK_BUG["loaded"] = {"slot": filename, "version": j.get("_version")}
             except Exception:
                 pass
-            return orig(filename, *args, **kwargs)
+            return original(filename, *args, **kwargs)
 
-        load._scmk_bug = True
-        renpy.load = load
+        SCMK_BUG["load_hooked"] = scmk.me.wrap(renpy, "load", scmk_note_load)
 
     def _scmk_bug_mod_screens_open(showing):
         # [(screen, folder, name)]: mods' own screens that are open. A small screen a mod only attaches to a
@@ -450,8 +448,8 @@ init -900 python:
         pics = [l[len("picture "):].split("   MISSING")[0] for _, ls in info.get("onscreen") or [] for l in ls
                 if l.startswith("picture ")]
         for p in pics:
-            for table in (SCMK_SWAPS, SCMK_PIC_EDITS):
-                e = table.get(p)
+            for find in (_scmk_swap_find, SCMK_PIC_EDITS.get):
+                e = find(p)
                 if not e:
                     continue
                 mod, when = e[0], e[2]
@@ -467,6 +465,9 @@ init -900 python:
         for h in SCMK_HOOKS:
             if h.active and h.mod != kit:
                 what.setdefault(names.get(h.mod, h.mod), set()).add("game functions")
+        for e in SCMK_IMAGES.values():
+            if e.active and e.mod.enabled and e.installed is not None and e.mod.id != kit:
+                what.setdefault(names.get(e.mod.id, e.mod.id), set()).add("game pictures")
         for m, _n in SCMK_DATA.get("numbers", []):
             if m.enabled:
                 what.setdefault(m.name, set()).add("game numbers")
@@ -510,8 +511,10 @@ init -900 python:
             _scmk_bug_texts(c, out, depth + 1)
 
     def _scmk_bug_click(button):
+        if scmk_bug_mode() == "off":
+            return
         try:
-            if set(renpy.get_showing_tags("screens")) & (set(SCMK_KIT_WINDOWS) | {"scmk_crash", "scmk_bug_form"}):
+            if set(renpy.get_showing_tags("screens")) & set(SCMK_KIT_WINDOWS):
                 return                              # the kit's own windows are not the player's steps
         except Exception:
             pass
@@ -603,7 +606,7 @@ init -900 python:
         out = []
         seen_pics = set()
         total = [0]
-        skip = set(SCMK_KIT_WINDOWS) | {"scmk_crash"}
+        skip = set(SCMK_KIT_WINDOWS)
 
         def walk(d, texts, pics, depth, ids):
             if d is None or depth > 40 or id(d) in ids:
@@ -844,14 +847,15 @@ init -900 python:
         renpy.restart_interaction()
 
 init -899 python:
-    scmk.me.key("bugreport", "K_F12", lambda: scmk_bug_key(), lambda: scmk_t("key_bugreport"))
+    scmk.me.key("bugreport", "shift_K_F12", lambda: scmk_bug_key(), lambda: scmk_t("key_bugreport"))
     SCMK_IN_BUG_WRONG = DictInputValue(SCMK_BUG_FORM, "wrong", default=True, returnable=False)
     SCMK_IN_BUG_EXPECT = DictInputValue(SCMK_BUG_FORM, "expect", default=False, returnable=False)
     SCMK_IN_BUG_HOW = DictInputValue(SCMK_BUG_FORM, "how", default=False, returnable=False)
 
 init 1000 python:
     try:
-        _scmk_bug_hook_clicks()
+        if scmk_bug_mode() != "off":             # with reports off, the game's buttons are left alone
+            _scmk_bug_hook_clicks()
     except Exception as _e:
         scmk.log("bug reports: clicks not recorded: {}".format(_e))
     try:

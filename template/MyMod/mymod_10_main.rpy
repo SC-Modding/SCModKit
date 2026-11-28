@@ -11,7 +11,7 @@
 init 10 python:
 
     if MYMOD_KIT:
-        MYMOD = scmk.register("MyMod", version="0.1.0", game=">=0.15")
+        MYMOD = scmk.register("MyMod", version="0.1.0", game=">=0.15", kit=">=0.3")
 
         def mymod_hello():
             # what the key does (defined before setup, which runs at once)
@@ -25,7 +25,7 @@ init 10 python:
             page.toggle("mymod_hello", MYMOD.text("greet"), default=True, at_once=True)
 
             # a key; the player can change it on the kit's Keys page
-            MYMOD.key("hello", "K_F6", mymod_hello, MYMOD.text("greet"))
+            MYMOD.key("hello", "K_n", mymod_hello, MYMOD.text("greet"))
 
             # an example hook, off: it would log every status the heroine gets.
             # def mymod_apply_status(original, self, status):

@@ -24,6 +24,14 @@
 ## One of the kit's own texts in the player's language.
 ## api: scmk.ui.restart()
 ## Saves the settings and restarts the game.
+## api: scmk.ui.panel() -> displayable
+## The game's own window background (a flat color if the game's file is missing), for your screens.
+## api: scmk.ui.art(name, size, hover=False) -> displayable
+## One of the game's Modifications-menu pictures (`"button_primary"`, `"button_secondary"`, ...) at `size`, brighter with `hover=True`.
+## api: scmk.ui.art_frame(name) -> displayable
+## The same picture as a frame that stretches with its content.
+## api: scmk.ui.button_style() -> str
+## The style name for text on those buttons, in the game's font for every language.
 ## api-skip: MOD.tab_screen, scmk.ui
 
 init -900 python:
@@ -60,6 +68,7 @@ init -900 python:
 
     def scmk_close():
         SCMK_UI["catch"] = None
+        scmk_save_later()
         renpy.hide_screen("scmk_window")
         renpy.restart_interaction()
 
@@ -69,10 +78,6 @@ init -900 python:
 
     def scmk_catch(full):
         SCMK_UI["catch"] = full
-        renpy.restart_interaction()
-
-    def scmk_catch_done(result=None):
-        SCMK_UI["catch"] = None
         renpy.restart_interaction()
 
     SCMKMod.open_settings = lambda self: scmk_open(self.id)
@@ -92,11 +97,7 @@ init -900 python:
                 continue
             if getattr(persistent, item.key, None) is not None:
                 setattr(persistent, item.key, None)
-                if item.on_change is not None:
-                    try:
-                        item.on_change(item.default)
-                    except Exception as e:
-                        page.mod.log("ERROR in on_change of {}: {}".format(item.key, e))
+                _scmk_on_change(page, item, item.default)
         renpy.save_persistent()
         page.mod.log("settings reset to defaults")
         renpy.restart_interaction()
@@ -249,11 +250,15 @@ init -900 python:
         return out
 
     class SCMKUI(object):
-        # the window's public functions (the scmk_* names stay for older mods)
+        # the window's public functions
         open = staticmethod(lambda tab=None: scmk_open(tab))
         close = staticmethod(lambda: scmk_close())
         text = staticmethod(lambda name, **kw: scmk_t(name, **kw))
         restart = staticmethod(lambda: scmk_restart())
+        panel = staticmethod(lambda: scmk_panel())
+        art = staticmethod(lambda name, size, hover=False: scmk_art(name, size, hover))
+        art_frame = staticmethod(lambda name: scmk_art_frame(name))
+        button_style = staticmethod(lambda: scmk_btn_style())
 
     SCMKKit.ui = SCMKUI()
 
@@ -293,7 +298,9 @@ screen scmk_row_toggle(page, item, width):
             yalign 0.5
             spacing 14
             add scmk_art("checkbox_on" if page.get(item.key) else "checkbox_off", (30, 30)) yalign 0.5
-            text scmk_lbl(item.label) size (20 if item.half else 22) color "#e2d6c4" yalign 0.5
+            text scmk_lbl(item.label) size (20 if item.half else 22) color "#e2d6c4" yalign 0.5 substitute False
+            if not item.at_once:
+                text scmk_t("after_restart") size 15 color "#8a7f70" yalign 0.5
 
 screen scmk_row_choice(page, item, width):
     style_prefix "scmk"
@@ -304,8 +311,14 @@ screen scmk_row_choice(page, item, width):
         hover_background scmk_art("row_normal", (width, 42), True)
         action Function(scmk_cycle, page, item)
         tooltip scmk_lbl(item.tip)
-        text scmk_lbl(item.label) size 22 color "#e2d6c4" xpos 14 yalign 0.5
-        text scmk_choice_label(page, item) size 22 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5
+        hbox:
+            xpos 14
+            yalign 0.5
+            spacing 14
+            text scmk_lbl(item.label) size 22 color "#e2d6c4" yalign 0.5 substitute False
+            if not item.at_once:
+                text scmk_t("after_restart") size 15 color "#8a7f70" yalign 0.5
+        text scmk_choice_label(page, item) size 22 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5 substitute False
 
 screen scmk_row_slider(page, item, width):
     style_prefix "scmk"
@@ -318,12 +331,17 @@ screen scmk_row_slider(page, item, width):
         hbox:
             yalign 0.5
             spacing 14
-            text scmk_lbl(item.label) size 22 color "#e2d6c4" yalign 0.5 xsize int(width * 0.42)
+            vbox:
+                yalign 0.5
+                xsize int(width * 0.42)
+                text scmk_lbl(item.label) size 22 color "#e2d6c4" substitute False
+                if not item.at_once:
+                    text scmk_t("after_restart") size 15 color "#8a7f70"
             bar value SCMKSliderValue(page, item) xsize int(width * 0.38) ysize 16 yalign 0.5:
                 left_bar Solid("#c99a52")
                 right_bar Solid("#2a221c")
                 thumb Solid("#ffc866", xsize=6)
-            text item.fmt.format(page.get(item.key)) size 22 color "#ffc866" yalign 0.5
+            text item.fmt.format(page.get(item.key)) size 22 color "#ffc866" yalign 0.5 substitute False
 
 screen scmk_about(mod, width):
     style_prefix "scmk"
@@ -354,12 +372,12 @@ screen scmk_page(page, width):
             elif row.kind == "choice":
                 use scmk_row_choice(page, row, width)
             elif row.kind == "note":
-                text scmk_lbl(row.label) size 16 color scmk_color(row.color) xsize width
+                text scmk_lbl(row.label) size 16 color scmk_color(row.color) xsize width substitute False
             elif row.kind == "section":
                 null height 6
-                text scmk_lbl(row.label) size 21 color "#ffc866"
+                text scmk_lbl(row.label) size 21 color "#ffc866" substitute False
             elif row.kind == "button":
-                textbutton scmk_lbl(row.label) action Function(row.fn) tooltip scmk_lbl(row.tip) text_size 20
+                textbutton scmk_lbl(row.label) action Function(row.fn) tooltip scmk_lbl(row.tip) text_size 20 substitute False
             elif row.kind == "custom":
                 use expression row.screen pass (page, row, width)
         if page.defaults:

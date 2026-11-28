@@ -6,7 +6,12 @@
 # - The start warning: the game shows it for 10 seconds that can't be clicked
 #   away. With the switch on, the same warning shows and a click goes on.
 # - Long pauses: the game's pauses that can't be clicked through (hard pauses,
-#   mostly battle playback) get shorter, down to 25%.
+#   mostly battle playback) get shorter, down to 25%. Not in gallery replays,
+#   and not for scmk.pause (mods whose pictures are timed to a pause).
+
+## api-section: Pauses
+## api: scmk.pause(delay=None, hard=False, ...)
+## The same as `renpy.pause`, but never made shorter by the player's "long pauses" setting on the Game page. Use it where your pictures are timed to the pause. (Pauses in gallery replays are never shortened.)
 
 init -900 python:
 
@@ -20,7 +25,8 @@ init -900 python:
 
     def _scmk_pause(original, *args, **kwargs):
         pct = scmk_get("scmk_g_pauses", 100)
-        if pct < 100 and kwargs.get("hard"):
+        # never in a gallery replay (mods time their pictures to those pauses), nor for scmk.pause
+        if pct < 100 and kwargs.get("hard") and not SCMK_PAUSE["exact"] and not getattr(renpy.store, "_in_replay", None):
             f = max(25, pct) / 100.0
             if args and isinstance(args[0], (int, float)) and args[0]:
                 args = (args[0] * f,) + tuple(args[1:])
@@ -28,7 +34,17 @@ init -900 python:
                 kwargs["delay"] = kwargs["delay"] * f
         return original(*args, **kwargs)
 
-    SCMK_PAUSE = {"hooked": False}
+    SCMK_PAUSE = {"hooked": False, "exact": 0}
+
+    def _scmk_exact_pause(*args, **kwargs):
+        # renpy.pause, never made shorter by the player's "long pauses" setting
+        SCMK_PAUSE["exact"] += 1
+        try:
+            return renpy.pause(*args, **kwargs)
+        finally:
+            SCMK_PAUSE["exact"] -= 1
+
+    SCMKKit.pause = lambda self, *args, **kwargs: _scmk_exact_pause(*args, **kwargs)
 
     def _scmk_pause_install(*args):
         # the hook goes in only once a player shortens pauses, so at 100% Ren'Py's pause is untouched

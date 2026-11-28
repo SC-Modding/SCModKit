@@ -97,7 +97,7 @@ A list of rows, shown in this order on your page:
 Every row can also have:
 - `"tip"`: one line shown at the bottom of the window while the mouse is on the row. Use it to say what the setting does.
 - `"show_if": "mymod_on"`: the row shows only while that switch is on (`"!mymod_on"`: while it's off).
-- `"at_once": false`: for settings that only work after a restart (pictures, numbers). Default `true`.
+- `"at_once": false`: for settings that only work after a restart. The page then marks them "after restart". Default `true`, except the `"switch"` of `"numbers"` or `"pictures"`, which is `false` by itself.
 
 **Names**: letters, digits and `_`. Start them with your mod's id (`quickfights_power`), because players' settings for every mod are kept together and two mods using `power` would share it.
 
@@ -166,7 +166,7 @@ The game has hundreds of numbers, written in CAPITALS: pause lengths, costs, cha
 ```
 
 - `"switch"` (optional): the numbers only change while that switch is on.
-- The values are set when the game starts, so changes need a restart. Mark the switch `"at_once": false` so players know.
+- The values are set when the game starts, so changes need a restart. The switch is marked "after restart" on the page by itself.
 - Some numbers are only read once when the game starts, and others are copied into other values early; changing those may do nothing. Try it, and check your log: it lists every number it changed, with the old value.
 
 **Where to find the names**: your game index. Run once, with your game's folder:

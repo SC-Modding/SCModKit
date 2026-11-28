@@ -133,9 +133,39 @@ def scan_files(folder, hashes=True):
     return out
 
 
+def _scan_scmk_json(full, folder, uses, replaces):
+    # a mod without code: the game's numbers it sets, the pictures it links or edits, its picture pack
+    import json
+    try:
+        data = json.loads(_read(full, "utf-8-sig"))
+    except Exception:
+        return
+    if not isinstance(data, dict):
+        return
+    nums = data.get("numbers")
+    if isinstance(nums, dict):
+        uses["store"].update(k for k in nums if k != "switch" and not k.startswith("_"))
+    pics = data.get("pictures")
+    if pics is True:
+        pics = {}
+    if isinstance(pics, dict):
+        for part in ("link", "edit"):
+            if isinstance(pics.get(part), dict):
+                uses["file"].update(k for k in pics[part] if not k.startswith("_"))
+        sub = str(pics.get("folder", "images")).strip("/")
+        pack = os.path.join(folder, "assets", os.path.basename(os.path.normpath(folder)), sub)
+        for r, _ds, fs in os.walk(pack):
+            for fn in fs:
+                if fn.lower().endswith(DATA_EXT):
+                    rel = os.path.relpath(os.path.join(r, fn), pack).replace("\\", "/")
+                    replaces.add(sub + "/" + rel)
+
+
 def scan_mod(folder):
-    """What a mod uses: hooks, labels, replay ids, file names; and the game files it replaces."""
-    uses = {"hook": set(), "label": set(), "replay": set(), "file": set(), "store": set()}
+    """What a mod uses: hooks, labels, replay ids, file names, images and screens by name; and the game files it
+    replaces. Reads its .rpy files and its scmk.json."""
+    uses = {"hook": set(), "label": set(), "replay": set(), "file": set(), "store": set(), "image": set(),
+            "screen": set()}
     replaces = set()
     for r, ds, fs in os.walk(folder):
         ds[:] = [d for d in ds if d not in SKIP_DIRS and d != ".git"]
@@ -152,8 +182,15 @@ def scan_mod(folder):
                 uses["label"].update(re.findall(r"^\s*(?:call|jump)\s+([A-Za-z_][\w.]*)", t, re.M))
                 uses["label"].update(re.findall(r"has_label\(\s*[\"']([\w.]+)[\"']", t))
                 uses["replay"].update(re.findall(r"has_replay\(\s*[\"'](\w+)[\"']", t))
+                uses["replay"].update(re.findall(r"gallery_redirect\(\s*[\"'](\w+)[\"']", t))
+                uses["image"].update(re.findall(r"(?:replace|restore)_image\(\s*[\"']([\w .-]+)[\"']", t))
+                uses["screen"].update(re.findall(r"(?:attach|replace)_screen\(\s*[\"'](\w+)[\"']", t))
+                uses["file"].update(f for f in re.findall(r"(?:swap_file|edit_picture)\(\s*[\"']([^\"']+)[\"']", t)
+                                    if "{" not in f)
                 uses["file"].update(f for f in re.findall(r"[\"']((?:images|audio|sound|music|gui)/[^\"']+\.\w+)[\"']", t)
                                     if "{" not in f)
+            elif fn == "scmk.json":
+                _scan_scmk_json(full, folder, uses, replaces)
             elif fn.lower().endswith(DATA_EXT) and rel.split("/")[0] in ("images", "audio", "sound", "music", "gui"):
                 replaces.add(rel)
     return uses, replaces
@@ -224,6 +261,14 @@ def main():
         for l in sorted(uses["label"]):
             if l not in new_s["label"] and not l.startswith(".") and l in old_s["label"]:
                 w("  label not in the new game: " + l)
+                problems += 1
+        for name in sorted(uses["image"]):
+            if name in old_s["image"] and name not in new_s["image"]:
+                w("  image it replaces is not in the new game: " + name)
+                problems += 1
+        for name in sorted(uses["screen"]):
+            if name in old_s["screen"] and name not in new_s["screen"]:
+                w("  screen it attaches to or replaces is not in the new game: " + name)
                 problems += 1
         for rid in sorted(uses["replay"]):
             if not re.search(r"[\"']id[\"']\s*:\s*[\"']{}[\"']".format(re.escape(rid)), new_text):

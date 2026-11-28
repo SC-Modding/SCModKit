@@ -23,15 +23,28 @@
 init -900 python:
 
     SCMK_CRASH = {"prev": None, "seen": {}}
+    SCMK_PATH_FOLDER = {}       # file name -> mod folder or None (mods don't change while the game runs)
+
+    def _scmk_engine_file(f):
+        # Ren'Py's own files and Python's: neither the game's nor a mod's
+        return f.startswith(("renpy/", "common/", "lib/", "<")) or "/renpy/" in f or "/lib/python" in f
 
     def _scmk_path_folder(fn):
         # the enabled mod folder a file belongs to, or None (the game, Ren'Py)
         if not fn:
             return None
         f = str(fn).replace("\\", "/")
-        if f.startswith(("renpy/", "common/", "<")) or "/renpy/" in f:
-            return None
-        for folder, meta in scmk.active_mods().items():
+        if f in SCMK_PATH_FOLDER:
+            return SCMK_PATH_FOLDER[f]
+        found = None
+        if not _scmk_engine_file(f):
+            found = _scmk_path_folder_find(f)
+        SCMK_PATH_FOLDER[f] = found
+        return found
+
+    def _scmk_path_folder_find(f):
+        active = scmk.active_mods()
+        for folder, meta in active.items():
             root = meta.get("path", "").replace("\\", "/").rstrip("/")
             if not root:
                 continue
@@ -44,21 +57,52 @@ init -900 python:
                         return folder
                 except Exception:
                     pass
+        # a script compiled into a mod's archive (.rpa) has no file of its own on disk
+        names = (f, f + "c", f[:-4] + ".rpyc") if f.endswith(".rpy") else (f,)
+        try:
+            archives = renpy.loader.archives
+        except Exception:
+            archives = ()
+        for afn, index in archives:
+            a = str(afn).replace("\\", "/")
+            if not any(n in index for n in names):
+                continue
+            for folder, meta in active.items():
+                root = meta.get("path", "").replace("\\", "/").rstrip("/")
+                if root and a.startswith(root + "/"):
+                    return folder
         return None
 
-    def scmk_blame(filenames):
-        # the mod to tell the player about, from the files of a traceback (outermost first).
-        # The innermost file that is a mod's; when the error is in the game's code but a mod
-        # (other than the kit) called it, that mod.
-        folders = [_scmk_path_folder(f) for f in filenames]
-        if not folders:
-            return None
-        if folders[-1]:
-            return folders[-1]
+    _SCMK_PASS_FRAMES = ("call", "hooked", "hooked_cls", "fget", "original")
+
+    def scmk_blame(frames):
+        # the mod to tell the player about, from a traceback (outermost first): file names, or
+        # (file name, function name). The innermost frame that isn't Ren'Py's decides:
+        # - in a mod's code: that mod;
+        # - in the game's code, called straight from a mod's code: that mod (it called the game);
+        # - in the game's code, reached through a hook (the kit's chain: the mod called `original`):
+        #   the game's own error (None). The mods with hooks are named in the bug report's "Check first".
+        norm = []
+        for fr in frames:
+            if isinstance(fr, (tuple, list)):
+                norm.append((str(fr[0]).replace("\\", "/"), fr[1] if len(fr) > 1 else None))
+            else:
+                norm.append((str(fr).replace("\\", "/"), None))
         kit = scmk.me.folder
-        for f in reversed(folders):
-            if f and f != kit:
-                return f
+        via_hook = seen_game = False
+        for f, name in reversed(norm):
+            if _scmk_engine_file(f):
+                continue
+            folder = _scmk_path_folder(f)
+            if kit and folder == kit and (name in _SCMK_PASS_FRAMES or (name is None and seen_game)):
+                via_hook = True
+                continue
+            if folder is None:
+                if via_hook:
+                    return None
+                seen_game = True
+                continue
+            return None if via_hook else folder
         return None
 
     def scmk_mod_name(folder):
@@ -67,14 +111,27 @@ init -900 python:
                 return m.name
         return scmk.active_mods().get(folder, {}).get("name") or folder
 
-    def _scmk_te_files(te):
+    def _scmk_te_frames(te):
+        # [(file name, function name)] of a traceback, outermost first
         out = []
         try:
             for fr in te.stack:
-                out.append(getattr(fr, "filename", None))
+                fn = getattr(fr, "filename", None)
+                if fn:
+                    out.append((fn, getattr(fr, "name", None)))
         except Exception:
             pass
-        return [f for f in out if f]
+        return out
+
+    def _scmk_te_files(te):
+        return [f for f, n in _scmk_te_frames(te)]
+
+    def _scmk_hide(name):
+        # Ren'Py's own hide_screen, under any mod's hook on renpy.hide_screen (a mod may keep its screen up)
+        try:
+            renpy.display.screen.hide_screen(name)
+        except AttributeError:
+            renpy.hide_screen(name)
 
     def _scmk_crash_save():
         if not scmk_get("scmk_g_crash_save", True) or not scmk_can_save(in_menu_ok=True):
@@ -86,24 +143,29 @@ init -900 python:
             scmk.log("crash save failed: {}".format(e))
             return False
 
+    SCMK_SCREEN_FOLDERS = {}     # mod folder -> names of its screens, made once (screens are all defined at start)
+
     def scmk_mod_screens(folder):
         # names of the screens defined in a mod's files
-        out = set()
-        try:
-            for (name, variant), scr in renpy.renpy.display.screen.screens.items():
-                loc = getattr(scr, "location", None) or getattr(getattr(scr, "ast", None), "location", None)
-                if loc and _scmk_path_folder(loc[0]) == folder:
-                    out.add(name)
-        except Exception as e:
-            scmk.log("crash help: could not list screens: {}".format(e))
-        return sorted(out)
+        if not SCMK_SCREEN_FOLDERS:
+            try:
+                for (name, variant), scr in renpy.display.screen.screens.items():
+                    loc = getattr(scr, "location", None) or getattr(getattr(scr, "ast", None), "location", None)
+                    f = _scmk_path_folder(loc[0]) if loc else None
+                    if f:
+                        SCMK_SCREEN_FOLDERS.setdefault(f, set()).add(name)
+            except Exception as e:
+                scmk.log("crash help: could not list screens: {}".format(e))
+                return []
+            SCMK_SCREEN_FOLDERS.setdefault(None, set())
+        return sorted(SCMK_SCREEN_FOLDERS.get(folder, ()))
 
     def _scmk_hide_mod_screens(folder):
         # Keep playing: a screen of that mod that fails would fail again at once, so it goes away
         hidden = []
         for name in scmk_mod_screens(folder):
             if renpy.get_screen(name):
-                renpy.hide_screen(name)
+                _scmk_hide(name)
                 hidden.append(name)
         if hidden:
             scmk.log("crash help: hid the screens of {}: {}".format(folder, ", ".join(hidden)))
@@ -117,15 +179,27 @@ init -900 python:
         last = str(game[-1]).replace("\\", "/")
         hidden = []
         try:
-            for (name, variant), scr in renpy.renpy.display.screen.screens.items():
+            for (name, variant), scr in renpy.display.screen.screens.items():
                 loc = getattr(scr, "location", None) or getattr(getattr(scr, "ast", None), "location", None)
                 if loc and str(loc[0]).replace("\\", "/") == last and renpy.get_screen(name):
-                    renpy.hide_screen(name)
+                    _scmk_hide(name)
                     hidden.append(name)
         except Exception as e:
             scmk.log("crash help: could not hide screens: {}".format(e))
         if hidden:
             scmk.log("crash help: hid {} (from {})".format(", ".join(hidden), last))
+
+    def _scmk_screens_undo(mod):
+        # a mod switched off while the game runs: its screens go away
+        try:
+            if renpy.game.context().init_phase:
+                return
+        except Exception:
+            return
+        if mod.folder and mod is not scmk.me:
+            _scmk_hide_mod_screens(mod.folder)
+
+    SCMK_UNDO.append(_scmk_screens_undo)
 
     def _scmk_turn_off(folder):
         scmk.log("crash help: turning off {} and restarting".format(folder))
@@ -144,8 +218,7 @@ init -900 python:
         try:
             if not scmk_get("scmk_g_crash", True) or renpy.game.context().init_phase:
                 return usual()
-            files = _scmk_te_files(te)
-            folder = scmk_blame(files)
+            folder = scmk_blame(_scmk_te_frames(te))
             scmk.log("error: {}  (from {})".format(te, folder or "the game"))
             if folder is None:
                 if scmk_bug_mode() == "off":
@@ -159,7 +232,7 @@ init -900 python:
             # come while a screen was half built), a new context, the other layers cleared
             renpy.renpy.ui.reset()
             choice = renpy.game.invoke_in_new_context(
-                renpy.renpy.display.error.call_exception_screen, "scmk_crash", mod=scmk_mod_name(folder),
+                renpy.display.error.call_exception_screen, "scmk_crash", mod=scmk_mod_name(folder),
                 saved=saved, can_keep=can_keep, again=SCMK_CRASH["seen"][key] > 3)
             scmk.log("crash help: player chose {}".format(choice))
             if choice == "keep" and can_keep:
@@ -199,7 +272,7 @@ init -900 python:
         while True:
             renpy.renpy.ui.reset()
             choice = renpy.game.invoke_in_new_context(
-                renpy.renpy.display.error.call_exception_screen, "scmk_crash", mod=None, saved=saved,
+                renpy.display.error.call_exception_screen, "scmk_crash", mod=None, saved=saved,
                 can_keep=can_keep, again=SCMK_CRASH["seen"][key] > 3, game=True, mods=others, reported=reported,
                 dup=bool(reported and SCMK_BUG["dup"]))
             scmk.log("crash help (game error): player chose {}".format(choice))
@@ -216,9 +289,20 @@ init -900 python:
 
 init 1000 python:
     # last, so a handler another mod set is kept and asked when the error isn't from a mod
-    if config.exception_handler is not _scmk_exception_handler:
-        SCMK_CRASH["prev"] = config.exception_handler
-        config.exception_handler = _scmk_exception_handler
+    def _scmk_crash_take_handler(*args, **kwargs):
+        if config.exception_handler is not _scmk_exception_handler:
+            SCMK_CRASH["prev"] = config.exception_handler
+            config.exception_handler = _scmk_exception_handler
+            if args:
+                scmk.log("crash help: another mod set config.exception_handler after start, chained it after the kit's")
+
+    def _scmk_crash_check_once(*args, **kwargs):
+        # a mod that sets its handler later (after init 1000) is chained too, at the first screen
+        config.start_interact_callbacks.remove(_scmk_crash_check_once)
+        _scmk_crash_take_handler(True)
+
+    _scmk_crash_take_handler()
+    config.start_interact_callbacks.append(_scmk_crash_check_once)
 
 screen scmk_crash(mod, saved, can_keep, again, game=False, mods=0, reported=None, dup=False):
     style_prefix "scmk"

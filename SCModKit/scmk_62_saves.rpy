@@ -105,16 +105,14 @@ init -900 python:
         keep = int(scmk_get("scmk_g_autosave_slots", 3))
         return scmk_kit_save("auto", keep, scmk_t("save_name_auto"), screenshot) is not None
 
-    _scmk_force_autosave = renpy.force_autosave
-
-    def _scmk_autosave_on_leave(*args, **kwargs):
+    def _scmk_autosave_on_leave(original, *args, **kwargs):
         # the game's Quit and Main menu buttons call this (Ren'Py's force_autosave)
         if config.has_autosave:
-            return _scmk_force_autosave(*args, **kwargs)
+            return original(*args, **kwargs)
         if scmk_get("scmk_g_autosave", True) and scmk_get("scmk_g_autosave_quit", True):
             scmk_autosave(screenshot=bool(kwargs.get("take_screenshot", args[0] if args else False)))
 
-    renpy.force_autosave = _scmk_autosave_on_leave
+    scmk.me.wrap(renpy, "force_autosave", _scmk_autosave_on_leave)
 
     # ---- autosave on the map and on the daily report -----------------------------------------
     def _scmk_save_label(label, abnormal):

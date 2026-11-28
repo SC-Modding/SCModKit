@@ -58,10 +58,10 @@ screen journal_map_button():
         pos (24, 205)
         xysize (230, 50)
         padding (0, 0)
-        background scmk_art("button_secondary", (230, 50))
-        hover_background scmk_art("button_secondary", (230, 50), True)
+        background scmk.ui.art("button_secondary", (230, 50))
+        hover_background scmk.ui.art("button_secondary", (230, 50), True)
         action Function(journal_open)
-        text journal_t("button") style scmk_btn_style() size 22 align (0.5, 0.5)
+        text journal_t("button") style scmk.ui.button_style() size 22 align (0.5, 0.5)
 
 # the journal itself
 screen journal_window():
@@ -74,7 +74,7 @@ screen journal_window():
     frame:
         align (0.5, 0.5)
         xsize 760
-        background scmk_panel()
+        background scmk.ui.panel()
         padding (50, 40)
         vbox:
             spacing 10

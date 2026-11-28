@@ -1,6 +1,60 @@
 # Changelog
 
-## 0.2.0 (not released yet)
+## 0.3.0 (not released yet; public as 1.0.0)
+Refined before going public, and everything Gallery Motion needs to run fully on the kit. 0.1.0 and 0.2.0 were never
+released: their parts are all in here.
+
+**For programmers: new**
+- `MOD.replace_image(name, picture, when=, make=)` / `MOD.restore_image(name)`: one of the game's images by its name.
+  The kit puts it back when the game defines the image again while it runs; `make(game_image)` builds yours from the
+  game's; a second call adds a layer. First mod wins, listed in bug reports.
+- `scmk.game.in_replay()`, `replay_id()`, `replay_hero`; `MOD.gallery_redirect(entry, label)`,
+  `MOD.gallery_entry(entry, show=, unlock=, texts=)`, `MOD.game_texts(by_lang)` (the game's texts from code).
+- `scmk.pause(...)`: `renpy.pause` that the player's "shorter long pauses" never shortens. Pauses in gallery replays
+  are never shortened either.
+- Hooks: `MOD.call_original(owner, attr, ...)` (what lies under your own hook), `scmk.caller()` (who called the hooked
+  function, past the kit's frames); `before=` / `after=` still hold when other mods hook later.
+- `MOD.key(..., when=fn)`: a key that only works in some places.
+- `MOD.every_interaction(fn)`, guarded, stops while the mod is off.
+- `MOD.swap_file(..., prefix=True)`, `scmk.BLANK` (an empty picture), and swaps switch live: when `when()` changes, the
+  kit drops those pictures from memory.
+- `page.value(key, default)`: a saved value with no row; Reset clears it.
+- `scmk.register(..., kit=">=0.3")` and `"kit"` in `scmk.json`: an older kit switches the mod off with a plain notice.
+- `MOD.check_file_version(..., optional=True)` for add-ons players may leave out.
+- `scmk.ui.panel()`, `scmk.ui.art()`, `scmk.ui.art_frame()`, `scmk.ui.button_style()` (the examples used the kit's
+  inner names before). `scmk.json_check(text)`.
+- The reference lists `MOD.enabled`, `MOD.id`, `MOD.name`, `MOD.folder`, `scmk.version`.
+
+**Changed**
+- A mod switched off (an error, or a kit too old for it) is undone completely: its hooks, swaps, replaced images and
+  screens, gallery changes and keys go, its screens are hidden. `scmk.has_mod` / `mod_version` see it as not there.
+- Crash help decides by the innermost frame: an error in the game's code that only passed through a mod's hook is the
+  game's (bug report, the mod under "Check first"); scripts inside a mod's .rpa count as that mod's.
+- `MOD.guard`: after its first error the function stays off, as its warning says.
+- The settings page marks "after restart" on the settings that need one (the footer says so); `scmk.json` switches of
+  `numbers` and `pictures` get it by themselves. Every row's text is shown as written (a `[` no longer breaks it).
+- Reset runs each changed setting's `on_change` like a change does; a slider saves once when the window closes.
+- Frame rate and power saving show "Game's own" instead of "Auto".
+- The bug report key is Shift + F12 (F12 is Steam's screenshot key). The picture finder's F7 is only taken while
+  "I make mods" is on. With bug reports off, the game's buttons are left alone.
+- The kit's own patches (autosave on leaving, loading, the map stars) go through its hook chain, so they show in
+  reports. `replace_screen` after start applies at once and comes off with the mod. A mod setting the error handler
+  late is chained at the first screen.
+- The list of enabled mods and the screen/file to mod lookups are read once (they were read again on every F12, error
+  and window redraw).
+- `scmk.json` settings rows report unknown parts (`"defualt"`). Saturation and contrast go 0 to 3 everywhere.
+  `MOD.edit_picture` takes `None` for edits it doesn't use.
+- `tools/scmk_update_check.py` reads `scmk.json` (numbers, linked and edited pictures, picture packs) and the new calls
+  (`replace_image`, `attach/replace_screen`, `gallery_redirect`, `swap_file`, `edit_picture`).
+- Templates: `kit=">=0.3"`, and each shows one notice on the main menu when the kit is missing. MyMod's key is N (F6 is
+  the kit's quick load). The desktop app's .exe leaves out compiled scripts and logs; it no longer cuts the checker
+  short at a comment.
+- Docs: "who wins" table in LIFECYCLE, picture edits, images by name, gallery and keys `when` in API.md, tutorial 5
+  in the list, Shift + F12.
+- Self-tests: 76 (new: images, replays, gallery, pauses, hook order, call_original, keys `when`, undo on switch-off,
+  prefix swaps, blame, kit version, update check); they remove their temp folders.
+
+## 0.2.0 (never released; all of it is in 0.3.0)
 The kit becomes the first mod to install, and mods no longer need code.
 
 **For players: the Game page** (Modifications > SC Mod Kit > Options), every part with its own switch
@@ -55,7 +109,7 @@ The kit becomes the first mod to install, and mods no longer need code.
 **Fixed**
 - Save data refused plain dicts and lists that didn't come from Ren'Py's store.
 
-## 0.1.0 (not released yet)
+## 0.1.0 (never released)
 First version, the core.
 
 **Mods**

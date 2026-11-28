@@ -1,6 +1,7 @@
 {
   "_help": "A rule says: when this happens, change that. \"on\" is when, \"if\" names a switch that must be on, \"add\" / \"sub\" / \"set\" / \"mult\" change the heroine's numbers, \"$name\" is a setting's value. Guide: docs/nocode/NUMBERS_AND_RULES.md",
   "game": ">=0.15",
+  "kit": ">=0.3",
   "title": "No Code Rules",
   "settings": [
     {

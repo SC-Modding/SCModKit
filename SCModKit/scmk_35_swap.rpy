@@ -13,20 +13,38 @@
 # Ren'Py has one file-open hook (config.file_open_callback); the kit owns it
 # and chains a hook another mod set before, so swaps from several mods work
 # together. When two mods swap the same file, the first one registered wins
-# and the clash is logged. Pictures already on screen keep their old look
-# until they are loaded again, so mark the setting "after a restart".
+# and the clash is logged. When a swap's condition changes, the kit drops
+# those pictures from memory, so the new look shows the next time they are
+# drawn. With prefix=True every file whose path starts with game_path is
+# swapped; scmk.BLANK is an empty picture that comes with the kit.
 
 ## api-section: Pictures and files
-## api: MOD.swap_file(game_path, our_path, when=None) -> bool
-## Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning. Pictures already on screen change when they are loaded again, so mark the setting "after a restart".
+## api: MOD.swap_file(game_path, our_path, when=None, prefix=False) -> bool
+## Uses your file instead of the game's while `when()` is True (always, without `when`). Keep yours under `assets/<id>/`. When two mods swap the same file, the first one registered wins and the other gets a quiet warning.
+## With `prefix=True`, `game_path` is the start of the paths: every file whose path begins with it is swapped (`"images/interface/chat_"`).
+## When `when()` changes, the kit drops those pictures from memory, so the new look shows the next time they are drawn.
+## api: scmk.BLANK
+## The path of an empty (fully see-through) picture that comes with the kit: `MOD.swap_file("images/some/box.png", scmk.BLANK, when=...)` hides one of the game's pictures.
 
 init -900 python:
 
     SCMK_SWAPS = {}             # game path -> (mod, our path, when)
-    SCMK_SWAP_STATE = {"prev": None, "installed": False}
+    SCMK_SWAP_PREFIXES = []     # (prefix, mod, our path, when), in the order registered
+    SCMK_SWAP_STATE = {"prev": None, "installed": False, "on": {}, "files": None}
+    SCMKKit.BLANK = "assets/SCModKit/blank.png"
+
+    def _scmk_swap_find(name):
+        s = SCMK_SWAPS.get(name)
+        if s is not None or not SCMK_SWAP_PREFIXES:
+            return s
+        n = name.replace("\\", "/")
+        for prefix, mod, ours, when in SCMK_SWAP_PREFIXES:
+            if n.startswith(prefix):
+                return (mod, ours, when)
+        return None
 
     def _scmk_file_open(name):
-        s = SCMK_SWAPS.get(name)
+        s = _scmk_swap_find(name)
         if s is not None:
             mod, ours, when = s
             try:
@@ -52,9 +70,18 @@ init -900 python:
             config.file_open_callback = _scmk_file_open
             SCMK_SWAP_STATE["installed"] = True
 
-    def _scmk_swap_file(mod, game_path, our_path, when=None):
-        if game_path in SCMK_SWAPS and SCMK_SWAPS[game_path][0] is not mod:
-            other = SCMK_SWAPS[game_path][0]
+    def _scmk_swap_file(mod, game_path, our_path, when=None, prefix=False):
+        if not mod.enabled:
+            return False
+        game_path = game_path.replace("\\", "/")
+        if prefix:
+            other = next((m for p, m, o, w in SCMK_SWAP_PREFIXES
+                          if m is not mod and (p.startswith(game_path) or game_path.startswith(p))), None)
+        else:
+            other = SCMK_SWAPS[game_path][0] if game_path in SCMK_SWAPS else None
+            if other is mod:
+                other = None
+        if other is not None:
             mod.log("swap clash: {} is already swapped by {}, this one is skipped".format(game_path, other.id))
             mod.warn(scmk_t("w_swap_taken", other=other.name), notify=False)
             return False
@@ -62,11 +89,61 @@ init -900 python:
             mod.log("swap file missing: " + our_path)
             mod.warn(scmk_t("w_file"))
             return False
-        SCMK_SWAPS[game_path] = (mod, our_path, when)
+        if prefix:
+            SCMK_SWAP_PREFIXES.append((game_path, mod, our_path, when))
+        else:
+            SCMK_SWAPS[game_path] = (mod, our_path, when)
         _scmk_swap_install()
         return True
 
-    SCMKMod.swap_file = lambda self, game_path, our_path, when=None: _scmk_swap_file(self, game_path, our_path, when)
+    def _scmk_swap_files_under(prefix):
+        if SCMK_SWAP_STATE["files"] is None:
+            try:
+                SCMK_SWAP_STATE["files"] = [f.replace("\\", "/") for f in renpy.list_files()]
+            except Exception:
+                SCMK_SWAP_STATE["files"] = []
+        return [f for f in SCMK_SWAP_STATE["files"] if f.startswith(prefix)]
+
+    def _scmk_swap_flush(paths):
+        for p in paths:
+            try:
+                renpy.flush_cache_file(p)
+            except Exception:
+                pass
+
+    def _scmk_swap_watch(*args, **kwargs):
+        # a swap whose condition changed: its pictures leave the picture memory, so the next draw loads the other file
+        if not SCMK_SWAP_STATE["installed"]:
+            return
+        on = SCMK_SWAP_STATE["on"]
+        items = [(p, s[0], s[2], False) for p, s in SCMK_SWAPS.items()]
+        items += [(p, m, w, True) for p, m, o, w in SCMK_SWAP_PREFIXES]
+        for path, mod, when, is_prefix in items:
+            if when is None:
+                continue
+            try:
+                now = bool(mod.enabled and when())
+            except Exception:
+                now = False
+            key = (path, is_prefix)
+            if on.get(key, now) != now:
+                _scmk_swap_flush(_scmk_swap_files_under(path) if is_prefix else [path])
+            on[key] = now
+
+    def _scmk_swaps_undo(mod):
+        gone = [p for p, s in SCMK_SWAPS.items() if s[0] is mod]
+        for p in gone:
+            del SCMK_SWAPS[p]
+        flush = list(gone)
+        for entry in [e for e in SCMK_SWAP_PREFIXES if e[1] is mod]:
+            SCMK_SWAP_PREFIXES.remove(entry)
+            flush += _scmk_swap_files_under(entry[0])
+        _scmk_swap_flush(flush)
+
+    SCMK_UNDO.append(_scmk_swaps_undo)
+    config.start_interact_callbacks.append(_scmk_swap_watch)
+
+    SCMKMod.swap_file = lambda self, game_path, our_path, when=None, prefix=False: _scmk_swap_file(self, game_path, our_path, when, prefix)
 
 init 1000 python:
     # a mod that sets config.file_open_callback after the kit would replace it: take it back and chain it

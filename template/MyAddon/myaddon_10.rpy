@@ -13,8 +13,19 @@
 
 init 20 python:
 
+    if "scmk" not in globals():
+        # without SC Mod Kit the mod does nothing, and the player gets one notice
+        def _myaddon_no_kit(*args, **kwargs):
+            # after the main menu (or a running game) is up: they clear notices shown before them
+            if not renpy.get_screen("main_menu") and "hero" not in renpy.store.__dict__:
+                return
+            if _myaddon_no_kit in config.start_interact_callbacks:
+                config.start_interact_callbacks.remove(_myaddon_no_kit)
+                renpy.notify("My Add-on needs SC Mod Kit: install it and tick it in Modifications.")
+        config.start_interact_callbacks.append(_myaddon_no_kit)
+
     if "scmk" in globals():
-        MYADDON = scmk.register("MyAddon", version="0.1.0", game=">=0.15", needs={"Raise Arms": ">=1.0"})
+        MYADDON = scmk.register("MyAddon", version="0.1.0", game=">=0.15", kit=">=0.3", needs={"Raise Arms": ">=1.0"})
 
         def myaddon_apply(value=None):
             if "RAISE_ARMS_SOFT_GAIN" in globals():
