@@ -1,6 +1,23 @@
-# SC Mod Kit by topic (0.5.0)
+# SC Mod Kit by topic (0.5.1)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
+
+Common tasks, and where they are below (each assumes `MYMOD = scmk.register(...)` from the template):
+
+| To | Use |
+|---|---|
+| change a number when something happens | an [event](#events), or a rule in `scmk.json` without code |
+| change what a game function does | a [hook](#hooks), when no event fits |
+| put a button on one of the game's screens | [`attach_screen`](#screens) |
+| do something only in a playthrough | [`scmk.game.in_game()`](#the-game-and-other-mods) |
+| talk to another mod | your own [event](#events) |
+| let players turn a feature on and off | a [settings](#settings) toggle |
+| add a key | [`MYMOD.key`](#keys) |
+| show your own picture, swap or edit one of the game's | [Files](#files) |
+| run only when another mod or some content is there | [`has_mod`](#the-game-and-other-mods), [`needs=`](#register), [`has_replay`](#content-only-some-builds-have) |
+| ship files locked to content only some builds have | [Content only some builds have](#content-only-some-builds-have) |
+| texts in several languages | [Texts in the player's language](#texts-in-the-players-language) |
+| tell the player something went wrong, code that may fail | [Logs, warnings, the error guard](#logs-warnings-the-error-guard) |
 
 ## Basics
 
@@ -52,6 +69,10 @@ MYMOD.on("orgasm", mymod_after_orgasm)
 
 `game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `orgasm`, `label`, and your own (`scmk.emit("MyMod.thing", ...)`). See [Events](EVENTS.md).
 
+- Read your settings inside the handler (`MYMOD.get(...)`) each time, so a slider applies at once.
+- Your own events are how mods talk to each other: `scmk.emit("MyMod.boss_beaten", boss=enemy)` in yours, `OTHER.on("MyMod.boss_beaten", fn)` in theirs.
+- A number that only changes when something happens needs no code: a rule in `scmk.json` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md), `examples/BalanceTweak`).
+
 ## Logs, warnings, the error guard
 
 ```python
@@ -77,6 +98,8 @@ The guard only covers code run through the kit. An error directly in `init pytho
 ## Files
 
 Every mod folder is on the same search path, so two mods with `images/a.png` collide. Keep your files under `assets/<YourId>/`.
+
+To replace a picture of the game for good, no code is needed: put yours at the game's own path in your mod (`images/scenes/battle/attack_0_25.png`), or make a pack players can switch ([Pictures](../nocode/PICTURES.md)). Ask the creator before sharing edits of their art.
 
 ```python
 MYMOD.asset("cutin.png")           # "assets/MyMod/cutin.png"
@@ -256,4 +279,12 @@ if MYMOD_LOCK.ready():
     pic = MYMOD_LOCK.image("assets/MyMod/extra/f00.webp")     # reads f00.webp.gmx in memory
 ```
 
-Lock the files in your release with `tools/scmk_pack.py lock` (see [RECIPES.md](RECIPES.md)). Lock and gate paid content, never use this to unlock it (see [WHY.md](../WHY.md)).
+Lock the files in your release with the game's own files as the key (the folder, the build that has them, the key files, and the check file):
+
+```
+python -I tools/scmk_pack.py lock C:\mods\MyMod out.rpa --dir assets/MyMod/extra ^
+       --game "C:\Games\SC-build-with-it" --key-file images/some/a.png --key-file images/some/b.png ^
+       --check assets/MyMod/check --check-text "MyMod extra"
+```
+
+Lock and gate paid content, never use this to unlock it (see [WHY.md](../WHY.md)).

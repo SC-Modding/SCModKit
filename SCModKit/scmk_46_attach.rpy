@@ -43,7 +43,6 @@ init -900 python:
 
     SCMK_ATTACH = []                                       # SCMKAttach, in the order they were added
     SCMK_KIT_WINDOWS = ["scmk_window", "scmk_crash", "scmk_bug_form", "scmk_notices"]   # the kit's own windows: attached screens hide while they are open
-    SCMK_ATTACH_STATE = {"t": 0.0}
 
     def _scmk_attach(mod, game_screen, screen, when=None):
         a = SCMKAttach(mod, game_screen, screen, when)
@@ -87,15 +86,9 @@ init -900 python:
         if changed:
             renpy.restart_interaction()
 
-    def _scmk_attach_tick(*args, **kwargs):
-        now = _scmk_time.time()
-        if now - SCMK_ATTACH_STATE["t"] >= 0.25:
-            SCMK_ATTACH_STATE["t"] = now
-            _scmk_attach_watch()
-
     SCMKMod.attach_screen = lambda self, game_screen, screen, when=None: _scmk_attach(self, game_screen, screen, when)
-    config.start_interact_callbacks.append(_scmk_attach_watch)
-    config.periodic_callbacks.append(_scmk_attach_tick)
+    _scmk_interact_add(_scmk_attach_watch)
+    _scmk_tick_add(_scmk_attach_watch)
 
     # ---- replacing a screen ----------------------------------------------------
     SCMK_REPLACED = {}           # game screen name -> (mod, our screen name)

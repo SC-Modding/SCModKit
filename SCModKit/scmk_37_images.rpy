@@ -160,4 +160,4 @@ init 1000 python:
     _scmk_images_check()
     config.start_callbacks.append(_scmk_images_check)
     config.after_load_callbacks.append(_scmk_images_check)
-    config.start_interact_callbacks.append(_scmk_images_check)
+    _scmk_interact_add(_scmk_images_check)

@@ -14,9 +14,7 @@
 
 init -900 python:
 
-    SCMK_MODMENU = "modifications"           # the game's mods screen
-    SCMK_BTN_POS = (755, 818)                # right of "Enabled: N of M", inside the list's panel
-    SCMK_BTN_SIZE = (200, 50)
+    # the game's mods screen and the button's place in it: SCMK_MODMENU, SCMK_BTN_POS (scmk_10_gamemap.rpy)
     SCMK_MODMENU_STATE = {"last": None, "tab": None}
 
     def scmk_btn_pos():
@@ -69,16 +67,9 @@ init -900 python:
         except Exception as e:
             scmk.log("modmenu: watch failed: {}".format(e))
 
-    def _scmk_modmenu_tick(*args, **kwargs):
-        # the list's pick can change without a new interaction of ours, so look a few times a second
-        now = _scmk_time.time()
-        if now - SCMK_MODMENU_STATE.get("t", 0) >= 0.25:
-            SCMK_MODMENU_STATE["t"] = now
-            _scmk_modmenu_watch()
-
-    config.start_interact_callbacks.append(_scmk_modmenu_watch)
-    config.interact_callbacks.append(_scmk_modmenu_watch)
-    config.periodic_callbacks.append(_scmk_modmenu_tick)
+    # at each interaction and restart, and 4 times a second (the list's pick can change without a new interaction)
+    _scmk_interact_add(_scmk_modmenu_watch, restarts=True)
+    _scmk_tick_add(_scmk_modmenu_watch)
 
 screen scmk_modmenu_button():
     style_prefix "scmk"

@@ -157,7 +157,6 @@ init -900 python:
 
     # ---- the stops, and the places on the map ------------------------------------------------------------
     SCMK_PLACES = {"on": False, "files": None, "ims": None}
-    SCMK_MAP_SCREEN = "map_screen"
 
     def _scmk_places_files():
         # the places' room pictures, from the game's own places (a "rooms_image_folder" and "rooms_image_count")
@@ -226,7 +225,7 @@ init -900 python:
         except Exception as e:
             scmk.log("performance: places: {}".format(e))
 
-    config.periodic_callbacks.append(_scmk_perf_tick)
+    _scmk_tick_add(_scmk_perf_tick, every=0)          # each periodic call: it times the frames
     config.after_load_callbacks.append(lambda: SCMK_PERF.update(last=None))
 
     # ---- lighter map stars (on at first) ------------------------------------------------------------

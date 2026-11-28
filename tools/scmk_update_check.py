@@ -13,6 +13,7 @@ The report lists:
 - for each --mod: what it uses that the new game no longer has (hooked functions, labels it calls or checks,
   gallery entries it checks, files it names), and the game files it replaces that changed in the new game
   (a picture swap made for the old picture may not fit the new one)
+- --mod on the kit's own folder (mods/SCModKit) checks every game name the kit relies on (scmk_10_gamemap.rpy)
 
 It only reads. It cannot see changes in behaviour, only in names and files: still test your mod in the new game.
 """
@@ -161,9 +162,28 @@ def _scan_scmk_json(full, folder, uses, replaces):
                     replaces.add(sub + "/" + rel)
 
 
+def scan_game_map(text, uses):
+    """The kit's own list of game names (SCMK_GAME_MAP in scmk_10_gamemap.rpy), added to uses."""
+    import ast
+    m = re.search(r"^\s*SCMK_GAME_MAP\s*=\s*(\{.*?^\s*\})\s*$", text, re.M | re.S)
+    if not m:
+        return False
+    names = ast.literal_eval(m.group(1))
+    for name in names.get("function", {}):
+        if "." in name:
+            uses["hook"].add(name)
+        else:
+            uses["store"].add(name)
+    uses["store"].update(names.get("store", {}))
+    uses["label"].update(names.get("label", {}))
+    uses["screen"].update(names.get("screen", {}))
+    uses["file"].update(names.get("file", {}))
+    return True
+
+
 def scan_mod(folder):
     """What a mod uses: hooks, labels, replay ids, file names, images and screens by name; and the game files it
-    replaces. Reads its .rpy files and its scmk.json."""
+    replaces. Reads its .rpy files and its scmk.json. For the kit itself, its list of game names too."""
     uses = {"hook": set(), "label": set(), "replay": set(), "file": set(), "store": set(), "image": set(),
             "screen": set()}
     replaces = set()
@@ -174,7 +194,13 @@ def scan_mod(folder):
             rel = os.path.relpath(full, folder).replace("\\", "/")
             if fn.endswith(".rpy"):
                 t = _read(full, "utf-8-sig")
+                if fn == "scmk_10_gamemap.rpy" and scan_game_map(t, uses):
+                    continue
+                # comments hold examples, and code switched off: only what runs counts
+                t = "\n".join(l for l in t.splitlines() if not l.lstrip().startswith("#"))
                 for owner, attr in re.findall(r"\.wrap\(\s*([A-Za-z_][\w.]*)\s*,\s*[\"'](\w+)[\"']", t):
+                    if owner.startswith("renpy.store."):
+                        owner = owner[len("renpy.store."):]
                     if owner in ("store", "renpy.store"):
                         uses["store"].add(attr)
                     else:
@@ -243,7 +269,15 @@ def main():
     for x in added:
         w("  + " + x)
 
-    known_fn = new_s["function"] | new_s["class"] | new_s["define"] | new_s["default"]
+    known_fn = new_s["function"] | new_s["class"] | new_s["define"] | new_s["default"] | new_s["transform"]
+
+    def in_store(name):
+        # a define, default, function, class or transform; a value set in init python; or a module of the game's
+        if name in known_fn:
+            return True
+        if re.search(r"^[ \t]*\$?[ \t]*" + re.escape(name) + r"[ \t]*=[^=]", new_text, re.M):
+            return True
+        return any(os.path.isfile(os.path.join(new_g, name + ext)) for ext in (".rpe.py", ".py", ".rpe"))
     for m in a.mod:
         uses, replaces = scan_mod(m)
         w("")
@@ -251,11 +285,13 @@ def main():
         problems = 0
         for h in sorted(uses["hook"]):
             owner, attr = h.rsplit(".", 1)
+            if owner.split(".")[0] in ("renpy", "_SCMK_IM"):
+                continue                    # Ren'Py's own functions, not the game's
             if not has_method(new_s, owner.split(".")[-1], attr):
                 w("  hooked function not in the new game: " + h)
                 problems += 1
         for s in sorted(uses["store"]):
-            if s not in known_fn:
+            if not in_store(s):
                 w("  hooked store name not in the new game: " + s)
                 problems += 1
         for l in sorted(uses["label"]):

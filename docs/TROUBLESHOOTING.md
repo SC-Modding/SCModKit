@@ -74,6 +74,9 @@ Open the kit window (Options in Modifications) and look at the **Keys** page:
 ## SCModStore shows "Logic patch warning" lines
 It marks every assignment inside `init python` in every mod, so almost every mod with code gets them. It's not an error and doesn't mean your mod conflicts with another.
 
+## After a game update, the kit's log says "game screen ... not found (the game changed?)"
+The kit keeps every name of the game's it relies on in one file, `scmk_10_gamemap.rpy`, and checks them when the game starts. A missing one means the game renamed or removed it: the part named after "won't work" stops, the rest of the kit carries on, and bug reports say so. It is the kit's to fix, not your mod's. Before a game update reaches players, `python -I tools/scmk_update_check.py --old <old game> --new <new game> --mod mods/SCModKit --mod <your mod>` lists what the kit and your mod use that changed.
+
 ## A player's save broke after removing my mod
 Don't store objects of your own classes on `hero`, `game` or other saved objects. Store plain values, use `MYMOD.save_set`, or `persistent` (see [GAME_REFERENCE.md](code/GAME_REFERENCE.md)).
 

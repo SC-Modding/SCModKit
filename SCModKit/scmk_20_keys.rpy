@@ -165,7 +165,9 @@ init -900 python:
         mods_, key = (parts[0].split("_"), parts[1]) if len(parts) == 2 else ([], keysym[2:] if keysym.startswith("K_") else keysym)
         names = {"SLASH": "/", "BACKSLASH": "\\", "PERIOD": ".", "COMMA": ",", "MINUS": "-",
                  "EQUALS": "=", "SEMICOLON": ";", "QUOTE": "'", "LEFTBRACKET": "[", "RIGHTBRACKET": "]",
-                 "BACKQUOTE": "`", "SPACE": "Space", "RETURN": "Enter", "TAB": "Tab"}
+                 "BACKQUOTE": "`", "SPACE": "Space", "RETURN": "Enter", "TAB": "Tab", "LEFT": "Left", "RIGHT": "Right",
+                 "UP": "Up", "DOWN": "Down", "ESCAPE": "Esc", "BACKSPACE": "Backspace", "DELETE": "Delete",
+                 "INSERT": "Insert", "HOME": "Home", "END": "End", "PAGEUP": "Page Up", "PAGEDOWN": "Page Down"}
         key = names.get(key, key.upper() if len(key) == 1 else key)
         return " + ".join([m.capitalize() for m in mods_ if m] + [key])
 

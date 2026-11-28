@@ -95,7 +95,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.5.0"
+    SCMK_VERSION = "0.5.1"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -307,6 +307,52 @@ init -900 python:
             if mod.enabled:
                 fn()
 
+    # ---- the kit's one tick --------------------------------------------
+    # Every part of the kit that looks at the game on its own puts its check here, instead of each adding
+    # Ren'Py callbacks: one periodic callback (each check at its own pace, 4 times a second by default) and one
+    # for each interaction. A check that fails is logged once and keeps its place; one that returns "done" leaves.
+    SCMK_TICKS = []             # [fn, every seconds (0 = each periodic call), last time]
+    SCMK_ON_INTERACT = []       # [fn, also when the interaction restarts]
+    SCMK_TICK_FAILED = set()
+
+    def _scmk_tick_add(fn, every=0.25):
+        SCMK_TICKS.append([fn, every, 0.0])
+        return fn
+
+    def _scmk_interact_add(fn, restarts=False):
+        SCMK_ON_INTERACT.append([fn, restarts])
+        return fn
+
+    def _scmk_tick_run(entry, fn, where):
+        try:
+            if fn() == "done":
+                where.remove(entry)
+        except Exception as e:
+            name = getattr(fn, "__name__", "?")
+            if name not in SCMK_TICK_FAILED:
+                SCMK_TICK_FAILED.add(name)
+                try:
+                    scmk.log("ERROR in the kit's check {}: {}".format(name, e))
+                    scmk.log(_scmk_traceback.format_exc())
+                except Exception:
+                    pass
+
+    def _scmk_periodic(*args, **kwargs):
+        now = _scmk_time.time()
+        for entry in list(SCMK_TICKS):
+            if not entry[1] or now - entry[2] >= entry[1]:
+                entry[2] = now
+                _scmk_tick_run(entry, entry[0], SCMK_TICKS)
+
+    def _scmk_on_interact(*args, **kwargs):
+        for entry in list(SCMK_ON_INTERACT):
+            _scmk_tick_run(entry, entry[0], SCMK_ON_INTERACT)
+
+    def _scmk_on_restart(*args, **kwargs):
+        for entry in list(SCMK_ON_INTERACT):
+            if entry[1]:
+                _scmk_tick_run(entry, entry[0], SCMK_ON_INTERACT)
+
     def _scmk_undo(mod):
         for undo in list(SCMK_UNDO):
             try:
@@ -466,10 +512,12 @@ init -900 python:
 
         def _show_notices(self, *args, **kwargs):
             # at the first screen: every notice in one list the player closes (later ones as a short notice)
-            if self._notified or not self.notices:
+            if self._notified:
+                return "done"
+            if not self.notices:
                 return
             # the main menu (or a running game) clears screens shown before it: wait for it
-            if not renpy.get_screen("main_menu") and "hero" not in renpy.store.__dict__:
+            if not renpy.get_screen(SCMK_MAIN_MENU) and "hero" not in renpy.store.__dict__:
                 return
             self._notified = True
             try:
@@ -480,12 +528,16 @@ init -900 python:
                     renpy.notify("\n".join(self.notices[:3]))
                 except Exception:
                     pass
+            return "done"
 
         def log(self, msg):
             self.me.log(msg)
 
     scmk = SCMKKit()
     scmk.me = scmk.register("SCModKit", version=SCMK_VERSION, name="SC Mod Kit", author="gAmb1t")
-    config.start_interact_callbacks.append(scmk._show_notices)
-    config.periodic_callbacks.append(scmk._show_notices)
-    config.start_interact_callbacks.append(_scmk_every_tick)
+    config.periodic_callbacks.append(_scmk_periodic)
+    config.start_interact_callbacks.append(_scmk_on_interact)
+    config.interact_callbacks.append(_scmk_on_restart)
+    _scmk_interact_add(scmk._show_notices)
+    _scmk_tick_add(scmk._show_notices)
+    _scmk_interact_add(_scmk_every_tick)

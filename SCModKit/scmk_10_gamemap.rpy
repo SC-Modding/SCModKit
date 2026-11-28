@@ -1,0 +1,120 @@
+#=============================================================================
+# scmk_10_gamemap.rpy  (SC Mod Kit)
+#=============================================================================
+#
+# Every name of the game's that the kit relies on, in one place: its screens, labels, functions, values and
+# files. When the game changes one of them, this is the only file to update.
+#
+# It is checked once when the game starts: a name the game no longer has is written in the kit's log
+# (mod_logs\SCModKit.txt) with what stops working, and every bug report says so. The tool
+# tools\scmk_update_check.py reads SCMK_GAME_MAP too (keep it a plain dict of strings), so
+# "--mod mods\SCModKit" checks the kit against a new game build before anyone plays it.
+#
+# Names a mod uses are the mod's own business: the update check reads those from its files.
+
+init -900 python:
+
+    SCMK_GAME_MAP = {
+        # the game's screens: renpy.has_screen
+        "screen": {
+            "main_menu": "the kit's notices wait for the main menu",
+            "map_screen": "autosaves on the map, the lighter map",
+            "sleep_screen": "the autosave after sleeping",
+            "battle_screen": "scmk.game.in_battle()",
+            "modifications": "the SC Mod Kit button in Modifications",
+        },
+        # the game's labels: renpy.has_label
+        "label": {
+            "map": "the autosave on the map",
+            "splashscreen": "click past the start warning",
+            "load_translation": "the kit's copy of the start warning (scmk_splashscreen)",
+        },
+        # the game's functions and methods (Class.method, or a name in the store): hooked or called
+        "function": {
+            "Game.change_day": "the new_day event",
+            "Game.is_normal_difficulty": "saves only on normal difficulty, scmk.game.normal_difficulty()",
+            "start_battle_encounter": "the battle_start event",
+            "Hero.apply_status": "the orgasm event",
+            "Translate.load": "mods' texts in the game's languages",
+            "star_move": "the lighter map stars",
+        },
+        # values the game defines when it starts
+        "store": {
+            "REPLAY_MENU_DATA": "gallery entries, scmk.has_replay()",
+            "MOD_MENU_ART": "the kit window's buttons (flat colors without it)",
+            "NOT_FOUND_TRANSLATE": "the kit's texts in the game's languages",
+            "translation": "texts in the game's languages",
+            "mod_support": "the mods list, load order, switching mods on and off",
+        },
+        # values that only exist in a running game: listed, not checked at start
+        "runtime": {
+            "hero": "scmk.game.hero, the orgasm event",
+            "game": "scmk.game.day, difficulty",
+            "battle_result": "the battle_end event",
+            "orgasm_status": "the orgasm event",
+            "str_gallery_scene": "scmk.game.replay_id()",
+            "modifications.str_preview": "which mod is picked in Modifications (for the SC Mod Kit button)",
+        },
+        # the game's files
+        "file": {
+            "images/interface/chuch_menu/container.png": "the kit window's background (a flat color without it)",
+            "sound/background/main_menu_splashscreen.ogg": "the music of the kit's copy of the start warning",
+        },
+    }
+
+    # the names the kit's code uses, from the map above
+    SCMK_MAIN_MENU = "main_menu"
+    SCMK_MAP_SCREEN = "map_screen"
+    SCMK_BATTLE_SCREEN = "battle_screen"
+    SCMK_MODMENU = "modifications"
+    SCMK_AUTOSAVE_SCREENS = ("sleep_screen",)          # the game's screens that are a good moment to save
+    SCMK_MAP_LABEL = "map"
+    SCMK_SPLASH_LABEL = "splashscreen"
+    SCMK_PANEL = "images/interface/chuch_menu/container.png"
+    SCMK_GAME_SLOTS = (1, 50)                          # the game's save list: page 1, slots 1 to 50
+    SCMK_BTN_POS = (755, 818)                          # in Modifications: right of "Enabled: N of M", inside the list
+    SCMK_BTN_SIZE = (200, 50)
+
+    SCMK_GAME_MISSING = []          # [(kind, name, what stops working)], filled when the game starts
+
+    def _scmk_game_has(kind, name):
+        if kind == "screen":
+            return renpy.has_screen(name)
+        if kind == "label":
+            return renpy.has_label(name)
+        if kind == "file":
+            return renpy.loadable(name)
+        if kind == "store":
+            return name in renpy.store.__dict__
+        if kind == "function":
+            parts = name.split(".")
+            obj = renpy.store.__dict__.get(parts[0])
+            for p in parts[1:]:
+                obj = getattr(obj, p, None)
+            return obj is not None
+        return True
+
+    def scmk_game_check():
+        # [(kind, name, what stops working)] for each name the kit relies on that this game doesn't have
+        out = []
+        for kind, names in SCMK_GAME_MAP.items():
+            if kind == "runtime":
+                continue
+            for name, what in names.items():
+                try:
+                    ok = _scmk_game_has(kind, name)
+                except Exception:
+                    ok = False
+                if not ok:
+                    out.append((kind, name, what))
+        return out
+
+init 1001 python:
+    # after the game and every mod have run their init code
+    SCMK_GAME_MISSING[:] = scmk_game_check()
+    if SCMK_GAME_MISSING:
+        for _k, _n, _w in SCMK_GAME_MISSING:
+            scmk.log("WARNING game {} {} not found (the game changed?): {} won't work".format(_k, _n, _w))
+    else:
+        scmk.log("game names: all {} the kit relies on are there".format(
+            sum(len(v) for k, v in SCMK_GAME_MAP.items() if k != "runtime")))

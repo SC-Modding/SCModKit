@@ -348,6 +348,12 @@ init -900 python:
         if old and game and str(old) != str(game):
             out.append("This game was loaded from a save made in version {} (the game is now {}). An old save can hold "
                        "values this version doesn't expect: does it happen in a new game?".format(old, game))
+        missing = facts.get("game_missing") or ()
+        if missing:
+            out.append("This game version doesn't have {} the kit relies on ({}). The game may have changed: an "
+                       "SC Mod Kit update may be needed.".format(
+                           "a name" if len(missing) == 1 else "{} names".format(len(missing)),
+                           ", ".join("{} {}".format(k, n) for k, n in missing[:4]) + (", ..." if len(missing) > 4 else "")))
         if facts.get("console"):
             out.append("Ren'Py's console was opened this session, so values may have been changed by hand.")
         return out
@@ -478,6 +484,7 @@ init -900 python:
         began = getattr(renpy.store, "scmk_bug_began", None)
         loaded = (SCMK_BUG["loaded"] or {}).get("version") if (SCMK_BUG["begin"] or {}).get("kind") == "load" else None
         facts["save_version"] = loaded or (began if (SCMK_BUG["begin"] or {}).get("kind") == "load" else None)
+        facts["game_missing"] = [(k, n) for k, n, _w in SCMK_GAME_MISSING]
         return facts
 
     def _scmk_bug_now():

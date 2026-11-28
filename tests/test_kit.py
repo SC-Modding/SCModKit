@@ -785,6 +785,7 @@ class Keys(unittest.TestCase):
         self.assertEqual(kb.bound, "")
         self.assertTrue(kb.clash)
         self.assertIn("/", kb.note)                    # the key in player words, not K_SLASH
+        self.assertEqual(k["scmk_key_text"]("shift_K_DOWN"), "Shift + Down")
         self.assertEqual(kb.label_text(), "Open B")
         k["scmk_set_key"]("B.open", "K_PERIOD")
         self.assertEqual(kb.bound, "K_PERIOD")
@@ -1403,6 +1404,84 @@ class NewInThisVersion(unittest.TestCase):
         m = k["scmk"].register("A")
         self.assertEqual(m.check_file_version("addon/version.txt", "1.0", optional=True), "missing")
         self.assertEqual(m.warnings, [])
+
+
+class KitTick(unittest.TestCase):
+    def test_one_callback_of_each_kind(self):
+        k = load_kit()
+        c = k["config"]
+        self.assertEqual(c.periodic_callbacks, [k["_scmk_periodic"]])
+        self.assertEqual(c.start_interact_callbacks, [k["_scmk_on_interact"]])
+        self.assertEqual(c.interact_callbacks, [k["_scmk_on_restart"]])
+
+    def test_pace_done_and_failure(self):
+        k = load_kit()
+        k["SCMK_TICKS"][:] = []
+        k["SCMK_ON_INTERACT"][:] = []
+        seen = []
+        k["_scmk_tick_add"](lambda: seen.append("fast"), every=0)
+        k["_scmk_tick_add"](lambda: seen.append("slow"), every=3600)
+
+        def once():
+            seen.append("once")
+            return "done"
+        k["_scmk_tick_add"](once, every=0)
+
+        def broken():
+            seen.append("broken")
+            raise ValueError("bad check")
+        k["_scmk_tick_add"](broken, every=0)
+        k["_scmk_periodic"]()
+        k["_scmk_periodic"]()
+        self.assertEqual(seen.count("fast"), 2)
+        self.assertEqual(seen.count("slow"), 1)            # once an hour
+        self.assertEqual(seen.count("once"), 1)            # it said "done": gone
+        self.assertEqual(seen.count("broken"), 2)          # a failing check keeps its place
+        log = _read(os.path.join(k["_tmp"], "mod_logs", "SCModKit.txt"), "utf-8")
+        self.assertEqual(log.count("ERROR in the kit's check broken: bad check"), 1)     # and is logged once
+
+    def test_restarts(self):
+        k = load_kit()
+        k["SCMK_ON_INTERACT"][:] = []
+        seen = []
+        k["_scmk_interact_add"](lambda: seen.append("start"))
+        k["_scmk_interact_add"](lambda: seen.append("both"), restarts=True)
+        k["_scmk_on_interact"]()
+        k["_scmk_on_restart"]()
+        self.assertEqual(seen, ["start", "both", "both"])
+
+
+class GameNames(unittest.TestCase):
+    def test_missing_names_logged_and_reported(self):
+        k = load_kit()
+        r = k["renpy"]
+        r.has_screen = lambda n: n != "sleep_screen"
+        r.has_label = lambda n: True
+        r.loadable = lambda p: True
+
+        class Game(object):
+            def change_day(self):
+                pass
+        store = r.store
+        for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support",
+                  "start_battle_encounter", "star_move", "Translate", "Hero"):
+            setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1}))
+        store.Game = Game                                   # no is_normal_difficulty
+        missing = k["scmk_game_check"]()
+        self.assertEqual(sorted((a, b) for a, b, _ in missing),
+                         [("function", "Game.is_normal_difficulty"), ("screen", "sleep_screen")])
+        k["SCMK_GAME_MISSING"][:] = missing
+        facts = k["_scmk_bug_facts"]({})
+        lines = k["scmk_bug_check_lines"](facts, "0.15")
+        self.assertTrue(any("2 names" in l and "screen sleep_screen" in l for l in lines))
+
+    def test_update_check_reads_the_kit(self):
+        uses, _ = scmk_update_check.scan_mod(KIT)
+        self.assertIn("Game.change_day", uses["hook"])
+        self.assertIn("REPLAY_MENU_DATA", uses["store"])
+        self.assertIn("map_screen", uses["screen"])
+        self.assertIn("splashscreen", uses["label"])
+        self.assertNotIn("some_label", uses["label"])       # examples in comments don't count
 
 
 if __name__ == "__main__":

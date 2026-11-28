@@ -25,8 +25,7 @@
 init -900 python:
 
     SCMK_SAVE = {"map_at": None, "screen_at": None, "screen_seen": False, "kind": None, "full_told": False}
-    SCMK_AUTOSAVE_SCREENS = ("sleep_screen",)          # the game's screens that are a good moment to save
-    SCMK_GAME_SLOTS = (1, 50)                          # the game's list: page 1, slots 1 to 50
+    # the game's save list and its save moments: SCMK_GAME_SLOTS, SCMK_AUTOSAVE_SCREENS (scmk_10_gamemap.rpy)
 
     def scmk_key_bound_text(full):
         for k in SCMK_KEYS:
@@ -116,7 +115,7 @@ init -900 python:
 
     # ---- autosave on the map and on the daily report -----------------------------------------
     def _scmk_save_label(label, abnormal):
-        if label == "map":
+        if label == SCMK_MAP_LABEL:
             SCMK_SAVE["map_at"] = _scmk_time.time()
 
     def _scmk_save_screen_tick():
@@ -147,7 +146,7 @@ init -900 python:
         t = SCMK_SAVE["map_at"]
         if t is None or _scmk_time.time() - t < 0.8:
             return
-        if not renpy.get_screen("map_screen") or _scmk_kit_window_open():
+        if not renpy.get_screen(SCMK_MAP_SCREEN) or _scmk_kit_window_open():
             if _scmk_time.time() - t > 30:
                 SCMK_SAVE["map_at"] = None          # left the map again before it showed
             return
@@ -160,7 +159,7 @@ init -900 python:
                 scmk.log(_scmk_traceback.format_exc())
 
     config.label_callbacks.append(_scmk_save_label)
-    config.periodic_callbacks.append(_scmk_save_tick)
+    _scmk_tick_add(_scmk_save_tick)
 
     # ---- quick save and quick load ---------------------------------------
     def scmk_quicksave():

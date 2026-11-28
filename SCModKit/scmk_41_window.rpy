@@ -160,7 +160,7 @@ init -900 python:
         renpy.restart_interaction()
 
     # ---- the game's own look, flat colors when its files are missing --------
-    SCMK_PANEL = "images/interface/chuch_menu/container.png"
+    # SCMK_PANEL: the game's window background (scmk_10_gamemap.rpy)
 
     def scmk_panel():
         try:

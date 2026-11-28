@@ -15,7 +15,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
   - [Tutorials](docs/tutorials/README.md): six, step by step with pictures, for players, no-code modders and coders
   - [Glossary](docs/GLOSSARY.md), [Troubleshooting](docs/TROUBLESHOOTING.md), [For players](docs/PLAYERS.md), [Why](docs/WHY.md)
   - `nocode/`: [Pictures](docs/nocode/PICTURES.md), [Texts](docs/nocode/TEXTS.md), [Numbers and rules](docs/nocode/NUMBERS_AND_RULES.md) (all of `scmk.json`), [The Mod Maker](docs/nocode/MOD_MAKER.md), [Sharing](docs/nocode/SHARING.md)
-  - `code/`: [Tutorial](docs/code/TUTORIAL.md), [Getting started](docs/code/GETTING_STARTED.md), [The kit by topic](docs/code/API.md), [Events](docs/code/EVENTS.md), [Hooks](docs/code/HOOKS.md), [Screens](docs/code/SCREENS.md), [How a mod loads](docs/code/LIFECYCLE.md), [Recipes](docs/code/RECIPES.md), [Game reference](docs/code/GAME_REFERENCE.md), [Versioning](docs/code/VERSIONING.md)
+  - `code/`: [Tutorial](docs/code/TUTORIAL.md), [Getting started](docs/code/GETTING_STARTED.md), [The kit by topic](docs/code/API.md), [Events](docs/code/EVENTS.md), [Hooks](docs/code/HOOKS.md), [Screens](docs/code/SCREENS.md), [How a mod loads](docs/code/LIFECYCLE.md), [Game reference](docs/code/GAME_REFERENCE.md), [Versioning](docs/code/VERSIONING.md)
   - `reference/`: [every function of the kit](docs/reference/API_REFERENCE.md), built from the code
 - `template/`:
   - no code: `NoCodeRules`, `NoCodeBalance`, `NoCodePictures`

@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.1 (in progress)
+Fixes and clean-ups after the 0.5.0 test build.
+
+**For players**
+- Keys page: arrows, Esc, Backspace, Delete, Insert, Home, End, Page Up and Page Down show by name (for example
+  "Shift + Down") instead of the game's raw key names.
+- After a game update that renames something the kit relies on, the kit's log and every bug report say what (and
+  which part of the kit stops), instead of that part failing quietly.
+
+**For programmers**
+- `scmk_10_gamemap.rpy`: every name of the game's the kit relies on (21 screens, labels, functions, values and files,
+  plus the ones that only exist in a running game), with what each is for. Checked once at start;
+  `SCMK_GAME_MISSING` holds what this game lacks. The constants the kit's code used (`SCMK_MAP_SCREEN`,
+  `SCMK_MODMENU`, `SCMK_GAME_SLOTS`, ...) live there now.
+- `tools/scmk_update_check.py --mod mods/SCModKit` checks the kit's list against a new game build. For every mod it
+  now skips comments (examples, code switched off) and Ren'Py's own functions, and knows values set in
+  `init python`, transforms and the game's `mod_support` module (no more false "not in the new game").
+- One kit tick: the kit's own checks (notices, the Modifications button, attached screens, autosaves, performance,
+  picture swaps, images, `every_interaction`, the crash handler check) run from one periodic callback (4 times a
+  second, or each call for the frame timing) and one per interaction, instead of 13 separate Ren'Py callbacks. A
+  check that fails is logged once and keeps running; one that has done its job leaves.
+- Docs: RECIPES.md is merged into API.md (a table of common tasks at the top; the lock command is in "Content only some
+  builds have"). TROUBLESHOOTING.md: what the kit's "game ... not found" lines mean.
+- Looked at and left as they are: a fast path for hooks (measured: one hook costs about 0.5 microseconds a call, the
+  fastest rewrite saved 0.1) and a cache for the autosave slots (Ren'Py already caches each slot's details).
+- Tests: 81 (the tick, the game names in the log and the bug report, the update check reading the kit).
+
 ## 0.5.0 (work in progress, test build, 2026-11-28; public as 1.0.0)
 The first build for players and modders to test, about half of what 1.0.0 will have. Refined, and everything Gallery
 Motion needs to run fully on the kit. 0.3.0 was this version's working number; 0.1.0 and 0.2.0 were never released:

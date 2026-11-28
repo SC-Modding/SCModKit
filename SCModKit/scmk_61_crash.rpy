@@ -298,11 +298,11 @@ init 1000 python:
 
     def _scmk_crash_check_once(*args, **kwargs):
         # a mod that sets its handler later (after init 1000) is chained too, at the first screen
-        config.start_interact_callbacks.remove(_scmk_crash_check_once)
         _scmk_crash_take_handler(True)
+        return "done"
 
     _scmk_crash_take_handler()
-    config.start_interact_callbacks.append(_scmk_crash_check_once)
+    _scmk_interact_add(_scmk_crash_check_once)
 
 screen scmk_crash(mod, saved, can_keep, again, game=False, mods=0, reported=None, dup=False):
     style_prefix "scmk"

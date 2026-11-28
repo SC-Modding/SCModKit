@@ -141,7 +141,7 @@ init -900 python:
         _scmk_swap_flush(flush)
 
     SCMK_UNDO.append(_scmk_swaps_undo)
-    config.start_interact_callbacks.append(_scmk_swap_watch)
+    _scmk_interact_add(_scmk_swap_watch)
 
     SCMKMod.swap_file = lambda self, game_path, our_path, when=None, prefix=False: _scmk_swap_file(self, game_path, our_path, when, prefix)
 

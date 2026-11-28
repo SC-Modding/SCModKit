@@ -203,6 +203,5 @@ When the game updates, `tools/scmk_update_check.py` tells you what your mod uses
 - [Battle Journal](../tutorials/06_BATTLE_JOURNAL.md): a bigger mod with a key, a button on the map, its own window and save data.
 - [Getting started](GETTING_STARTED.md): templates, tools and the release, in order.
 - [Events](EVENTS.md), [Hooks](HOOKS.md), [Screens](SCREENS.md), [How a mod loads](LIFECYCLE.md).
-- [Recipes](RECIPES.md): short answers for common tasks.
-- [The kit by topic](API.md), and the [full reference](../reference/API_REFERENCE.md).
+- [The kit by topic](API.md) (a table of common tasks at the top), and the [full reference](../reference/API_REFERENCE.md).
 - [Troubleshooting](../TROUBLESHOOTING.md).

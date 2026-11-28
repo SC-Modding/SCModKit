@@ -17,11 +17,11 @@ init -900 python:
 
     def _scmk_splash_apply():
         # the kit's copy of the start warning replaces the game's while the switch is on
-        on = scmk_get("scmk_g_splash", False) and renpy.has_label("splashscreen")
+        on = scmk_get("scmk_g_splash", False) and renpy.has_label(SCMK_SPLASH_LABEL)
         if on:
-            config.label_overrides["splashscreen"] = "scmk_splashscreen"
-        elif config.label_overrides.get("splashscreen") == "scmk_splashscreen":
-            del config.label_overrides["splashscreen"]
+            config.label_overrides[SCMK_SPLASH_LABEL] = "scmk_splashscreen"
+        elif config.label_overrides.get(SCMK_SPLASH_LABEL) == "scmk_splashscreen":
+            del config.label_overrides[SCMK_SPLASH_LABEL]
 
     def _scmk_pause(original, *args, **kwargs):
         pct = scmk_get("scmk_g_pauses", 100)

@@ -231,7 +231,7 @@ init -900 python:
 
         def in_battle(self):
             try:
-                return scmk_in_game() and bool(renpy.get_screen("battle_screen"))
+                return scmk_in_game() and bool(renpy.get_screen(SCMK_BATTLE_SCREEN))
             except Exception:
                 return False
 
