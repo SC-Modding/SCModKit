@@ -28,6 +28,7 @@ sys.path.insert(0, TOOLS)
 
 import scmk_pack  # noqa: E402
 import scmk_update_check  # noqa: E402
+import scmk_translate  # noqa: E402
 
 # every temp folder the tests make is removed when they end
 _TMPS = []
@@ -1451,6 +1452,123 @@ class KitTick(unittest.TestCase):
         self.assertEqual(seen, ["start", "both", "both"])
 
 
+class _FakeEngine(object):
+    # stands in for a model: marks each sentence it was given, leaves the stand-ins as they are
+    def __init__(self):
+        self.seen = []
+
+    def translate(self, sentences):
+        self.seen.extend(sentences)
+        return ["T<" + s + ">" for s in sentences]
+
+
+def _wmk(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    _write(path, data)
+
+
+class Translate(unittest.TestCase):
+    def test_kept_as_they_are(self):
+        p = scmk_translate.Protect(["Gallery Motion"] + list(scmk_translate.KEEP_NAMES), {}, "ru")
+        text = ("GALLERY MOTION needs SC Mod Kit: press F8 or Shift + F12, see mods\\GalleryMotion\\mod.json, "
+                "gm_log.txt and mod_logs, version 1.3.1, {n} members, [hero.name], {b}bold{/b}")
+        taken, held = p.take(text)
+        for word in ("GALLERY MOTION", "SC Mod Kit", "F8", "Shift + F12", "mod.json", "gm_log.txt", "mod_logs",
+                     "1.3.1", "{n}", "[hero.name]", "{b}"):
+            self.assertNotIn(word, taken)
+        self.assertEqual(scmk_translate.Protect.give(taken, held), text)
+
+    def test_game_words(self):
+        game = {"Apply and Restart": "Применить и перезапустить", "Heresy": "Ересь", "Mode": "Режим"}
+        p = scmk_translate.Protect([], game, "ru")
+        out = lambda t: scmk_translate.Protect.give(*p.take(t))
+        self.assertEqual(out("Then press Apply and Restart."), "Then press «Применить и перезапустить».")
+        self.assertEqual(out("Your Heresy rises."), "Your Ересь rises.")
+        self.assertEqual(out("Heresy rises."), "Heresy rises.")          # a sentence's first word: the model's
+        self.assertEqual(out("the heresy of it"), "the heresy of it")    # lowercase: not the game's name
+        self.assertEqual(out("Press Mode."), "Press Mode.")              # too common to be sure
+        self.assertEqual(out("Press Options."), "Press Настройки.")      # the kit's own words are always used
+
+    def test_lines_and_layout(self):
+        eng = _FakeEngine()
+        p = scmk_translate.Protect([], {}, "ru")
+        text = "TITLE LINE\n\n- First point. Second point.\n1. Step one\nMembers {n}   Loop {loop}\nmods\\MyMod\\mod.json"
+        out = scmk_translate.translate_text(text, eng, p, "ru")
+        lines = out.split("\n")
+        self.assertEqual(lines[0], "T<TITLE LINE>")
+        self.assertEqual(lines[1], "")
+        self.assertEqual(lines[2], "- T<First point.> T<Second point.>")    # sentence by sentence
+        self.assertTrue(lines[3].startswith("1. T<"))
+        self.assertEqual(lines[4], "T<Members {n}>   T<Loop {loop}>")     # the gap stays
+        self.assertEqual(lines[5], "mods\\MyMod\\mod.json")                # only a path: left alone
+
+    def test_chinese_punctuation(self):
+        z = scmk_translate.zh_punctuation
+        self.assertEqual(z("打开模组菜单, 勾选 ZZQ1. 更改ZZQ2."), "打开模组菜单，勾选 ZZQ1。更改ZZQ2。")
+        self.assertEqual(z("版本 ZZQ3 已就绪"), "版本 ZZQ3 已就绪")          # stand-ins (versions, files) keep their dots
+
+    def test_mod_files(self):
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        mod = os.path.join(tmp, "MyMod")
+        _wmk(os.path.join(mod, "mod.json"), b'{"name": "My Mod", "version": "0.1.0"}')
+        _wmk(os.path.join(mod, "README.txt"), b"My Mod 0.1.0\n\nIt does a thing.")
+        _wmk(os.path.join(mod, "translation", "en", "mod_MyMod.json"), b'{"a": "One", "b": "Two"}')
+        _wmk(os.path.join(mod, "translation", "ru", "mod_MyMod.json"), '{"a": "Один"}'.encode("utf-8"))
+        _wmk(os.path.join(mod, "README.fr.txt"), "Écrit à la main".encode("utf-8"))
+        engines = {"ru": _FakeEngine(), "fr": _FakeEngine()}
+        done = scmk_translate.translate_mod(mod, ["ru", "fr"], engines, log=lambda s: None)
+        ru = _read(os.path.join(mod, "README.ru.txt"), "utf-8")
+        self.assertTrue(ru.startswith("(ML) "))
+        self.assertIn("My Mod 0.1.0", ru)                                      # the mod's name and version kept
+        self.assertEqual(_read(os.path.join(mod, "README.fr.txt"), "utf-8"), "Écrit à la main")   # never replaced
+        j = json.loads(_read(os.path.join(mod, "translation", "ru", "mod_MyMod.json"), "utf-8"))
+        self.assertEqual(j["a"], "Один")                                       # written by hand: kept
+        self.assertEqual(j["b"], "T<Two>")
+        self.assertEqual(j["_ml"], ["b"])
+        self.assertEqual(sorted(w for _p, w in done), ["1 text(s)", "2 text(s)", "README"])   # ru had one by hand, fr none
+
+    def test_the_games_words_from_its_files(self):
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for lang, d in (("en", {"mods_apply": "Apply and Restart", "long": "A whole sentence, too long to be a name."}),
+                        ("ru", {"mods_apply": "Применить и перезапустить", "long": "Целое предложение."})):
+            _wmk(os.path.join(tmp, "game", "translation", lang, "ui", "settings.json"),
+                   json.dumps(d, ensure_ascii=False).encode("utf-8"))
+        words = scmk_translate.game_glossary(scmk_translate.game_texts(tmp), "ru")
+        self.assertEqual(words, {"Apply and Restart": "Применить и перезапустить"})
+
+
+class Descriptions(unittest.TestCase):
+    def test_pick(self):
+        k = load_kit()
+        pick = k["scmk_readme_pick"]
+        names = ["README.txt", "README.ru.txt", "readme_zh-Hans.md", "CREDITS.txt", "mod.json"]
+        self.assertEqual(pick(names, "ru"), "README.ru.txt")
+        self.assertEqual(pick(names, "zh-Hans"), "readme_zh-Hans.md")
+        self.assertEqual(pick(names, "en"), "README.txt")
+        self.assertEqual(pick(names, "fr"), "README.txt")                     # no French: the usual README
+        self.assertEqual(pick(["README.zh.txt", "README.txt"], "zh-Hans"), "README.zh.txt")
+        self.assertEqual(pick(["README.en.txt", "README.ru.txt"], "de"), "README.en.txt")
+        self.assertEqual(pick(["notes.txt", "README.ru.txt"], "en"), "notes.txt")  # never another language's
+        self.assertIsNone(pick(["mod.json"], "en"))
+
+    def test_text_and_the_game_menu(self):
+        k = load_kit()
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        _write(os.path.join(tmp, "README.txt"), "My Mod 1.0\n\nWhat it does.".encode())
+        _write(os.path.join(tmp, "README.ru.txt"), "Мой мод 1.0\n\nЧто он делает.".encode("utf-8"))
+        _write(os.path.join(tmp, "README.de.txt"), b"   ")                       # empty: the usual one
+        game = lambda folder: "the game's pick"
+        k["renpy"].store.persistent.translation = "ru"
+        self.assertIn("Что он делает", k["_scmk_mod_description"](game, tmp))
+        k["renpy"].store.persistent.translation = "de"
+        self.assertEqual(k["scmk_readme_text"](tmp), "My Mod 1.0\n\nWhat it does.")
+        k["renpy"].store.persistent.translation = "en"
+        self.assertEqual(k["_scmk_mod_description"](game, tmp), "the game's pick")   # no file of its own: the game's
+
+
 class GameNames(unittest.TestCase):
     def test_missing_names_logged_and_reported(self):
         k = load_kit()
@@ -1465,7 +1583,7 @@ class GameNames(unittest.TestCase):
         store = r.store
         for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support",
                   "start_battle_encounter", "star_move", "Translate", "Hero"):
-            setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1}))
+            setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1}))
         store.Game = Game                                   # no is_normal_difficulty
         missing = k["scmk_game_check"]()
         self.assertEqual(sorted((a, b) for a, b, _ in missing),

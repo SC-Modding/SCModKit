@@ -25,7 +25,7 @@ python -I tools/scmk_new.py Lewdbell --from MyTweak --author "your name" --out C
 
 It changes the folder, the id in `scmk.register`, the shown name, the author, the code prefix (`mymod_` → `lewdbell_`, `MYMOD` → `LEWDBELL`), file names, `assets/<id>/` and the translation files. Everything in `init python` shares one namespace with the game and all other mods, which is why the prefix matters.
 
-Then write what your mod does in `README.txt`. The game's Modifications menu shows it, and your tab in the kit window starts with it.
+Then write what your mod does in `README.txt`. The game's Modifications menu shows it, and your tab in the kit window starts with it. Players in other languages see `README.<lang>.txt` when you add one (`README.ru.txt`, `README.zh-Hans.txt`...): see [Sharing](../nocode/SHARING.md#descriptions-in-other-languages).
 
 ## 2. Find what to change
 - **An event** may already say when it happens: [Events](EVENTS.md) (orgasm, new day, battle start and end ...).
@@ -77,6 +77,8 @@ pwsh tools/scmk_release.ps1 -Repo C:\mods\Lewdbell -Tag v1.0.0 -Message "First v
 ```
 
 This tags the commit and builds `Lewdbell<tag>.zip` from the tag, with one `Lewdbell` folder ready to unzip into `mods`.
+
+Before a release, `python tools/scmk_translate.py --mod C:\mods\Lewdbell --game "C:\Games\SaintlyCorruption"` can machine-translate your README and texts into the game's languages, offline ([Sharing](../nocode/SHARING.md#machine-translation-on-your-pc)).
 
 - `-Pack img -Rpa lewdbell_img.rpa` also builds a zip with those folders inside an archive.
 - Files for content only some builds of the game have can be locked to that content with `scmk_pack.py lock` (see [API.md](API.md), "Content only some builds have").

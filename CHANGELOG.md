@@ -8,6 +8,10 @@ Fixes and clean-ups after the 0.5.0 test build.
   "Shift + Down") instead of the game's raw key names.
 - After a game update that renames something the kit relies on, the kit's log and every bug report say what (and
   which part of the kit stops), instead of that part failing quietly.
+- Mod descriptions in your language: in Modifications (and on a mod's tab in the kit window) a mod's
+  `README.<lang>.txt` shows when you play in that language (`README.ru.txt`, `README.zh-Hans.txt`, ...), the usual
+  README otherwise. It works for every mod in the list, built on the kit or not. The kit itself and Gallery Motion
+  come with descriptions in the game's six languages.
 
 **For programmers**
 - `scmk_10_gamemap.rpy`: every name of the game's the kit relies on (21 screens, labels, functions, values and files,
@@ -23,9 +27,17 @@ Fixes and clean-ups after the 0.5.0 test build.
   check that fails is logged once and keeps running; one that has done its job leaves.
 - Docs: RECIPES.md is merged into API.md (a table of common tasks at the top; the lock command is in "Content only some
   builds have"). TROUBLESHOOTING.md: what the kit's "game ... not found" lines mean.
+- `tools/scmk_translate.py`: machine-translates a mod's README.txt and `translation/en/mod_<id>.json` into the game's
+  languages, offline (Argos Translate models with ctranslate2 and sentencepiece; `--setup` downloads them). It uses
+  the game's own words for its menus, buttons and stats (read from the game's translation files, loose or in its
+  .rpa), the kit's words for its window, and the mod's `translation/glossary.json`; keeps names, placeholders, file
+  names, keys and versions; marks what it wrote "(ML)" like the game's own machine-translated languages; and never
+  replaces a file or text someone wrote by hand.
 - Looked at and left as they are: a fast path for hooks (measured: one hook costs about 0.5 microseconds a call, the
   fastest rewrite saved 0.1) and a cache for the autosave slots (Ren'Py already caches each slot's details).
-- Tests: 81 (the tick, the game names in the log and the bug report, the update check reading the kit).
+- `scmk_readme_pick(names, lang)` / `scmk_readme_text(folder)`: the description file for a language (the kit hooks
+  `mod_support.description` with it). Mod names stay as in mod.json, since mods find each other by that name.
+- Tests: 89 (machine translation with a stand-in model, descriptions, the tick, the game names in the log and the bug report, the update check reading the kit).
 
 ## 0.5.0 (work in progress, test build, 2026-11-28; public as 1.0.0)
 The first build for players and modders to test, about half of what 1.0.0 will have. Refined, and everything Gallery

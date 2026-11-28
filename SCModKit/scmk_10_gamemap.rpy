@@ -37,6 +37,7 @@ init -900 python:
             "Hero.apply_status": "the orgasm event",
             "Translate.load": "mods' texts in the game's languages",
             "star_move": "the lighter map stars",
+            "mod_support.description": "mod descriptions in the player's language in Modifications",
         },
         # values the game defines when it starts
         "store": {

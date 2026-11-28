@@ -24,6 +24,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Game images by name](#game-images-by-name)
 - [Settings](#settings)
 - [The kit window](#the-kit-window)
+- [Mod descriptions](#mod-descriptions)
 - [Screens](#screens)
 - [Save data](#save-data)
 - [Events and game helpers](#events-and-game-helpers)
@@ -369,6 +370,16 @@ The same picture as a frame that stretches with its content.
 ### `scmk.ui.button_style() -> str`
 
 The style name for text on those buttons, in the game's font for every language.
+
+## Mod descriptions
+
+_From `SCModKit/scmk_45_modmenu.rpy`._
+
+### `scmk_readme_pick(names, lang)`
+
+The description file of a mod for a language, from the file names in its folder: `README.<lang>.txt` or `.md`
+first (`README.zh.txt` also serves `zh-Hans`), then the game's usual pick (README first) among the files without a
+language, then `README.en.txt`. None if the folder has no .txt or .md file.
 
 ## Screens
 

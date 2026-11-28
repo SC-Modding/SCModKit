@@ -130,30 +130,22 @@ init -900 python:
         return scmk_t("tab_mods") + ": " + (m.name if m else SCMK_UI["keys_mod"])
 
     def scmk_about(mod):
-        # (line with version and author, description) for the info at the top of a mod's tab, read once
-        if getattr(mod, "_about", None) is None:
+        # (line with version and author, description) for the info at the top of a mod's tab, read once per language
+        lang = _scmk_lang()
+        if getattr(mod, "_about", None) is None or mod._about[2] != lang:
             desc = ""
             meta = scmk.active_mods().get(mod.folder or "", {})
             root = meta.get("path")
             if root:
-                import os as _o
-                names = sorted(f for f in _o.listdir(root) if f.lower().endswith((".txt", ".md")))
-                names.sort(key=lambda f: not f.lower().startswith("readme"))
-                for f in names:
-                    try:
-                        with open(_o.path.join(root, f), encoding="utf-8-sig", errors="replace") as fh:
-                            text = fh.read().strip()
-                    except Exception:
-                        continue
-                    paras = [" ".join(p.split()) for p in text.replace("\r", "").split("\n\n") if p.strip()]
-                    # the first paragraph is usually "Name version by author": take the next one too
-                    desc = " ".join(paras[1:2] if len(paras) > 1 and len(paras[0]) < 60 else paras[:1])
-                    break
+                text = scmk_readme_text(root, lang)         # README.<lang>.txt when the mod has one
+                paras = [" ".join(p.split()) for p in text.replace("\r", "").split("\n\n") if p.strip()]
+                # the first paragraph is usually "Name version by author": take the next one too
+                desc = " ".join(paras[1:2] if len(paras) > 1 and len(paras[0]) < 60 else paras[:1])
             if len(desc) > 400:
                 desc = desc[:397].rsplit(" ", 1)[0] + "..."
             line = scmk_t("about_line", version=mod.version, author=mod.author or meta.get("author", "?"))
-            mod._about = (line, desc)
-        return mod._about
+            mod._about = (line, desc, lang)
+        return mod._about[:2]
 
     def scmk_flip_ui(name):
         SCMK_UI[name] = not SCMK_UI[name]

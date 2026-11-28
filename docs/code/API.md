@@ -224,7 +224,7 @@ MYMOD.open_settings()                            # open the window on your page
 - Values are saved in `persistent` under the key you give, so use your prefix.
 - `at_once=True` marks a setting that applies without a restart. Use `on_change=fn` to apply it. The others show "after restart" on the page.
 - `tip="..."` on a toggle, slider, choice or button shows that line at the bottom of the window while the mouse is on the row. Use it to say what a setting does.
-- Your tab starts with your mod's version, author and description. The description is the second paragraph of your `README.txt` (the first if it's long). Every mod on the kit gets a tab, even without settings.
+- Your tab starts with your mod's version, author and description. The description is the second paragraph of your `README.txt` (the first if it's long), or of `README.<lang>.txt` in the player's language when you ship one. Every mod on the kit gets a tab, even without settings.
 - The window opens from your mod's **Options** button in the game's Modifications menu, or from a key you bind to `MYMOD.open_settings`.
 - Every page gets a **Reset to defaults** button by itself. It clears the saved values and calls the `on_change` of each setting it changes, with the default.
 

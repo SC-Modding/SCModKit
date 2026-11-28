@@ -11,7 +11,7 @@ Many common moments already have a kit event, so you don't need the game's code 
 ## How mods load
 - `game/mod_support.rpe.py` reads `mods/enabled.json` and adds each enabled mod folder to Ren'Py's search path, before scripts load. Desktop only: the game loads no mods on Android.
 - Every enabled mod folder is one big shared file space with the game. A file at the game's own path replaces it, and two mods with the same path collide.
-- `mod.json` is read for `name`, `author`, `version` only. The Modifications menu shows the first `.md` or `.txt` (README first) as the description.
+- `mod.json` is read for `name`, `author`, `version` only. The Modifications menu shows the first `.md` or `.txt` (README first) as the description. With the kit on, `README.<lang>.txt` in the player's language comes first (`scmk_readme_pick`).
 - Ren'Py runs `.rpy` from a mod folder and `.rpyc` from inside a mod's `.rpa`. It does not run `.rpy` from inside an archive.
 - Mods load only for the `run` and `test` commands. Ren'Py's `lint` and `compile` ignore them.
 
