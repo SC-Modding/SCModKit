@@ -34,18 +34,20 @@
 init -900 python:
 
     class SCMKAttach(object):
-        def __init__(self, mod, game_screen, screen, when):
+        def __init__(self, mod, game_screen, screen, when, args=(), tag=None):
             self.mod = mod
             self.game_screen = game_screen
             self.screen = screen
             self.when = when
             self.active = True
+            self.args = tuple(args)         # shown as renpy.show_screen(screen, *args, _tag=tag): the kit's HUDs and widgets
+            self.tag = tag or screen
 
     SCMK_ATTACH = []                                       # SCMKAttach, in the order they were added
     SCMK_KIT_WINDOWS = ["scmk_window", "scmk_crash", "scmk_bug_form", "scmk_notices"]   # the kit's own windows: attached screens hide while they are open
 
-    def _scmk_attach(mod, game_screen, screen, when=None):
-        a = SCMKAttach(mod, game_screen, screen, when)
+    def _scmk_attach(mod, game_screen, screen, when=None, args=(), tag=None):
+        a = SCMKAttach(mod, game_screen, screen, when, args, tag)
         SCMK_ATTACH.append(a)
         mod.log("attached screen {} to {}".format(screen, game_screen))
         return a
@@ -76,12 +78,12 @@ init -900 python:
                 want = False
                 a.mod.log("attach_screen: there is no screen {!r}".format(a.screen))
                 a.mod.warn(scmk_t("w_part_missing", log=a.mod._log_name()))
-            have = bool(renpy.get_screen(a.screen))
+            have = bool(renpy.get_screen(a.tag))
             if want and not have:
-                renpy.show_screen(a.screen)
+                renpy.show_screen(a.screen, *a.args, _tag=a.tag)
                 changed = True
             elif have and not want:
-                renpy.hide_screen(a.screen)
+                renpy.hide_screen(a.tag)
                 changed = True
         if changed:
             renpy.restart_interaction()

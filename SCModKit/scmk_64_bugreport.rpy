@@ -431,7 +431,7 @@ init -900 python:
         # game screen (a button on the map) doesn't count: the player is still looking at the game's screen.
         out = []
         try:
-            attached = set(a.screen for a in SCMK_ATTACH)
+            attached = set(a.tag for a in SCMK_ATTACH)
             showing = set(showing)
             mods = scmk.active_mods()
             for folder in sorted(mods):
@@ -440,6 +440,11 @@ init -900 python:
                 for s in scmk_mod_screens(folder):
                     if s in showing and s not in attached:
                         out.append((s, folder, mods[folder].get("name") or folder))
+            # a mod's window the kit draws for it (MOD.window)
+            for tag in sorted(showing):
+                e = SCMK_UI_TAGS.get(tag)
+                if e is not None and e.kind == "window" and tag not in attached:
+                    out.append(("window " + e.name, e.mod.folder or e.mod.id, e.mod.name))
         except Exception:
             pass
         return out

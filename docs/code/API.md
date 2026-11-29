@@ -8,7 +8,7 @@ Common tasks, and where they are below (each assumes `MYMOD = scmk.register(...)
 |---|---|
 | change a number when something happens | an [event](#events), or a rule in `scmk.json` without code |
 | change what a game function does | a [hook](#hooks), when no event fits |
-| put a button on one of the game's screens | [`attach_screen`](#screens) |
+| put a window, a panel or a button on screen | [`scmk.ui.Window`, `Hud`, `Widget`](#screens), `attach_screen` |
 | do something only in a playthrough | [`scmk.game.in_game()`](#the-game-and-other-mods) |
 | talk to another mod | your own [event](#events) |
 | let players turn a feature on and off | a [settings](#settings) toggle |
@@ -163,6 +163,19 @@ MYMOD.unwrap(Hero, "apply_status")          # off again
 See [Hooks](HOOKS.md).
 
 ## Screens
+
+No screen language needed for most mods: subclass and override, the kit draws it in the game's look.
+
+```python
+class StatsWindow(scmk.ui.Window):                     # a window in the middle: rows()
+    def rows(self):
+        return [scmk.ui.heading("Today"), scmk.ui.pair("Stamina", scmk.game.hero.stamina), scmk.ui.line("Rested", "good")]
+MYMOD.window("stats", StatsWindow())                   # then MYMOD.open_window("stats")
+MYMOD.hud("count", CountHud())                         # scmk.ui.Hud: rows on a game screen (the map)
+MYMOD.widget("compass", Compass())                     # scmk.ui.Widget: draw(c, t) yourself, animated, draggable
+```
+
+Your own screen with the kit's frame: `use scmk_dialog(title):`, the styles `scmk_line`, `scmk_good`..., `use scmk_game_button(...)`, shown with `scmk.ui.show(name)`.
 
 ```python
 MYMOD.attach_screen("load", "mymod_button")              # yours on top of the game's, while it shows

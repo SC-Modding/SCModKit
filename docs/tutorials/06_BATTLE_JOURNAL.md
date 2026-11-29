@@ -40,7 +40,6 @@ Players see words, so put them in files, one per language. The game loads every 
   "notify_won": "Journal: a battle won.",
   "notify_lost": "Journal: a battle lost.",
   "only_in_game": "The journal opens during a playthrough.",
-  "close": "Close",
   "opt_on": "Keep the journal",
   "opt_on_tip": "Counts every battle won and lost in this playthrough.",
   "opt_notify": "A notice after each battle",
@@ -60,7 +59,7 @@ Players see words, so put them in files, one per language. The game loads every 
 init 10 python:
 
     if "scmk" in globals():
-        JOURNAL = scmk.register("BattleJournal", version="0.1.0", game=">=0.15")
+        JOURNAL = scmk.register("BattleJournal", version="0.2.0", game=">=0.15", kit=">=0.5.1")
 
         def journal_t(key, **kw):
             # a text of this mod in the player's language, with {names} filled in
@@ -89,20 +88,45 @@ init 10 python:
 - `save_get` / `save_set` keep values **in the save**: load an older save and the journal is as it was then. Only plain values (numbers, text, lists): a save still loads if your mod is removed.
 - `scmk.game.day` is the day number.
 
-## 5. Open it (a key)
+## 5. The journal window (a class, no screen language)
+The kit draws the window: the game's framed panel, a dark backdrop, Escape and a Close button in the player's language, the game's fonts. You only say what is in it, by overriding `rows()` of `scmk.ui.Window`:
+
+```python
+        class JournalWindow(scmk.ui.Window):
+            width = 760
+
+            def title(self):                    # a method, so it follows the player's language
+                return journal_t("title")
+
+            def rows(self):
+                ui = scmk.ui
+                rows = [ui.line(journal_t("totals", won=JOURNAL.save_get("won", 0), lost=JOURNAL.save_get("lost", 0))),
+                        ui.gap(6)]
+                entries = list(reversed(JOURNAL.save_get("entries", [])))
+                if not entries:
+                    rows.append(ui.line(journal_t("empty"), "dim"))
+                for day, result in entries:
+                    rows.append(ui.line(journal_t("line_" + result, day=day), "good" if result == "won" else "bad"))
+                return rows
+```
+
+- `rows()` runs each time the window is drawn, so it always shows the latest numbers.
+- `ui.line(text, tone)`: tones `"dim"`, `"good"`, `"bad"`, `"warn"`, `"accent"`. Other rows: `ui.heading`, `ui.gap`, `ui.pair(label, value)`, `ui.bar(value, max)`, `ui.button(text, fn)`, `ui.image(path)`. See [Screens](../code/SCREENS.md).
+- If `rows()` raises, the window shows one line saying so and the game goes on; the details are in your log.
+
+## 6. Open it (a key)
 
 ```python
         def journal_open():
             if scmk.game.in_game():
-                renpy.show_screen("journal_window")
-                renpy.restart_interaction()
+                JOURNAL.open_window("journal")
             else:
                 renpy.notify(journal_t("only_in_game"))
 ```
 
 On the main menu there's no playthrough, so no journal: `scmk.game.in_game()` checks.
 
-## 6. Set it all up
+## 7. Set it all up
 
 ```python
         @JOURNAL.init
@@ -114,71 +138,33 @@ On the main menu there's no playthrough, so no journal: `scmk.game.in_game()` ch
                         show_if="journal_on")
             page.toggle("journal_button", lambda: journal_t("opt_button"), default=True, at_once=True,
                         tip=lambda: journal_t("opt_button_tip"))
+            JOURNAL.window("journal", JournalWindow())
             JOURNAL.key("open", "K_j", journal_open, lambda: journal_t("key_open"))
             JOURNAL.on("battle_end", journal_after_battle)
             JOURNAL.attach_screen("map_screen", "journal_map_button", when=lambda: JOURNAL.get("journal_button"))
 ```
 
 - Labels are **functions** (`lambda: ...`), so they follow the language when the player changes it.
+- `JOURNAL.window("journal", JournalWindow())`: the window, by name. `JOURNAL.open_window("journal")` shows it, `JOURNAL.close_window("journal")` hides it.
 - `JOURNAL.key("open", "K_j", ...)`: J by default. If another mod wants J, the second gets none until the player picks one on the Keys page.
 - `attach_screen("map_screen", ...)`: our button shows while the game's map does, and while the switch is on.
 
 ![The settings page](../img/tutorials/t06_page.jpg)
 
-## 7. The button on the map
-Screens go outside `init python`, at the left edge of the file:
+## 8. The button on the map
+A button in the game's own art, under its day panel. Screens go outside `init python`, at the left edge of the file:
 
 ```python
 screen journal_map_button():
-    style_prefix "scmk"
     zorder 50
-    button:
-        pos (24, 205)
-        xysize (230, 50)
-        padding (0, 0)
-        background scmk.ui.art("button_secondary", (230, 50))
-        hover_background scmk.ui.art("button_secondary", (230, 50), True)
-        action Function(journal_open)
-        text journal_t("button") style scmk.ui.button_style() size 22 align (0.5, 0.5)
+    use scmk_game_button(journal_t("button"), Function(journal_open), size=(230, 50), pos=(24, 205))
 ```
 
-- `pos (24, 205)`: under the game's day panel. The game's screen is 1920 x 1080.
-- `scmk.ui.art("button_secondary", ...)` is the game's own button picture; `scmk.ui.button_style()` the game's button font (all languages, Chinese too).
+- `pos=(24, 205)`: under the game's day panel. The game's screen is 1920 x 1080.
+- `scmk_game_button` is the game's own button picture and font (all languages, Chinese too). `primary=True` gives the red one.
+- A panel of rows on the map instead of a button: `scmk.ui.Hud`, and something you draw yourself (animated, draggable): `scmk.ui.Widget`. Both in [Screens](../code/SCREENS.md).
 
 ![The Journal button on the map](../img/tutorials/t06_map.jpg)
-
-## 8. The journal window
-
-```python
-screen journal_window():
-    style_prefix "scmk"
-    modal True
-    zorder 1500
-    key "K_ESCAPE" action Hide("journal_window")
-
-    add Solid("#000a")
-    frame:
-        align (0.5, 0.5)
-        xsize 760
-        background scmk.ui.panel()
-        padding (50, 40)
-        vbox:
-            spacing 10
-            text journal_t("title") size 32 color "#ffc866"
-            text journal_t("totals", won=JOURNAL.save_get("won", 0), lost=JOURNAL.save_get("lost", 0)) size 22 color "#e2d6c4"
-            null height 6
-            $ journal_entries = list(reversed(JOURNAL.save_get("entries", [])))
-            if not journal_entries:
-                text journal_t("empty") size 19 color "#8a7f70"
-            for journal_day, journal_result in journal_entries:
-                text journal_t("line_" + journal_result, day=journal_day) size 19 color ("#9fd49a" if journal_result == "won" else "#e0846a")
-            null height 10
-            textbutton journal_t("close") action Hide("journal_window") text_size 20 text_color "#c9b9a4" text_hover_color "#ffc866"
-```
-
-- `modal True`: clicks don't reach the game behind it. `zorder 1500`: above the game, under the kit's window (2000).
-- `scmk.ui.panel()`: the game's framed panel.
-- Escape closes it.
 
 ![The journal](../img/tutorials/t06_window.jpg)
 

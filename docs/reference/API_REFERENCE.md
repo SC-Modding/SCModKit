@@ -26,6 +26,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [The kit window](#the-kit-window)
 - [Mod descriptions](#mod-descriptions)
 - [Screens](#screens)
+- [Windows, HUDs and widgets](#windows-huds-and-widgets)
 - [Save data](#save-data)
 - [Events and game helpers](#events-and-game-helpers)
 - [Gallery and the game's texts](#gallery-and-the-games-texts)
@@ -392,6 +393,86 @@ Shows your `screen` while the game's `game_screen` is showing (and `when()` is T
 ### `MOD.replace_screen(name, mine) -> bool`
 
 Uses your screen `mine` everywhere the game shows or uses `name`. One mod per screen: the first in load order wins, the others get a notice. Prefer `attach_screen` when adding is enough.
+
+## Windows, HUDs and widgets
+
+_From `SCModKit/scmk_47_ui.rpy`._
+
+### `MOD.window(name, window=None, title=None, rows=None, width=760)`
+
+Registers a window: a `scmk.ui.Window` (an instance or a subclass), or `title=` and `rows=` (a function returning rows) without a class. Open it with `MOD.open_window(name)`.
+
+### `MOD.open_window(name) -> bool`
+
+Shows a window registered with `MOD.window` (calls its `on_open`). Escape and its Close button close it.
+
+### `MOD.close_window(name)`
+
+Hides it (calls its `on_close`).
+
+### `MOD.window_open(name) -> bool`
+
+True while that window shows.
+
+### `MOD.hud(name, hud)`
+
+Shows a `scmk.ui.Hud` on the game's screen `hud.screen` (the map...) while `hud.when()` is True, hidden while the kit's window is open.
+
+### `MOD.widget(name, widget)`
+
+Registers a `scmk.ui.Widget` you draw yourself. With `widget.screen` set it sits on that game screen by itself; otherwise open and close it.
+
+### `MOD.open_widget(name) -> bool`
+
+Shows a widget that has no `screen` of its own.
+
+### `MOD.close_widget(name) -> bool`
+
+Hides it.
+
+### `scmk.ui.Window`
+
+Override `rows()`, and if you need them `title`, `width`, `buttons()`, `on_open()`, `on_close()`.
+
+### `scmk.ui.Hud`
+
+Override `rows()`, and `screen`, `pos`, `width`, `panel` (False: no background), `when()`, `on_click()`.
+
+### `scmk.ui.Widget`
+
+Override `draw(c, t)` (c: a canvas, t: seconds since shown), and `size`, `pos`, `screen`, `draggable`, `remember` (keep where it was dragged), `animate` (draw every frame), `tick(dt)`, `when()`, `on_click(x, y)`, `on_drop(x, y)`.
+
+### `scmk.ui.show(screen, *args)`
+
+Shows your own screen above the game's screens: for a screen made with `use scmk_dialog`. `scmk.ui.Show(screen)` is the same as a button action.
+
+### `scmk.ui.line(text, tone=None)`
+
+A row of text. Tones: "dim", "good", "bad", "warn", "accent" (None: the usual text). A text can be a function.
+
+### `scmk.ui.heading(text)`
+
+A heading row.
+
+### `scmk.ui.gap(height=10)`
+
+Empty space.
+
+### `scmk.ui.pair(label, value, tone=None)`
+
+A label on the left, its value on the right.
+
+### `scmk.ui.bar(value, max, label=None)`
+
+A filled bar, with an optional label above it.
+
+### `scmk.ui.button(text, fn)`
+
+A button in the game's art; `fn()` runs guarded. Also what `Window.buttons()` returns.
+
+### `scmk.ui.image(path, size=None)`
+
+A picture, fitted into `size` (w, h) when given.
 
 ## Save data
 

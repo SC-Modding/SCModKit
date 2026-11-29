@@ -8,7 +8,6 @@
   "notify_won": "Journal: a battle won.",
   "notify_lost": "Journal: a battle lost.",
   "only_in_game": "The journal opens during a playthrough.",
-  "close": "Close",
   "opt_on": "Keep the journal",
   "opt_on_tip": "Counts every battle won and lost in this playthrough.",
   "opt_notify": "A notice after each battle",

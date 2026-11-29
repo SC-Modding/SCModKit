@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.5.1 (in progress)
-Fixes and clean-ups after the 0.5.0 test build.
+## 0.5.1 (test build, 2026-11-29; public as 1.0.0)
+Fixes and clean-ups after the 0.5.0 test build, mod descriptions and machine translation in every game
+language, and windows, HUDs and widgets for coders without screen language.
 
 **For players**
 - Keys page: arrows, Esc, Backspace, Delete, Insert, Home, End, Page Up and Page Down show by name (for example
@@ -14,6 +15,18 @@ Fixes and clean-ups after the 0.5.0 test build.
   come with descriptions in the game's six languages.
 
 **For programmers**
+- Windows, HUDs and widgets without screen language: subclass `scmk.ui.Window` (override `rows()`), `scmk.ui.Hud`
+  (rows on a game screen such as the map) or `scmk.ui.Widget` (override `draw(c, t)`: animated, draggable, the
+  place it was dragged to remembered), then `MOD.window` / `MOD.hud` / `MOD.widget`. Rows: `scmk.ui.line`, `heading`,
+  `gap`, `pair`, `bar`, `button`, `image`, with tones. The kit draws them in the game's look (panel, buttons, fonts in
+  every language, backdrop, Escape, Close), guards every overridden method (an error stops only that window), closes
+  them when the mod is switched off, and names an open one in bug reports.
+- Your own screens, shorter: `use scmk_dialog(title):` (frame, backdrop that takes the clicks, Escape, Close), text
+  styles `scmk_title`, `scmk_heading`, `scmk_line`, `scmk_dim`, `scmk_good`, `scmk_bad`, `scmk_warn`, `scmk_accent`,
+  `use scmk_game_button(...)`, and `scmk.ui.show(name)` to show one above the game's screens.
+- `attach_screen` can show one screen several times with arguments (what the HUDs and widgets use).
+- Battle Journal example 0.2.0: its window is a `scmk.ui.Window` (25 lines of screen code became a short class),
+  its map button one `use scmk_game_button` line; tutorial 6 follows.
 - `scmk_10_gamemap.rpy`: every name of the game's the kit relies on (21 screens, labels, functions, values and files,
   plus the ones that only exist in a running game), with what each is for. Checked once at start;
   `SCMK_GAME_MISSING` holds what this game lacks. The constants the kit's code used (`SCMK_MAP_SCREEN`,
@@ -43,7 +56,7 @@ Fixes and clean-ups after the 0.5.0 test build.
   fastest rewrite saved 0.1) and a cache for the autosave slots (Ren'Py already caches each slot's details).
 - `scmk_readme_pick(names, lang)` / `scmk_readme_text(folder)`: the description file for a language (the kit hooks
   `mod_support.description` with it). Mod names stay as in mod.json, since mods find each other by that name.
-- Tests: 90 (machine translation of scmk.json too with a stand-in model, descriptions, the tick, the game names in the log and the bug report, the update check reading the kit).
+- Tests: 93 (windows, HUDs and widgets; machine translation of scmk.json too with a stand-in model, descriptions, the tick, the game names in the log and the bug report, the update check reading the kit).
 
 ## 0.5.0 (work in progress, test build, 2026-11-28; public as 1.0.0)
 The first build for players and modders to test, about half of what 1.0.0 will have. Refined, and everything Gallery

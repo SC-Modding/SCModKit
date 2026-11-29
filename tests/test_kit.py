@@ -1567,6 +1567,101 @@ class Translate(unittest.TestCase):
         self.assertEqual(words, {"Apply and Restart": "Применить и перезапустить"})
 
 
+class Screens(unittest.TestCase):
+    def kit(self):
+        k = load_kit()
+        shown = {}
+        r = k["renpy"]
+        r.show_screen = lambda name, *a, **kw: shown.__setitem__(kw.get("_tag", name), (name, a))
+        r.hide_screen = lambda tag, *a, **kw: shown.pop(tag, None)
+        r.get_screen = lambda tag: tag in shown or tag == "map_screen"
+        r.has_screen = lambda name: True
+        return k, shown
+
+    def test_window_class(self):
+        k, shown = self.kit()
+        m = k["scmk"].register("Journal")
+        calls = []
+
+        class JournalWindow(k["scmk"].ui.Window):
+            title = "Battle Journal"
+            def rows(self):
+                return [k["scmk"].ui.line("Won 3"), k["scmk"].ui.line("Day 4: won", "good"), "not a row"]
+            def buttons(self):
+                return [k["scmk"].ui.button("Reset", lambda: calls.append("reset")), k["scmk"].ui.line("no")]
+            def on_open(self):
+                calls.append("open")
+            def on_close(self):
+                calls.append("close")
+        m.window("journal", JournalWindow)                       # a class: the kit makes the instance
+        self.assertTrue(m.open_window("journal"))
+        self.assertEqual(shown["scmk_mw_Journal_journal"], ("scmk_mod_window", ("Journal", "journal")))
+        self.assertTrue(m.window_open("journal"))
+        e = k["_scmk_ui_entry"]("Journal", "journal", "window")
+        rows = k["scmk_ui_rows"](e)
+        self.assertEqual([(r.shown(), r.style()) for r in rows], [("Won 3", "scmk_line"), ("Day 4: won", "scmk_good")])
+        buttons = k["scmk_ui_buttons"](e)
+        self.assertEqual([b.shown() for b in buttons], ["Reset"])
+        k["scmk_ui_click"](e, buttons[0])
+        m.close_window("journal")
+        self.assertFalse(m.window_open("journal"))
+        self.assertEqual(calls, ["open", "reset", "close"])
+
+    def test_window_without_class_and_its_errors(self):
+        k, shown = self.kit()
+        m = k["scmk"].register("Quick")
+        m.window("info", title=lambda: "Info", rows=lambda: [k["scmk"].ui.pair("Day", 4)])
+        e = k["_scmk_ui_entry"]("Quick", "info", "window")
+        self.assertEqual(k["_scmk_ui_text"](e.obj.title), "Info")
+        self.assertEqual(k["scmk_ui_rows"](e)[0].kind, "pair")
+
+        class Broken(k["scmk"].ui.Window):
+            def rows(self):
+                raise ValueError("oops")
+        m.window("broken", Broken())
+        b = k["_scmk_ui_entry"]("Quick", "broken", "window")
+        rows = k["scmk_ui_rows"](b)                             # an error: one line saying so, the game goes on
+        self.assertEqual((len(rows), rows[0].tone), (1, "bad"))
+        self.assertTrue(b.off)
+        self.assertTrue(m.warnings)
+        self.assertEqual(len(k["scmk_ui_rows"](e)), 1)          # the other window still works
+        with self.assertRaises(TypeError):
+            m.window("wrong", object())
+
+    def test_hud_and_widget_on_a_game_screen(self):
+        k, shown = self.kit()
+        m = k["scmk"].register("Hud")
+        on = {"v": True}
+
+        class MapHud(k["scmk"].ui.Hud):
+            def when(self):
+                return on["v"]
+            def rows(self):
+                return [k["scmk"].ui.line("Hi")]
+
+        class Dot(k["scmk"].ui.Widget):
+            screen = "map_screen"
+            pos = (10, 20)
+            draggable = True
+        m.hud("map", MapHud())
+        m.widget("dot", Dot())
+        k["_scmk_attach_watch"]()
+        self.assertEqual(shown["scmk_mh_Hud_map"], ("scmk_mod_hud", ("Hud", "map")))
+        self.assertEqual(shown["scmk_mg_Hud_dot"], ("scmk_mod_widget", ("Hud", "dot")))
+        self.assertFalse(k["scmk_hud_clickable"](k["_scmk_ui_entry"]("Hud", "map", "hud")))
+        on["v"] = False
+        k["_scmk_attach_watch"]()
+        self.assertNotIn("scmk_mh_Hud_map", shown)              # when() says no: hidden
+        dot = k["_scmk_ui_entry"]("Hud", "dot", "widget")
+        self.assertEqual(k["scmk_widget_pos"](dot), (10, 20))
+        k["_scmk_widget_keep"](dot, 300, 400)                   # dragged: remembered across starts
+        self.assertEqual(k["scmk_widget_pos"](dot), (300, 400))
+        self.assertEqual(k["renpy"].store.persistent.scmk_widget_pos, {"Hud.dot": [300, 400]})
+        m.fail("test")                                          # switched off: everything of it closes
+        self.assertEqual([t for t in shown if t.startswith("scmk_m")], [])
+        self.assertIsNone(k["_scmk_ui_entry"]("Hud", "dot", "widget"))
+
+
 class Descriptions(unittest.TestCase):
     def test_pick(self):
         k = load_kit()
