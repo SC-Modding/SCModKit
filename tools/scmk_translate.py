@@ -131,8 +131,22 @@ class Engine(object):
         return ["".join(r.hypotheses[0]).replace("▁", " ").strip() for r in res]
 
 
-def setup(langs, models):
-    """Download the models for these languages from the Argos index (only the model files, not its extras)."""
+# the download size of each model (MB), to say before downloading
+MODEL_MB = {"ru": 196, "de": 151, "es": 88, "zh-Hans": 71, "fr": 65}
+
+
+def engine_ready():
+    """None if ctranslate2 and sentencepiece can be loaded, else what to do."""
+    try:
+        _imports()
+        return None
+    except SystemExit as e:
+        return str(e)
+
+
+def setup(langs, models, log=print, progress=None):
+    """Download the models for these languages from the Argos index (only the model files, not its extras).
+    progress(lang, done_mb, total_mb) while a model downloads."""
     import urllib.request
     os.makedirs(models, exist_ok=True)
     req = lambda url: urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
@@ -140,21 +154,26 @@ def setup(langs, models):
         index = json.loads(r.read().decode("utf-8"))
     for lang in langs:
         if find_model(models, lang):
-            print("{}: already there".format(lang))
+            log("{}: already there".format(lang))
             continue
         pk = [p for p in index if p.get("from_code") == "en" and p.get("to_code") == ARGOS_CODE[lang]]
         if not pk:
-            print("{}: no model in the Argos index".format(lang))
+            log("{}: no model in the Argos index".format(lang))
             continue
         url = pk[0]["links"][0]
         tmp = os.path.join(models, "download.tmp")
-        print("{}: downloading {}".format(lang, url))
+        log("{}: downloading {}".format(lang, url))
         with urllib.request.urlopen(req(url), timeout=600) as r, open(tmp, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0) / 1048576.0
+            got = 0
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:
                     break
                 f.write(chunk)
+                got += len(chunk)
+                if progress:
+                    progress(lang, got / 1048576.0, total)
         with zipfile.ZipFile(tmp) as z:
             for n in z.namelist():
                 parts = n.replace("\\", "/").split("/")
@@ -164,7 +183,7 @@ def setup(langs, models):
                                  "metadata.json", "README.md", "shared_vocabulary.txt"):
                     z.extract(n, models)
         os.remove(tmp)
-        print("{}: ready".format(lang))
+        log("{}: ready".format(lang))
 
 
 # ---- the game's own words ----------------------------------------------------------------------------------------
@@ -424,7 +443,75 @@ def translate_mod(mod, langs, engines, game_words=None, force=False, log=print):
                 done.append((out, "{} text(s)".format(len(todo))))
             else:
                 log("{}: every text of mod_{}.json is there".format(lang, folder))
+    done += translate_scmk_json(mod, langs, engines, game_words, force, log, names)
     return done
+
+
+# ---- the texts in scmk.json (mods without code) ----------------------------------------------------------------
+# Every text players see there (title, label, tip, section, note, notify, a choice's text) can be one text or
+# {"en": ..., "ru": ...}. A text that is one text becomes {"en": it, "<lang>": its translation}. What the tool made
+# is listed in translation/scmk_ml.json (scmk.json itself takes no extra parts), so --force only redoes its own.
+SCMK_TEXT_KEYS = ("title", "label", "tip", "section", "note", "notify")
+
+
+def scmk_texts(data):
+    """[(path, holder, key)] of every player text in an scmk.json: holder[key] is the text (or the dict)."""
+    out = []
+    if "title" in data:
+        out.append(("title", data, "title"))
+    for i, s in enumerate(data.get("settings") or []):
+        if not isinstance(s, dict):
+            continue
+        for k in SCMK_TEXT_KEYS:
+            if k in s:
+                out.append(("settings.{}.{}".format(i, k), s, k))
+        for j, opt in enumerate(s.get("options") or []):
+            if isinstance(opt, list) and len(opt) > 1:
+                out.append(("settings.{}.options.{}".format(i, j), opt, 1))
+    for i, r in enumerate(data.get("rules") or []):
+        if isinstance(r, dict) and "notify" in r:
+            out.append(("rules.{}.notify".format(i), r, "notify"))
+    return out
+
+
+def translate_scmk_json(mod, langs, engines, game_words=None, force=False, log=print, names=()):
+    path = os.path.join(mod, "scmk.json")
+    if not os.path.isfile(path):
+        return []
+    data = json.loads(_read(path))
+    ml_path = os.path.join(mod, "translation", "scmk_ml.json")
+    ml = json.loads(_read(ml_path)) if os.path.isfile(ml_path) else {}
+    changed = 0
+    for lang in langs:
+        protect = Protect(names, (game_words or {}).get(lang, {}), lang, mod_glossary(mod, lang))
+        mine = set(ml.get(lang, []))
+        jobs = []
+        for where, holder, key in scmk_texts(data):
+            v = holder[key]
+            en = v if isinstance(v, str) else (v.get("en") if isinstance(v, dict) else None)
+            if not isinstance(en, str) or not en.strip():
+                continue
+            if isinstance(v, dict) and v.get(lang) and not (force and where in mine):
+                continue                # there already (by hand, or ours without --force)
+            jobs.append((where, holder, key, en))
+        for where, holder, key, en in jobs:
+            t = translate_text(en, engines[lang], protect, lang)
+            if t.strip() == en.strip():
+                continue                # only a name: the English shows anyway
+            v = holder[key]
+            holder[key] = dict(v) if isinstance(v, dict) else {"en": v}
+            holder[key][lang] = t
+            mine.add(where)
+            changed += 1
+        if jobs:
+            ml[lang] = sorted(mine)
+        else:
+            log("{}: every text of scmk.json is there".format(lang))
+    if not changed:
+        return []
+    _write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    _write(ml_path, json.dumps(ml, ensure_ascii=False, indent=2) + "\n")
+    return [(path, "{} text(s)".format(changed))]
 
 
 def guess_game(mod):

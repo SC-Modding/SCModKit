@@ -162,6 +162,189 @@ def ask_form(parent, title, fields, values=None):
     return None if out.get("_cancel") or not out else out
 
 
+# ---- machine translation (tools/scmk_translate.py, offline) -----------------------------------------------
+LANG_NAMES = [("ru", "Russian"), ("fr", "French"), ("es", "Spanish"), ("de", "German"), ("zh-Hans", "Chinese")]
+
+
+def translator():
+    """The translate tool (bundled in the .exe, in tools/ next to the app otherwise), or None."""
+    if core.TOOLS_DIR not in sys.path:
+        sys.path.insert(0, core.TOOLS_DIR)
+    try:
+        import scmk_translate
+        return scmk_translate
+    except Exception:
+        return None
+
+
+class TranslateWindow(object):
+    """Translates the open mod's README.txt, its texts and the texts of its scmk.json into the game's other
+    languages, on this PC. The work runs in a thread; the window shows what it does."""
+
+    def __init__(self, app):
+        import queue
+        self.app, self.tr = app, translator()
+        self.q = queue.Queue()
+        self.busy = False
+        win = self.win = tk.Toplevel(app.root)
+        win.title("Translate")
+        win.configure(background=THEME["bg"])
+        win.transient(app.root)
+        dark_title_bar(win, THEME.get("name") == "dark")
+        win.resizable(False, False)
+        frm = ttk.Frame(win, padding=14)
+        frm.pack(fill="both", expand=True)
+        ttk.Label(frm, wraplength=560, justify="left", text=(
+            "Machine-translates README.txt, your texts and the labels of your settings into the game's other "
+            "languages, on this PC: nothing is sent anywhere. It uses the game's own words for its menus and "
+            "buttons, marks what it wrote \"(ML)\" like the game's own machine-translated languages, and never "
+            "changes what someone wrote by hand. Read the result, or ask a player who knows the language.")
+        ).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        self.models = self.tr.models_dir() if self.tr else ""
+        self.langs, self.state = {}, {}
+        for row, (code, name) in enumerate(LANG_NAMES, start=1):
+            v = tk.BooleanVar(value=True)
+            ttk.Checkbutton(frm, text="{} ({})".format(name, code), variable=v, command=self.refresh).grid(
+                row=row, column=0, sticky="w")
+            lab = ttk.Label(frm, style="Muted.TLabel")
+            lab.grid(row=row, column=1, columnspan=2, sticky="w", padx=(10, 0))
+            self.langs[code], self.state[code] = v, lab
+        r = len(LANG_NAMES) + 1
+        self.game = tk.StringVar(value=app.settings.get("game") or "")
+        ttk.Label(frm, text="Game folder").grid(row=r, column=0, sticky="w", pady=(10, 0))
+        ttk.Entry(frm, textvariable=self.game, width=48).grid(row=r, column=1, sticky="we", pady=(10, 0), padx=(10, 0))
+        ttk.Button(frm, text="Choose...", command=self.choose_game).grid(row=r, column=2, sticky="w", pady=(10, 0), padx=(6, 0))
+        ttk.Label(frm, text="(for the game's own words; empty: without them)", style="Muted.TLabel").grid(
+            row=r + 1, column=1, columnspan=2, sticky="w", padx=(10, 0))
+        self.force = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frm, text="Make my earlier machine translations again (after changing the English)",
+                        variable=self.force).grid(row=r + 2, column=0, columnspan=3, sticky="w", pady=(8, 0))
+        self.bar = ttk.Progressbar(frm, mode="determinate", length=560)
+        self.bar.grid(row=r + 3, column=0, columnspan=3, sticky="we", pady=(12, 4))
+        self.status = ttk.Label(frm, wraplength=560, justify="left", text="")
+        self.status.grid(row=r + 4, column=0, columnspan=3, sticky="w")
+        btns = ttk.Frame(frm)
+        btns.grid(row=r + 5, column=0, columnspan=3, sticky="e", pady=(12, 0))
+        ttk.Button(btns, text="Close", command=self.close).pack(side="right")
+        self.go_btn = ttk.Button(btns, text="Translate", command=self.translate)
+        self.go_btn.pack(side="right", padx=6)
+        self.dl_btn = ttk.Button(btns, text="Download the models...", command=self.download)
+        self.dl_btn.pack(side="right")
+        win.protocol("WM_DELETE_WINDOW", self.close)
+        self.refresh()
+        self.win.after(100, self.poll)
+
+    def chosen(self):
+        return [c for c, _ in LANG_NAMES if self.langs[c].get()]
+
+    def missing(self):
+        return [c for c in self.chosen() if not self.tr.find_model(self.models, c)]
+
+    def refresh(self):
+        if self.tr is None or self.tr.engine_ready():
+            why = "the translate tool is missing" if self.tr is None else self.tr.engine_ready()
+            self.status.configure(text="Machine translation can't run here: {}.".format(why))
+            for w in (self.go_btn, self.dl_btn):
+                w.state(["disabled"])
+            return
+        for code, _ in LANG_NAMES:
+            ready = self.tr.find_model(self.models, code)
+            self.state[code].configure(text="ready" if ready else "needs a download of {} MB".format(self.tr.MODEL_MB[code]))
+        miss = self.missing()
+        self.dl_btn.state(["!disabled"] if miss and not self.busy else ["disabled"])
+        self.go_btn.state(["!disabled"] if self.chosen() and not miss and not self.busy else ["disabled"])
+
+    def choose_game(self):
+        d = filedialog.askdirectory(title="Your game folder (the one with the game's .exe)", parent=self.win)
+        if d:
+            self.game.set(d)
+
+    def run(self, work):
+        import threading
+        self.busy = True
+        self.refresh()
+
+        def job():
+            try:
+                work()
+            except BaseException as e:        # a SystemExit from the tool too
+                self.q.put(("error", str(e)))
+            self.q.put(("done", None))
+        threading.Thread(target=job, daemon=True).start()
+
+    def download(self):
+        miss = self.missing()
+        total = sum(self.tr.MODEL_MB[c] for c in miss)
+        if not messagebox.askyesno("Download the models", (
+                "Download the free Argos Translate models for {} ({} MB in all) from argos-net.com into\n{}?\n\n"
+                "Once is enough: every later translation runs on this PC.").format(
+                    ", ".join(dict(LANG_NAMES)[c] for c in miss), total, self.models), parent=self.win):
+            return
+        prog = lambda lang, done, all_: self.q.put(("progress", (lang, done, all_)))
+        self.run(lambda: self.tr.setup(miss, self.models, log=lambda s: self.q.put(("say", s)), progress=prog))
+
+    def translate(self):
+        langs, game, force, folder = self.chosen(), self.game.get().strip(), self.force.get(), self.app.mod.folder
+
+        def work():
+            tr = self.tr
+            words = {}
+            if game:
+                self.q.put(("say", "Reading the game's own words..."))
+                texts = tr.game_texts(game)
+                words = {l: tr.game_glossary(texts, l) for l in langs}
+            engines = {}
+            for i, l in enumerate(langs):
+                self.q.put(("say", "Loading the {} model...".format(dict(LANG_NAMES)[l])))
+                engines[l] = tr.Engine(tr.find_model(self.models, l))
+            done = []
+            for i, l in enumerate(langs):
+                self.q.put(("step", (i, len(langs), "Translating into {}...".format(dict(LANG_NAMES)[l]))))
+                done += tr.translate_mod(folder, [l], engines, words, force, log=lambda s: None)
+            self.q.put(("result", done))
+        if game:
+            self.app.settings["game"] = game
+            core.save_settings(self.app.settings)
+        self.run(work)
+
+    def poll(self):
+        try:
+            while True:
+                kind, v = self.q.get_nowait()
+                if kind == "say":
+                    self.status.configure(text=v)
+                elif kind == "progress":
+                    lang, done, total = v
+                    self.bar.configure(maximum=max(total, 1), value=done)
+                    self.status.configure(text="Downloading {}: {:.0f} of {:.0f} MB".format(dict(LANG_NAMES)[lang], done, total))
+                elif kind == "step":
+                    i, n, text = v
+                    self.bar.configure(maximum=n, value=i)
+                    self.status.configure(text=text)
+                elif kind == "result":
+                    self.bar.configure(value=self.bar["maximum"])
+                    names = sorted(set(os.path.relpath(p, self.app.mod.folder) for p, _ in v))
+                    self.status.configure(text="Done. Written: {}".format(", ".join(names)) if names else
+                                          "Nothing to do: every language already has its texts.")
+                    self.app.open_mod(self.app.mod.folder)        # scmk.json may have new languages
+                    self.app.say("Machine translation done: {}. Read it, or ask a player who knows the language "
+                                 "to correct it.".format(", ".join(names) or "nothing new"))
+                elif kind == "error":
+                    self.status.configure(text="It stopped: {}".format(v))
+                elif kind == "done":
+                    self.busy = False
+                    self.refresh()
+        except Exception:
+            pass
+        if self.win.winfo_exists():
+            self.win.after(100, self.poll)
+
+    def close(self):
+        if self.busy and not messagebox.askyesno("Translate", "It is still working. Close anyway?", parent=self.win):
+            return
+        self.win.destroy()
+
+
 def text_or_none(v):
     return v if v not in ("", None) else None
 
@@ -189,7 +372,7 @@ class App(object):
         top.pack(fill="x")
         for text, cmd in (("New mod...", self.new_mod), ("Open mod...", self.ask_open), ("Save", self.save),
                           ("Check", self.check), ("Try it in the game", self.try_in_game),
-                          ("Make the zip", self.make_zip)):
+                          ("Translate...", self.translate), ("Make the zip", self.make_zip)):
             ttk.Button(top, text=text, command=cmd).pack(side="left", padx=(0, 6))
         self.theme_btn = ttk.Button(top, command=self.switch_theme)
         self.theme_btn.pack(side="right")
@@ -499,6 +682,16 @@ class App(object):
             out["show_if"] = f["show_if"]
         if kind in ("toggle", "slider", "choice") and not f.get("at_once", True):
             out["at_once"] = False
+        # a text in several languages keeps them while its English stays the same (a new English: translate again)
+        keep = lambda old, new: old if isinstance(old, dict) and old.get("en") == new else new
+        text_key = "label" if kind in ("toggle", "slider", "choice") else kind
+        old_text = s.get("label", s.get(kind)) if kind in ("toggle", "slider", "choice") else s.get(kind)
+        out[text_key] = keep(old_text, out[text_key])
+        if "tip" in out:
+            out["tip"] = keep(s.get("tip"), out["tip"])
+        old_opts = dict((o[0], o[1]) for o in s.get("options", []) if isinstance(o, list) and len(o) > 1)
+        for o in out.get("options", []):
+            o[1] = keep(old_opts.get(o[0]), o[1])
         return out
 
     def add_setting(self, kind):
@@ -833,6 +1026,11 @@ class App(object):
         subprocess.Popen([core.game_exe(game)], cwd=game)
         self.say("Done: " + "; ".join(said or ["it was already there"]) + ".\nThe game starts. Your mod's page: Modifications > your mod > Options.")
 
+    def translate(self):
+        # saved first: the translation reads the files
+        if self.need_mod() and self.save():
+            TranslateWindow(self)
+
     def make_zip(self):
         if not self.need_mod() or not self.save():
             return
@@ -898,6 +1096,9 @@ def main():
                 lines.append("{}: {}".format(template, "ok" if not errors else "; ".join(errors)))
             except Exception as e:
                 lines.append("{}: FAILED {}".format(template, e))
+        tr = translator()
+        lines.append("translate: {}".format("FAILED the tool is missing" if tr is None else
+                                            (tr.engine_ready() and "FAILED " + tr.engine_ready()) or "ok"))
         app.open_mod(os.path.join(out, "SelfRules"))
         with open(os.path.join(tempfile.gettempdir(), "scmk_maker_selftest.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")

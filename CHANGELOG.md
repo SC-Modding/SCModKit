@@ -27,7 +27,13 @@ Fixes and clean-ups after the 0.5.0 test build.
   check that fails is logged once and keeps running; one that has done its job leaves.
 - Docs: RECIPES.md is merged into API.md (a table of common tasks at the top; the lock command is in "Content only some
   builds have"). TROUBLESHOOTING.md: what the kit's "game ... not found" lines mean.
-- `tools/scmk_translate.py`: machine-translates a mod's README.txt and `translation/en/mod_<id>.json` into the game's
+- Desktop Mod Maker: **Translate...** machine-translates the open mod into the game's other languages: README.txt,
+  the page title, the texts, tips and choices of its settings, headings, notes and rule notices (scmk.json texts
+  become one per language). It downloads the models it needs once, with their size shown first, and uses the
+  game's own words when it knows the game folder. Editing a setting keeps its other languages while its English
+  stays the same. SCModMaker.exe carries the translator (50 MB now, was 13).
+- MyMod template: the greeting's text no longer names F6 (the kit's quick load); it says "Say hello".
+- `tools/scmk_translate.py`: machine-translates a mod's README.txt, `translation/en/mod_<id>.json` and scmk.json texts into the game's
   languages, offline (Argos Translate models with ctranslate2 and sentencepiece; `--setup` downloads them). It uses
   the game's own words for its menus, buttons and stats (read from the game's translation files, loose or in its
   .rpa), the kit's words for its window, and the mod's `translation/glossary.json`; keeps names, placeholders, file
@@ -37,7 +43,7 @@ Fixes and clean-ups after the 0.5.0 test build.
   fastest rewrite saved 0.1) and a cache for the autosave slots (Ren'Py already caches each slot's details).
 - `scmk_readme_pick(names, lang)` / `scmk_readme_text(folder)`: the description file for a language (the kit hooks
   `mod_support.description` with it). Mod names stay as in mod.json, since mods find each other by that name.
-- Tests: 89 (machine translation with a stand-in model, descriptions, the tick, the game names in the log and the bug report, the update check reading the kit).
+- Tests: 90 (machine translation of scmk.json too with a stand-in model, descriptions, the tick, the game names in the log and the bug report, the update check reading the kit).
 
 ## 0.5.0 (work in progress, test build, 2026-11-28; public as 1.0.0)
 The first build for players and modders to test, about half of what 1.0.0 will have. Refined, and everything Gallery

@@ -1,5 +1,7 @@
 # Builds SCModMaker.exe (one file) for people without Python, with the kit's checker, the tools it uses and the
 # templates inside it. Needs PyInstaller once:  python -m pip install pyinstaller
+# The Translate window needs ctranslate2 and sentencepiece in the exe (the models are downloaded by the app):
+#   python -m pip install ctranslate2 sentencepiece
 #
 #   pwsh tools/SCModMaker/build_exe.ps1            -> tools/SCModMaker/dist/SCModMaker.exe
 #
@@ -29,6 +31,9 @@ try {
     python -m PyInstaller --noconfirm --onefile --windowed --name SCModMaker `
         --add-data "$stage\SCModKit${sep}SCModKit" `
         --add-data "$repo\tools\scmk_new.py${sep}tools" `
+        --add-data "$repo\tools\scmk_translate.py${sep}tools" `
+        --add-data "$repo\tools\scmk_pack.py${sep}tools" `
+        --collect-all ctranslate2 --collect-all sentencepiece `
         --add-data "$repo\template${sep}template" `
         --distpath "$here\dist" --workpath "$here\build" --specpath "$here\build" `
         "$here\SCModMaker.pyw"

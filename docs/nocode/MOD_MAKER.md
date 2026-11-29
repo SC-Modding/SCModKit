@@ -51,7 +51,16 @@ The window:
 - **Texts**: per language, a key and its new text.
 - **Pictures**: switch the pack on, pick the switch that turns it on and off, open the pictures folder, and **+ Link** / **+ Edit** the game's pictures (the same links and edits as the in-game finder, crop included).
 - **scmk.json**: the file as it will be saved. You can edit it there too and press **Use this text**.
-- **Save**, **Check** (mistakes in plain words, below), **Try it in the game** (copies your mod into the game, switches it and SC Mod Kit on, and starts the game), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes).
+- **Save**, **Check** (mistakes in plain words, below), **Try it in the game** (copies your mod into the game, switches it and SC Mod Kit on, and starts the game), **Translate...** (below), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes).
+
+### Translate
+**Translate...** machine-translates your mod into the game's other languages (Russian, French, Spanish, German, Chinese), on your PC: nothing is sent anywhere.
+- What it translates: `README.txt` (into `README.ru.txt` and so on, which players in that language see in Modifications), your page's title, the text, tip and choices of each setting, headings, notes, and the notices of your rules. The numbers and rules themselves are never touched.
+- The first time, **Download the models...** gets the free translation models for the languages you ticked (65 to 200 MB each, once).
+- **Game folder**: with it, the game's own words are used for its menus, buttons and stats, as players already see them in their language.
+- What it wrote is marked "(ML)", like the game's own machine-translated languages, and it never changes a text someone wrote in that language by hand. After you change the English, tick **Make my earlier machine translations again**.
+- Changing a setting's English text in the Mod Maker drops its other languages (they no longer match): translate again.
+- Read the result, or ask a player who knows the language: free models get the gist, not every word. The same tool works without the app: [Sharing](SHARING.md#machine-translation-on-your-pc).
 
 The game index for **Load a game index...**:
 

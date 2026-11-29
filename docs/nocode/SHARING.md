@@ -43,7 +43,7 @@ QuickFights/
 - A machine translation is better than none, but say so on its first line ("Machine translated, corrections welcome"), so a player who knows the language can send you a better one. The game does the same: its Russian, Spanish, French and German are marked "(ML)" in its language list.
 
 ### Machine translation on your PC
-`tools/scmk_translate.py` (in the modder download) translates your `README.txt` and your `translation/en/mod_<id>.json` into the game's languages, offline:
+In the desktop Mod Maker: **Translate...** ([The Mod Maker](MOD_MAKER.md#translate)). Without the app, `tools/scmk_translate.py` (in the modder download) translates your `README.txt`, your `translation/en/mod_<id>.json` and the texts of your `scmk.json` into the game's languages, offline:
 
 ```
 python -m pip install ctranslate2 sentencepiece

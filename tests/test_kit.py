@@ -1502,6 +1502,34 @@ class Translate(unittest.TestCase):
         self.assertEqual(lines[4], "T<Members {n}>   T<Loop {loop}>")     # the gap stays
         self.assertEqual(lines[5], "mods\\MyMod\\mod.json")                # only a path: left alone
 
+    def test_scmk_json_texts(self):
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        mod = os.path.join(tmp, "NoCode")
+        data = {"game": ">=0.15", "title": "My Tweak",
+                "settings": [{"toggle": "nc_on", "label": "Use it", "tip": "Turns it on"},
+                             {"choice": "nc_mode", "label": {"en": "Mode", "ru": "Режим (by hand)"},
+                              "options": [["a", "Soft"], ["b", "Hard"]]},
+                             {"section": "More"}],
+                "rules": [{"on": "battle_end", "add": {"energy": 5}, "notify": "A second breath!"}]}
+        _wmk(os.path.join(mod, "mod.json"), b'{"name": "No Code"}')
+        _wmk(os.path.join(mod, "scmk.json"), json.dumps(data).encode())
+        done = scmk_translate.translate_mod(mod, ["ru"], {"ru": _FakeEngine()}, log=lambda s: None)
+        out = json.loads(_read(os.path.join(mod, "scmk.json"), "utf-8"))
+        s = out["settings"]
+        self.assertEqual(out["title"], {"en": "My Tweak", "ru": "T<My Tweak>"})
+        self.assertEqual(s[0]["label"], {"en": "Use it", "ru": "T<Use it>"})
+        self.assertEqual(s[0]["tip"]["ru"], "T<Turns it on>")
+        self.assertEqual(s[1]["label"]["ru"], "Режим (by hand)")              # by hand: kept
+        self.assertEqual(s[1]["options"][1][1], {"en": "Hard", "ru": "T<Hard>"})
+        self.assertEqual(s[2]["section"]["ru"], "T<More>")
+        self.assertEqual(out["rules"][0]["notify"]["ru"], "T<A second breath!>")
+        self.assertEqual(out["rules"][0]["add"], {"energy": 5})               # numbers untouched
+        self.assertIn("settings.0.label", json.loads(_read(os.path.join(mod, "translation", "scmk_ml.json"), "utf-8"))["ru"])
+        self.assertEqual([w for _p, w in done], ["7 text(s)"])
+        _data, errors = load_kit()["scmk_json_check"](json.dumps(out))
+        self.assertEqual(errors, [])                                         # the kit still takes it
+
     def test_chinese_punctuation(self):
         z = scmk_translate.zh_punctuation
         self.assertEqual(z("打开模组菜单, 勾选 ZZQ1. 更改ZZQ2."), "打开模组菜单，勾选 ZZQ1。更改ZZQ2。")
