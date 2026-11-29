@@ -1,4 +1,4 @@
-SC Mod Kit 0.5.3 par gAmb1t (en cours de développement, version de test)
+SC Mod Kit 0.5.4 par gAmb1t (en cours de développement, version de test)
 
 À installer en premier : seul, il ajoute quelques conforts à Saintly Corruption, et c'est la base sur laquelle d'autres mods sont construits. Une aide en cas de plantage qui nomme le mod fautif et sauvegarde d'abord la partie, des sauvegardes automatiques sur la carte et après le sommeil, des touches de sauvegarde et de chargement rapides, passer l'avertissement du début d'un clic, des longues pauses plus courtes et plus de mémoire pour les images. Tous les réglages sont sur sa page Jeu (Modifications > SC Mod Kit > Options).
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.4 (in progress)
+## 0.5.4 (2026-11-30, tagged, no download)
 
 **For programmers**
 - `tools/scmk_convert.py`: moves a mod made without the kit onto it, as a copy (the mod itself is never changed).
