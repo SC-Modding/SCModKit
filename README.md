@@ -32,7 +32,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
   - `scmk_docs.py`: builds the reference from the code; `scmk_maker_sync.py`: copies the no-code templates into the kit
 
 ## Status
-0.5.1, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, the reference. Gallery Motion 1.3.1 runs fully on it (its test build). Next: Battle Motion and game helpers (skills, statuses, scenes).
+0.5.2, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, the reference. Gallery Motion 1.3.1 runs fully on it (its test build). Next: Battle Motion and game helpers (skills, statuses, scenes).
 
 ## Credits
 Made by gAmb1t. The game Saintly Corruption and its art belong to its creator. Ideas learned from Gallery Motion, Raise Arms (Code), OrgasmDebuffMod, zlzk's gallery unlocker and SCModStore (0pt1mist).

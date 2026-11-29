@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.2 (in progress)
+## 0.5.2 (test build, 2026-11-29)
 
 **For players**
 - "Click past the start warning": the warning now shows in Chinese too. It used Ren'Py's default font, which has
