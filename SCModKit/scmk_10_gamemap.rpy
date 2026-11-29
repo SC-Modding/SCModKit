@@ -46,6 +46,7 @@ init -900 python:
             "NOT_FOUND_TRANSLATE": "the kit's texts in the game's languages",
             "translation": "texts in the game's languages",
             "mod_support": "the mods list, load order, switching mods on and off",
+            "FONT_TEXT_ANY": "the game's fonts in every language: the kit window, the start warning in Chinese",
         },
         # values that only exist in a running game: listed, not checked at start
         "runtime": {

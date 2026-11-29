@@ -15,6 +15,14 @@
 
 init -900 python:
 
+    def scmk_splash_text():
+        # the warning in the game's own fonts. The game's label shows it with `show text`, in Ren'Py's default font,
+        # which has no Chinese: in Chinese the game's own warning is all boxes (game 0.15). FONT_TEXT_ANY is the
+        # game's font group for every language, the one its other texts use.
+        text = renpy.store.translation.get_value("main.nsfw_warning")
+        font = getattr(renpy.store, "FONT_TEXT_ANY", None)
+        return Text(text, style="centered_text", font=font) if font is not None else Text(text, style="centered_text")
+
     def _scmk_splash_apply():
         # the kit's copy of the start warning replaces the game's while the switch is on
         on = scmk_get("scmk_g_splash", False) and renpy.has_label(SCMK_SPLASH_LABEL)
@@ -57,7 +65,8 @@ init 999 python:
     _scmk_pause_install()
 
 # The game's start warning (label splashscreen in script.rpy), the same steps,
-# with a pause a click can end instead of `with Pause(10.2)`.
+# with a pause a click can end instead of `with Pause(10.2)`, and the game's own
+# fonts (its label's default font shows Chinese as boxes).
 label scmk_splashscreen:
     if renpy.is_in_test():
         return
@@ -68,7 +77,7 @@ label scmk_splashscreen:
     queue music config.main_menu_music loop
 
     scene black
-    show text "[translation.get_value('main.nsfw_warning')]" with dissolve
+    show expression scmk_splash_text() as text with dissolve
     $ renpy.pause(10.2)
     scene black with dissolve
 

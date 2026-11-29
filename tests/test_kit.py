@@ -1502,6 +1502,23 @@ class Translate(unittest.TestCase):
         self.assertEqual(lines[4], "T<Members {n}>   T<Loop {loop}>")     # the gap stays
         self.assertEqual(lines[5], "mods\\MyMod\\mod.json")                # only a path: left alone
 
+    def test_lost_placeholders(self):
+        class Sloppy(object):
+            # loses stand-ins when they come in pairs, like the Chinese model did with "{n}/{max}"
+            def translate(self, sentences):
+                return [s.replace("ZZQ1/ZZQ2", "<unk>") if "ZZQ1/ZZQ2" in s else "T<" + s + ">" for s in sentences]
+
+        class Hopeless(object):
+            def translate(self, sentences):
+                return ["<unk>" for s in sentences]
+        p = scmk_translate.Protect([], {}, "ru")
+        text = "Members {n}/{max}"
+        out = scmk_translate.translate_text(text, Sloppy(), p, "ru")
+        self.assertIn("{n}", out)                                       # redone between the kept parts
+        self.assertIn("{max}", out)
+        self.assertNotIn("<unk>", out)
+        self.assertEqual(scmk_translate.translate_text(text, Hopeless(), p, "ru"), text)   # else the English stays
+
     def test_scmk_json_texts(self):
         tmp = tempfile.mkdtemp(prefix="scmk_test_")
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -1704,7 +1721,7 @@ class GameNames(unittest.TestCase):
             def change_day(self):
                 pass
         store = r.store
-        for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support",
+        for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support", "FONT_TEXT_ANY",
                   "start_battle_encounter", "star_move", "Translate", "Hero"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1}))
         store.Game = Game                                   # no is_normal_difficulty

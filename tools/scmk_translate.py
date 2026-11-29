@@ -330,10 +330,30 @@ def zh_punctuation(text):
     return text
 
 
+def _part_ok(t, held):
+    # every name or placeholder came back, nothing unknown or half-replaced is left
+    return "ZZQ" not in t and "<unk>" not in t and all(h in t for h in held)
+
+
+def _piecewise(taken, held, engine, lang):
+    """A translation that lost a placeholder: translate only the words between the kept parts, one piece at a time.
+    None if that fails too (the caller then keeps the English)."""
+    bits = re.split(r"(ZZQ\d+)", taken)
+    jobs = [(i, b) for i, b in enumerate(bits) if not b.startswith("ZZQ") and re.search(r"[A-Za-z]{2}", b)]
+    done = engine.translate([b.strip() for _, b in jobs])
+    for (i, b), t in zip(jobs, done):
+        lead, tail = b[:len(b) - len(b.lstrip())], b[len(b.rstrip()):]
+        bits[i] = lead + (zh_punctuation(t.strip()) if lang == "zh-Hans" else t.strip()) + tail
+    out = Protect.give("".join(bits), held)
+    return out if _part_ok(out, held) else None
+
+
 def translate_text(text, engine, protect, lang=None):
     """Translates a text line by line, sentence by sentence, keeping bullets, numbering, gaps of 2+ spaces and the
-    lines that are only names, paths or code."""
+    lines that are only names, paths or code. A part that loses a placeholder is translated again between the kept
+    parts, and kept in English if that fails too."""
     jobs, plan = [], []
+    taken_of, source_of = {}, {}
     for line in text.split("\n"):
         m = re.match(r"^(\s*(?:[-*•]|\d+[.)])?\s*)(.*?)(\s*)$", line)
         lead, body, tail = m.group(1), m.group(2), m.group(3)
@@ -353,7 +373,9 @@ def translate_text(text, engine, protect, lang=None):
             sents = [s for s in _SENT.split(taken) if s.strip()]
             idx = list(range(len(jobs), len(jobs) + len(sents)))
             jobs.extend(sents)
-            out_parts.append(("tr", (idx, held, p.isupper())))
+            part = (idx, held, p.isupper())
+            taken_of[id(part)], source_of[id(part)] = taken, p
+            out_parts.append(("tr", part))
         plan.append(("line", (lead, out_parts, tail)))
     done = engine.translate(jobs)
     lines = []
@@ -373,6 +395,8 @@ def translate_text(text, engine, protect, lang=None):
                 if lang == "zh-Hans":
                     t = zh_punctuation(t)            # before the stand-ins come back: paths keep their dots
                 t = Protect.give(t, held)
+                if not _part_ok(t, held):
+                    t = _piecewise(taken_of[id(x)], held, engine, lang) or source_of[id(x)]
                 s += t.upper() if upper else t
         lines.append(lead + s + tail)
     return "\n".join(lines)

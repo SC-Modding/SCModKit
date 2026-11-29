@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2 (in progress)
+
+**For players**
+- "Click past the start warning": the warning now shows in Chinese too. It used Ren'Py's default font, which has
+  no Chinese (all boxes); it uses the game's own fonts now. The game's own warning has the same bug (reported to
+  its creator).
+
+**For programmers**
+- `tools/scmk_translate.py`: a translation that loses a `{placeholder}` or a name, or brings an unknown-word `<unk>`,
+  is translated again between the kept parts, and stays in English if that fails too (the Chinese model turned
+  "Members {n}/{max}" into `<unk>`). Found translating Gallery Motion; tested with a stand-in model that drops them.
+- Tests: 94.
+
 ## 0.5.1 (test build, 2026-11-29; public as 1.0.0)
 Fixes and clean-ups after the 0.5.0 test build, mod descriptions and machine translation in every game
 language, and windows, HUDs and widgets for coders without screen language.
