@@ -13,6 +13,8 @@
   game with its hook on and its settings on the options page.
 - A mod whose folder isn't named like its id (a folder "MyMod-1.0" registering as MyMod) is found
   by its folder now: before, the kit didn't know its folder and also listed it among the mods not on the kit.
+- The self-tests run on your own PC only again (`python -I tests/test_kit.py`): the GitHub workflow that ran them
+  on every push is gone, so the repo uses no GitHub Actions at all.
 - Tests: 99.
 
 ## 0.5.3 (test build, 2026-11-29)
