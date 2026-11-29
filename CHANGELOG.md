@@ -11,6 +11,8 @@
   how to do it with the kit. It checks the converted code still parses before it writes anything.
   [Moving your mod onto the kit](docs/code/CONVERT.md). Tried on two mods made without the kit; one ran in the
   game with its hook on and its settings on the options page.
+- The desktop Mod Maker has **Convert a mod...**: the converter in a window, with a Preview of the report before
+  it writes the copy (SCModMaker.exe has the converter inside; its self-test converts a small mod).
 - A mod whose folder isn't named like its id (a folder "MyMod-1.0" registering as MyMod) is found
   by its folder now: before, the kit didn't know its folder and also listed it among the mods not on the kit.
 - The self-tests run on your own PC only again (`python -I tests/test_kit.py`): the GitHub workflow that ran them

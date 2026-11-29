@@ -345,6 +345,142 @@ class TranslateWindow(object):
         self.win.destroy()
 
 
+# ---- moving a mod made without the kit onto it (tools/scmk_convert.py) ------------------------------------
+def converter():
+    """The convert tool (bundled in the .exe, in tools/ next to the app otherwise), or None."""
+    if core.TOOLS_DIR not in sys.path:
+        sys.path.insert(0, core.TOOLS_DIR)
+    try:
+        import scmk_convert
+        return scmk_convert
+    except Exception:
+        return None
+
+
+class ConvertWindow(object):
+    """Makes a copy of a mod written without SC Mod Kit that runs on the kit, and shows the converter's report.
+    The mod itself is never changed."""
+
+    def __init__(self, app):
+        self.app, self.cv = app, converter()
+        self.done = None
+        self.id_for = None                        # the folder the id was filled in for
+        win = self.win = tk.Toplevel(app.root)
+        win.title("Convert a mod to SC Mod Kit")
+        win.configure(background=THEME["bg"])
+        win.transient(app.root)
+        dark_title_bar(win, THEME.get("name") == "dark")
+        win.geometry("820x640")
+        win.minsize(700, 500)
+        frm = ttk.Frame(win, padding=14)
+        frm.pack(fill="both", expand=True)
+        frm.columnconfigure(1, weight=1)
+        frm.rowconfigure(6, weight=1)
+        ttk.Label(frm, wraplength=780, justify="left", text=(
+            "For a mod made with code but without SC Mod Kit. It makes a copy that runs on the kit: game functions "
+            "the mod patches become kit hooks (they get along with other mods, and an error switches off only that "
+            "part), and the numbers and switches at the top of its code become settings on its options page. The "
+            "mod itself is never changed. Preview shows what it would do; the report also lists what is left to "
+            "do by hand.")).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 10))
+        self.src = tk.StringVar()
+        self.mod_id = tk.StringVar()
+        self.out = tk.StringVar()
+        rows = (("The mod's folder", self.src, self.choose_src),
+                ("Id for the kit", self.mod_id, None),
+                ("Put the copy in", self.out, self.choose_out))
+        for r, (label, var, cmd) in enumerate(rows, start=1):
+            ttk.Label(frm, text=label).grid(row=r, column=0, sticky="w", pady=3)
+            ttk.Entry(frm, textvariable=var).grid(row=r, column=1, sticky="we", pady=3, padx=(10, 0))
+            if cmd:
+                ttk.Button(frm, text="Choose...", command=cmd).grid(row=r, column=2, sticky="w", pady=3, padx=(6, 0))
+        ttk.Label(frm, text="(the id: empty takes the mod's name without spaces; the copy: empty puts it next to "
+                            "the mod, in <folder>_kit)", style="Muted.TLabel").grid(
+            row=4, column=1, columnspan=2, sticky="w", padx=(10, 0))
+        btns = ttk.Frame(frm)
+        btns.grid(row=5, column=0, columnspan=3, sticky="w", pady=(10, 6))
+        self.preview_btn = ttk.Button(btns, text="Preview", command=lambda: self.go(write=False))
+        self.preview_btn.pack(side="left")
+        self.go_btn = ttk.Button(btns, text="Convert", command=lambda: self.go(write=True))
+        self.go_btn.pack(side="left", padx=6)
+        self.open_btn = ttk.Button(btns, text="Open the copy", command=self.open_copy)
+        self.open_btn.pack(side="left")
+        self.open_btn.state(["disabled"])
+        box = ttk.Frame(frm)
+        box.grid(row=6, column=0, columnspan=3, sticky="nsew")
+        box.columnconfigure(0, weight=1)
+        box.rowconfigure(0, weight=1)
+        self.report = tk.Text(box, wrap="word", font=("Consolas", 10), padx=8, pady=6)
+        theme_text(self.report, mono=True)
+        self.report.grid(row=0, column=0, sticky="nsew")
+        scroll = ttk.Scrollbar(box, orient="vertical", command=self.report.yview)
+        scroll.grid(row=0, column=1, sticky="ns")
+        self.report.configure(yscrollcommand=scroll.set)
+        bar = ttk.Frame(frm)
+        bar.grid(row=7, column=0, columnspan=3, sticky="e", pady=(10, 0))
+        ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
+        if self.cv is None:
+            for w in (self.preview_btn, self.go_btn):
+                w.state(["disabled"])
+            self.show("The convert tool is missing (tools/scmk_convert.py).")
+        else:
+            self.show("Choose the mod's folder (the one with mod.json and its .rpy files), then Preview.")
+        win.bind("<Escape>", lambda e: win.destroy())
+
+    def show(self, text):
+        self.report.configure(state="normal")
+        self.report.delete("1.0", "end")
+        self.report.insert("end", text)
+        self.report.configure(state="disabled")
+
+    def choose_src(self):
+        d = filedialog.askdirectory(title="The mod's folder (the one with mod.json)", parent=self.win)
+        if d:
+            self.src.set(os.path.normpath(d))
+            self.out.set("")
+            self.mod_id.set("")
+
+    def choose_out(self):
+        d = filedialog.askdirectory(title="Where to put the converted copy (a new folder is made in it)", parent=self.win)
+        if d:
+            name = os.path.basename(self.src.get().rstrip("\\/")) or "mod"
+            self.out.set(os.path.join(os.path.normpath(d), name + "_kit"))
+
+    def go(self, write):
+        src = self.src.get().strip()
+        if not src or not os.path.isdir(src):
+            self.show("Choose the mod's folder first.")
+            return
+        if self.id_for is not None and self.id_for != src:
+            self.mod_id.set("")                   # filled in for another mod
+            self.id_for = None
+        try:
+            c, dst = self.cv.convert(src, out=self.out.get().strip() or None, mod_id=self.mod_id.get().strip() or None,
+                                     write=write)
+        except ValueError as e:
+            self.show("Not converted: {}".format(e))
+            return
+        except Exception as e:                    # a mod the converter didn't expect: say so, keep the app running
+            self.show("The converter stopped on this mod: {}: {}".format(type(e).__name__, e))
+            return
+        if not self.mod_id.get().strip():
+            self.mod_id.set(c.mod_id)
+            self.id_for = src
+        if not write:
+            self.show("PREVIEW: nothing written yet. Convert makes the copy.\n\n" + c.report())
+            return
+        self.done = dst
+        self.open_btn.state(["!disabled"])
+        self.show("Made the copy: {}\nThe report is next to it: {}\n\n{}".format(
+            dst, os.path.join(os.path.dirname(dst), "CONVERT_REPORT.txt"), c.report()))
+        self.app.say("Converted {}: {} hook(s), {} setting(s), {} thing(s) to do by hand. The copy is in {}. Put it "
+                     "in the game's mods folder instead of the old one, with SC Mod Kit, and test it.".format(
+                         c.mod_id, len(c.converted), len(c.settings), len(c.manual), dst))
+
+    def open_copy(self):
+        if self.done and os.path.isdir(self.done):
+            os.startfile(self.done)
+
+
 def text_or_none(v):
     return v if v not in ("", None) else None
 
@@ -372,7 +508,8 @@ class App(object):
         top.pack(fill="x")
         for text, cmd in (("New mod...", self.new_mod), ("Open mod...", self.ask_open), ("Save", self.save),
                           ("Check", self.check), ("Try it in the game", self.try_in_game),
-                          ("Translate...", self.translate), ("Make the zip", self.make_zip)):
+                          ("Translate...", self.translate), ("Make the zip", self.make_zip),
+                          ("Convert a mod...", self.convert)):
             ttk.Button(top, text=text, command=cmd).pack(side="left", padx=(0, 6))
         self.theme_btn = ttk.Button(top, command=self.switch_theme)
         self.theme_btn.pack(side="right")
@@ -1031,6 +1168,10 @@ class App(object):
         if self.need_mod() and self.save():
             TranslateWindow(self)
 
+    def convert(self):
+        # any mod folder, open or not: it is for mods made with code, without the kit
+        ConvertWindow(self)
+
     def make_zip(self):
         if not self.need_mod() or not self.save():
             return
@@ -1099,6 +1240,21 @@ def main():
         tr = translator()
         lines.append("translate: {}".format("FAILED the tool is missing" if tr is None else
                                             (tr.engine_ready() and "FAILED " + tr.engine_ready()) or "ok"))
+        cv = converter()
+        try:
+            old = os.path.join(out, "SelfOld")
+            os.makedirs(old)
+            with open(os.path.join(old, "mod.json"), "w", encoding="utf-8") as f:
+                f.write('{"name": "Self Old", "version": "1.0", "author": "selftest"}')
+            with open(os.path.join(old, "old.rpy"), "w", encoding="utf-8") as f:
+                f.write("init -1 python:\n    SELF_COST = 5\n\ninit 10 python:\n    _self_keep = Hero.rest\n\n"
+                        "    def _self_rest(self):\n        return _self_keep(self)\n\n    Hero.rest = _self_rest\n")
+            c, dst = cv.convert(old)
+            ok = len(c.converted) == 1 and len(c.settings) == 1 and os.path.isfile(os.path.join(dst, "selfold_00_kit.rpy"))
+            lines.append("convert: {}".format("ok" if ok else "FAILED {} hook(s), {} setting(s)".format(
+                len(c.converted), len(c.settings))))
+        except Exception as e:
+            lines.append("convert: FAILED {}".format("the tool is missing" if cv is None else e))
         app.open_mod(os.path.join(out, "SelfRules"))
         with open(os.path.join(tempfile.gettempdir(), "scmk_maker_selftest.txt"), "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")

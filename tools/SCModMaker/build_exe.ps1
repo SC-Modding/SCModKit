@@ -33,6 +33,7 @@ try {
         --add-data "$repo\tools\scmk_new.py${sep}tools" `
         --add-data "$repo\tools\scmk_translate.py${sep}tools" `
         --add-data "$repo\tools\scmk_pack.py${sep}tools" `
+        --add-data "$repo\tools\scmk_convert.py${sep}tools" `
         --collect-all ctranslate2 --collect-all sentencepiece `
         --add-data "$repo\template${sep}template" `
         --distpath "$here\dist" --workpath "$here\build" --specpath "$here\build" `

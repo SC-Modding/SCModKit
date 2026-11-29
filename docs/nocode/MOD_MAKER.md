@@ -51,7 +51,7 @@ The window:
 - **Texts**: per language, a key and its new text.
 - **Pictures**: switch the pack on, pick the switch that turns it on and off, open the pictures folder, and **+ Link** / **+ Edit** the game's pictures (the same links and edits as the in-game finder, crop included).
 - **scmk.json**: the file as it will be saved. You can edit it there too and press **Use this text**.
-- **Save**, **Check** (mistakes in plain words, below), **Try it in the game** (copies your mod into the game, switches it and SC Mod Kit on, and starts the game), **Translate...** (below), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes).
+- **Save**, **Check** (mistakes in plain words, below), **Try it in the game** (copies your mod into the game, switches it and SC Mod Kit on, and starts the game), **Translate...** (below), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes), **Convert a mod...** (below).
 
 ### Translate
 **Translate...** machine-translates your mod into the game's other languages (Russian, French, Spanish, German, Chinese), on your PC: nothing is sent anywhere.
@@ -61,6 +61,12 @@ The window:
 - What it wrote is marked "(ML)", like the game's own machine-translated languages, and it never changes a text someone wrote in that language by hand. After you change the English, tick **Make my earlier machine translations again**.
 - Changing a setting's English text in the Mod Maker drops its other languages (they no longer match): translate again.
 - Read the result, or ask a player who knows the language: free models get the gist, not every word. The same tool works without the app: [Sharing](SHARING.md#machine-translation-on-your-pc).
+
+### Convert a mod
+**Convert a mod...** is for a mod made with code but without SC Mod Kit, yours or one you maintain. It makes a copy that runs on the kit: the game functions the mod patches become kit hooks, and the numbers and switches at the top of its code become settings on its options page. The mod itself is never changed.
+- **The mod's folder**: the one with its `mod.json` and `.rpy` files. **Id for the kit** and **Put the copy in** can stay empty (the mod's name without spaces, and `<folder>_kit` next to the mod).
+- **Preview** shows the report: what it would convert, the settings it would make, and what is left to do by hand. **Convert** makes the copy and writes the report next to it (`CONVERT_REPORT.txt`). **Open the copy** opens its folder.
+- Then put the copy in the game's mods folder instead of the old one, tick SC Mod Kit and the mod, and test it. All the details: [Moving your mod onto the kit](../code/CONVERT.md).
 
 The game index for **Load a game index...**:
 
