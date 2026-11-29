@@ -1,0 +1,21 @@
+name: Feature request
+description: An idea for SC Mod Kit
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What should the kit do, and for whom (players, no-code modders, programmers)?
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Which mods would use it
+      description: A feature only one mod needs usually stays in that mod (see docs/WHY.md).
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: How you'd do it now without the kit, examples, other mods that do something like it.

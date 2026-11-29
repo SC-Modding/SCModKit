@@ -3,7 +3,7 @@
 Install it first. On its own it adds a few extra comforts: help when a mod has an error, autosaves, quick save and load keys, faster starts and more memory for pictures. And it's what many mods are built on, like Gallery Motion.
 
 ## Install
-1. Unzip so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's exe; create it if it isn't there.
+1. Download `SCModKit-<version>-wip.zip` from [Releases](https://github.com/SC-Modding/SCModKit/releases) (not the `-modder` one, and not "Source code"). Unzip it so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's exe; create it if it isn't there.
 2. In the game: Modifications, tick **SC Mod Kit** (and the mods that need it), then **Apply and Restart**.
 
 Needs game 0.15 or newer, on PC. The game loads no mods on Android.
@@ -68,3 +68,5 @@ Send to the mod's author:
 - `traceback.txt` if the game showed an error (or "Show the full error" in the crash window, then Copy).
 
 Gallery Motion's log is `gm_log.txt` in the game folder.
+
+A problem with SC Mod Kit itself: [open an issue](https://github.com/SC-Modding/SCModKit/issues) with the same files.

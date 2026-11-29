@@ -29,7 +29,7 @@ The game, its story and its art belong to its creator. The kit encourages credit
 A mod built on the kit should make people want to support the game, never give them a reason not to.
 
 ### 6. Open and shared
-The kit is free to use and build on. It works alongside SCModStore (load order, conflict checks, downloads) instead of duplicating it, and it credits the mods it learned from.
+The kit is free to use and build on ([MIT license](../LICENSE)). It works alongside SCModStore (load order, conflict checks, downloads) instead of duplicating it, and it credits the mods it learned from.
 
 ## Rules of the road for modders
 1. **Credit** the game's creator. For anyone else whose work you build on, follow what they ask: some require credit, others say it's appreciated but not required.

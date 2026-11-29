@@ -15,4 +15,6 @@ Install: unzip so you have mods\SCModKit\mod.json, then Modifications, tick SC M
 
 For modders: the SC Mod Kit modder download has a template, examples, tools and docs. You can make mods without writing code.
 
+Updates, and problems with the kit: https://github.com/SC-Modding/SCModKit
+
 The game and its art belong to its creator. Support the game if you enjoy it.

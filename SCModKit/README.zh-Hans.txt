@@ -11,6 +11,8 @@ SC Mod Kit 0.5.2，作者 gAmb1t（开发中，测试版）
 
 安装：解压后应得到 mods\SCModKit\mod.json，然后打开“模组”，勾选 SC Mod Kit，点击“应用并重启”。需要游戏 0.15 或更新版本。
 
+更新以及 SC Mod Kit 的问题反馈：https://github.com/SC-Modding/SCModKit
+
 游戏及其美术归其作者所有。如果你喜欢这款游戏，请支持它。
 
 完整说明（英文）：README.txt

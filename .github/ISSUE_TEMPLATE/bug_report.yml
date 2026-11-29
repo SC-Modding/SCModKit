@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in SC Mod Kit doesn't work as it should
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! If it also happens with **no mods at all**, it's the game's: please send it to the game's bug report channel instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Start the game with ...
+        2. Open ...
+        3. ...
+  - type: input
+    id: game
+    attributes:
+      label: Game version
+      placeholder: "0.15"
+    validations:
+      required: true
+  - type: input
+    id: kit
+    attributes:
+      label: SC Mod Kit version
+      description: On the kit's Game page, or in mods\SCModKit\mod.json.
+      placeholder: "0.5.2"
+    validations:
+      required: true
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other mods that were on
+      placeholder: "Gallery Motion 1.3.2, ..."
+  - type: textarea
+    id: files
+    attributes:
+      label: Logs and reports
+      description: Drag in the files from the mod_logs folder (in the game folder), the kit's report from bug_reports if it made one, and traceback.txt if the game showed an error.

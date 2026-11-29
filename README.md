@@ -8,6 +8,11 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
 
 **Start here:** [docs/START_HERE.md](docs/START_HERE.md). **Why it exists:** [docs/WHY.md](docs/WHY.md): to help the game grow, without working against its creator.
 
+## Download and help
+- **Download:** [Releases](https://github.com/SC-Modding/SCModKit/releases). Players take `SCModKit-<version>-wip.zip`; modders take the `-modder` zip (this repo plus `SCModMaker.exe`). The "Source code" files GitHub adds are not the mod.
+- **A problem with the kit, or an idea for it:** [Issues](https://github.com/SC-Modding/SCModKit/issues). A problem with the game itself goes to the game's bug report channel, with the kit's report from the `bug_reports` folder.
+- **Want to help:** [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## In this repo
 - `SCModKit/`: the mod players install (`mods\SCModKit`)
 - `docs/`:
@@ -32,7 +37,10 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
   - `scmk_docs.py`: builds the reference from the code; `scmk_maker_sync.py`: copies the no-code templates into the kit
 
 ## Status
-0.5.2, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, the reference. Gallery Motion 1.3.1 runs fully on it (its test build). Next: Battle Motion and game helpers (skills, statuses, scenes).
+0.5.2, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, the reference. Gallery Motion 1.3.2 runs fully on it (its test build). Next: Battle Motion and game helpers (skills, statuses, scenes).
+
+## License
+[MIT](LICENSE): use it, change it, build on it, keep the notice. The templates and examples are [MIT No Attribution](template/LICENSE): copy them into your own mod under any license, no notice needed. Neither covers Saintly Corruption, its code or its art, nor the screenshots of the game in `docs/img`.
 
 ## Credits
 Made by gAmb1t. The game Saintly Corruption and its art belong to its creator. Ideas learned from Gallery Motion, Raise Arms (Code), OrgasmDebuffMod, zlzk's gallery unlocker and SCModStore (0pt1mist).

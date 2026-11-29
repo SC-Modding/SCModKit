@@ -11,6 +11,8 @@ Pour les joueurs :
 
 Installation : décompressez pour obtenir mods\SCModKit\mod.json, puis Modifications, cochez SC Mod Kit et cliquez sur « Appliquer et redémarrer ». Nécessite le jeu 0.15 ou plus récent.
 
+Mises à jour et problèmes avec SC Mod Kit : https://github.com/SC-Modding/SCModKit
+
 Le jeu et ses illustrations appartiennent à son créateur. Soutenez le jeu s'il vous plaît.
 
 Description complète (en anglais) : README.txt

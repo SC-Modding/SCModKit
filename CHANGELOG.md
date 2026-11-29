@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.3 (in progress)
+
+**For everyone**
+- The kit lives on GitHub now, in the SC-Modding organization next to SCModStore:
+  https://github.com/SC-Modding/SCModKit. Downloads are on its Releases page, problems and ideas go to its Issues
+  (with Bug report and Feature request forms). The README, the players' page, tutorial 1 and the kit's own
+  README.<lang>.txt say where.
+- License: MIT for the kit. The templates and examples are MIT No Attribution, so they can be copied into any mod
+  without keeping a notice. Neither covers the game, its art or the game's screenshots in the docs.
+- CONTRIBUTING.md: how to report a problem, ask for a feature and send code (pull requests to `develop`; `main` moves
+  at the bigger versions).
+
 ## 0.5.2 (test build, 2026-11-29)
 
 **For players**
