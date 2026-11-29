@@ -95,7 +95,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.5.3"
+    SCMK_VERSION = "0.5.4"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -427,9 +427,11 @@ init -900 python:
                 fn = None
             if fn:
                 fn_norm = fn.replace("\\", "/")
+                in_mods = "/" + fn_norm.casefold()          # Ren'Py names a mod's script mods/<folder>/<file>.rpy
                 for folder, meta in active.items():
                     root = meta.get("path", "").replace("\\", "/").rstrip("/")
-                    if root and (fn_norm.startswith(root + "/") or _scmk_os.path.isfile(_scmk_os.path.join(root, fn))):
+                    if root and (fn_norm.startswith(root + "/") or _scmk_os.path.isfile(_scmk_os.path.join(root, fn))
+                                 or "/mods/{}/".format(folder.casefold()) in in_mods):
                         return folder
             return mod_id if mod_id in active else None
 

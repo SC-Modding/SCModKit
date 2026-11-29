@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.4 (in progress)
+
+**For programmers**
+- `tools/scmk_convert.py`: moves a mod made without the kit onto it, as a copy (the mod itself is never changed).
+  Game functions patched by hand (keep the original, put your own function in its place) become kit hooks, and the
+  numbers and switches at the top of the code become settings on the mod's options page, with their own values as
+  defaults. A new `<prefix>_00_kit.rpy` registers the mod. What needs a decision (persistent values, keys,
+  callbacks, paths to the mods folder, texts through Translate.get_value) is listed in `CONVERT_REPORT.txt` with
+  how to do it with the kit. It checks the converted code still parses before it writes anything.
+  [Moving your mod onto the kit](docs/code/CONVERT.md). Tried on two mods made without the kit; one ran in the
+  game with its hook on and its settings on the options page.
+- A mod whose folder isn't named like its id (a folder "MyMod-1.0" registering as MyMod) is found
+  by its folder now: before, the kit didn't know its folder and also listed it among the mods not on the kit.
+- Tests: 99.
+
 ## 0.5.3 (test build, 2026-11-29)
 
 **For everyone**

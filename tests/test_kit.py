@@ -29,6 +29,7 @@ sys.path.insert(0, TOOLS)
 import scmk_pack  # noqa: E402
 import scmk_update_check  # noqa: E402
 import scmk_translate  # noqa: E402
+import scmk_convert  # noqa: E402
 
 # every temp folder the tests make is removed when they end
 _TMPS = []
@@ -1740,6 +1741,161 @@ class GameNames(unittest.TestCase):
         self.assertIn("map_screen", uses["screen"])
         self.assertIn("splashscreen", uses["label"])
         self.assertNotIn("some_label", uses["label"])       # examples in comments don't count
+
+
+# a mod written without the kit, the way mods for the game are usually written
+CONVERT_MOD = '''init -2 python:
+    TWEAK_COST = 20          # willpower it takes
+    TWEAK_RATE = 0.5
+    TWEAK_ON = True
+    TWEAK_NAME = "tweak"
+
+init 10 python:
+    tweak_status.duration = int(TWEAK_RATE * 4)
+    config.keymap["tweak"] = ["K_t"]
+    _tweak_keep = Hero.apply_status
+
+    def _tweak_apply(self, status):
+        result = _tweak_keep(self, status)
+        if TWEAK_ON and self is hero:
+            self.willpower -= TWEAK_COST
+        return result
+
+    Hero.apply_status = _tweak_apply
+
+    if not getattr(count_points, "_tweak", False):
+        _tweak_points = count_points
+
+        def count_points(x):
+            return _tweak_points(x) + 1
+
+        count_points._tweak = True
+
+init 11 python:
+    _tweak_other = Hero.rest
+
+    def _tweak_rest(self):
+        return _tweak_other(self)
+
+    Hero.rest = _tweak_rest
+    tweak_backup = _tweak_other
+
+label tweak_label:
+    $ persistent.tweak_seen = True
+    return
+'''
+
+
+class Convert(unittest.TestCase):
+    def make_mod(self):
+        src = os.path.join(tempfile.mkdtemp(), "Tweak-1.0")
+        os.makedirs(src)
+        _write(os.path.join(src, "mod.json"), b'{"name": "Test Tweak", "version": "1.0", "author": "someone"}')
+        _write(os.path.join(src, "tweak.rpy"), CONVERT_MOD.encode("utf-8"))
+        _write(os.path.join(src, "tweak.rpyc"), b"old compiled")
+        _write(os.path.join(src, "old.rpyc"), b"compiled only")
+        return src
+
+    @staticmethod
+    def game(ns):
+        # the game's parts the mod touches
+        class Hero(object):
+            willpower = 100
+
+            def apply_status(self, status):
+                return status
+
+            def rest(self):
+                return "rested"
+        ns.update(Hero=Hero, tweak_status=types.SimpleNamespace(duration=1), count_points=lambda x: x * 10)
+        ns["store"].count_points = ns["count_points"]
+        ns["hero"] = Hero()
+        return Hero
+
+    @staticmethod
+    def run_mod(folder, ns):
+        blocks = []
+        for fn in sorted(os.listdir(folder)):
+            if fn.endswith(".rpy"):
+                blocks += [(prio, fn, code) for prio, code in python_blocks(os.path.join(folder, fn))]
+        for prio, fn, code in sorted(blocks):
+            exec(compile(code, fn, "exec"), ns)
+
+    def test_hooks_settings_and_report(self):
+        src = self.make_mod()
+        before = _read(os.path.join(src, "tweak.rpy"))
+        c, dst = scmk_convert.convert(src)
+        self.assertEqual(_read(os.path.join(src, "tweak.rpy")), before)                 # the mod is never changed
+        self.assertEqual(dst, os.path.join(src + "_kit", "Tweak-1.0"))
+        self.assertFalse(os.path.exists(os.path.join(dst, "tweak.rpyc")))              # rebuilt from the new .rpy
+        self.assertTrue(os.path.exists(os.path.join(dst, "old.rpyc")))                 # no source: left as it is
+        text = _read(os.path.join(dst, "tweak.rpy"), "utf-8")
+        self.assertIn('if TESTTWEAK_KIT: TESTTWEAK.wrap(Hero, "apply_status", _tweak_apply)', text)
+        self.assertIn("def _tweak_apply(original, self, status):", text)
+        self.assertIn("result = original(self, status)", text)
+        self.assertIn('TESTTWEAK.wrap(store, "count_points", testtweak_count_points)', text)
+        self.assertIn('TWEAK_COST = testtweak_setting("tweak_cost", 20)', text)
+        self.assertIn('TWEAK_NAME = "tweak"', text)                                    # text: not a setting
+        self.assertIn("    _tweak_other = Hero.rest\n", text)                          # used elsewhere: left alone
+        self.assertIn("    Hero.rest = _tweak_rest\n", text)
+        report = _read(os.path.join(src + "_kit", "CONVERT_REPORT.txt"), "utf-8")
+        for words in ("Hero.rest (not converted: _tweak_other is also used outside _tweak_rest", "a key",
+                      "a persistent value", "old.rpyc", "Converted (2)", "Options (3)"):
+            self.assertIn(words, report)
+
+        k = load_kit()
+        Hero = self.game(k)
+        self.run_mod(dst, k)
+        mod = k["TESTTWEAK"]
+        self.assertTrue(mod.enabled)
+        self.assertEqual((mod.id, mod.name, mod.version), ("TestTweak", "Test Tweak", "1.0"))
+        k["hero"].apply_status("x")
+        self.assertEqual(k["hero"].willpower, 80)
+        self.assertEqual(k["store"].count_points(2), 21)
+        self.assertEqual(Hero().rest(), "rested")
+        self.assertEqual(k["tweak_status"].duration, 2)
+        rows = {i.key: i for i in mod.page.items}
+        self.assertFalse(rows["testtweak_tweak_rate"].at_once)                          # read when the game starts
+        self.assertTrue(rows["testtweak_tweak_cost"].at_once)                           # only read while playing
+        self.assertEqual(rows["testtweak_tweak_cost"].tip, "willpower it takes")
+        k["scmk_set"](mod.page, rows["testtweak_tweak_cost"], 35)
+        k["_scmk_on_change"](mod.page, rows["testtweak_tweak_cost"], 35)
+        k["hero"].apply_status("x")
+        self.assertEqual(k["hero"].willpower, 45)
+
+    def test_without_the_kit(self):
+        src = self.make_mod()
+        _, dst = scmk_convert.convert(src)
+        config = types.SimpleNamespace(keymap={}, start_interact_callbacks=[])
+        ns = {"config": config, "renpy": types.SimpleNamespace(), "store": types.SimpleNamespace()}
+        Hero = self.game(ns)
+        game_apply = Hero.apply_status
+        self.run_mod(dst, ns)
+        self.assertIs(Hero.apply_status, game_apply)                                   # no kit: no hooks
+        self.assertEqual(ns["TWEAK_COST"], 20)
+        self.assertEqual(len(config.start_interact_callbacks), 1)                     # one notice
+
+    def test_never_writes_over_a_folder(self):
+        src = self.make_mod()
+        os.makedirs(src + "_kit")
+        with self.assertRaises(ValueError):
+            scmk_convert.convert(src)
+        self.assertEqual(os.listdir(src + "_kit"), [])
+
+    def test_folder_named_unlike_the_id(self):
+        # a converted mod keeps its folder ("Tweak-1.0") but registers as TestTweak: the kit still finds its folder
+        k = load_kit(active={"Tweak-1.0": {"name": "Test Tweak", "version": "1.0"}})
+        k["renpy"].get_filename_line = lambda: ("mods/Tweak-1.0/testtweak_00_kit.rpy", 1)
+        mod = k["scmk"].register("TestTweak", version="1.0")
+        self.assertEqual(mod.folder, "Tweak-1.0")
+
+    def test_leaves_what_it_cannot_read(self):
+        src = self.make_mod()
+        _write(os.path.join(src, "broken.rpy"), b"init python:\n    if x\n        pass\n")
+        c, dst = scmk_convert.convert(src, write=False)
+        self.assertIsNone(dst)
+        self.assertTrue(any("can't read" in what for _, what, _ in c.manual))
+        self.assertIn("Converted (2)", c.report())
 
 
 if __name__ == "__main__":

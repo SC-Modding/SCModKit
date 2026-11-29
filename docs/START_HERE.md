@@ -17,6 +17,7 @@ SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its num
 | Do all of that with buttons, not by writing a file | no | [The Mod Maker](nocode/MOD_MAKER.md) |
 | Share my mod | no | [Sharing](nocode/SHARING.md) |
 | New skills, screens, scenes, my own game systems | yes, Python | [Your first coded mod](code/TUTORIAL.md), then [Getting started](code/GETTING_STARTED.md) |
+| Move a mod I made without the kit onto it | yes | [Moving your mod onto the kit](code/CONVERT.md) |
 | Look up a function of the kit | yes | [The kit reference](reference/API_REFERENCE.md) |
 
 Words you don't know? See the [glossary](GLOSSARY.md).
