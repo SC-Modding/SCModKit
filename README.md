@@ -38,7 +38,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
   - `scmk_docs.py`: builds the reference from the code; `scmk_maker_sync.py`: copies the no-code templates into the kit
 
 ## Status
-0.6.1, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, stats that survive game updates, the reference. Gallery Motion 1.3.2 runs fully on it (its test build). Next, step by step up to 0.6.8: battle helpers, Battle Motion (Gallery Motion's motion outside the gallery), statuses and skills.
+0.6.2, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, stats that survive game updates, battle helpers and events, the reference. Gallery Motion 1.3.2 runs fully on it (its test build). Next, step by step up to 0.6.8: Battle Motion (Gallery Motion's motion outside the gallery), statuses and skills.
 
 ## License
 [MIT](LICENSE): use it, change it, build on it, keep the notice. The templates and examples are [MIT No Attribution](template/LICENSE): copy them into your own mod under any license, no notice needed. Neither covers Saintly Corruption, its code or its art, nor the screenshots of the game in `docs/img`.

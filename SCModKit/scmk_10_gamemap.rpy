@@ -22,12 +22,15 @@ init -900 python:
             "sleep_screen": "the autosave after sleeping",
             "battle_screen": "scmk.game.in_battle()",
             "modifications": "the SC Mod Kit button in Modifications",
+            "lewd_animation": "the lewd_shown and cum_shown events (the game's close-up)",
         },
         # the game's labels: renpy.has_label
         "label": {
             "map": "the autosave on the map",
             "splashscreen": "click past the start warning",
             "load_translation": "the kit's copy of the start warning (scmk_splashscreen)",
+            "main_event.before_hero_action": "the turn_start event",
+            "main_event.end_turn": "the turn_end event",
         },
         # the game's functions and methods (Class.method, or a name in the store): hooked or called
         "function": {
@@ -38,6 +41,8 @@ init -900 python:
             "Translate.load": "mods' texts in the game's languages",
             "star_move": "the lighter map stars",
             "mod_support.description": "mod descriptions in the player's language in Modifications",
+            "EventManager.configure_event_scene": "the sex_start event",
+            "EventManager.clean_scene_setup": "the sex_end event",
         },
         # values the game defines when it starts
         "store": {
@@ -53,6 +58,8 @@ init -900 python:
             "hero": "scmk.game.hero, the orgasm event",
             "game": "scmk.game.day, difficulty",
             "battle_result": "the battle_end event",
+            "event_manager": "scmk.battle (turn, enemies, current enemy, sex event)",
+            "current_scene": "scmk.battle.sex_event().scene, the sex_start event",
             "orgasm_status": "the orgasm event",
             "str_gallery_scene": "scmk.game.replay_id()",
             "modifications.str_preview": "which mod is picked in Modifications (for the SC Mod Kit button)",
@@ -69,6 +76,12 @@ init -900 python:
     SCMK_MAP_SCREEN = "map_screen"
     SCMK_BATTLE_SCREEN = "battle_screen"
     SCMK_MODMENU = "modifications"
+    SCMK_EVENT_MANAGER = "event_manager"
+    SCMK_TURN_START_LABEL = "main_event.before_hero_action"
+    SCMK_TURN_END_LABEL = "main_event.end_turn"
+    SCMK_CLOSEUP_SCREEN = "lewd_animation"                 # the game's close-up, args[0] is the picture's name
+    SCMK_CLOSEUP_LABELS = ("arousal_event.", "cum_event.")  # the labels that show one
+    SCMK_CUM_IMAGE_PREFIX = "image_cum_event"              # a close-up of a cum (the others are arousal)
     SCMK_AUTOSAVE_SCREENS = ("sleep_screen",)          # the game's screens that are a good moment to save
     SCMK_MAP_LABEL = "map"
     SCMK_SPLASH_LABEL = "splashscreen"

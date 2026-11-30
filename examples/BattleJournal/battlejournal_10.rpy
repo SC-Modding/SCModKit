@@ -12,7 +12,7 @@
 init 10 python:
 
     if "scmk" in globals():
-        JOURNAL = scmk.register("BattleJournal", version="0.2.0", game=">=0.15", kit=">=0.5.1")
+        JOURNAL = scmk.register("BattleJournal", version="0.3.0", game=">=0.15", kit=">=0.5.1")
 
         def journal_t(key, **kw):
             # a text of this mod in the player's language, with {names} filled in

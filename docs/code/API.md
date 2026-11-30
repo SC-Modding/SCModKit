@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.1)
+# SC Mod Kit by topic (0.6.2)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -71,6 +71,16 @@ scmk.stats.get(enemy, "arousal", 0)               # any heroine or enemy object
 - Use these instead of `hero.stamina` when you want your mod to survive a game update: a number the game renamed or dropped gives your default and one line in the kit's log, not a crash.
 - `max` knows the game's own limits: momentum, corruption, fatigue and arousal stop at 100 (enemies have no maximum arousal of their own).
 
+## Battles
+
+| Call | Gives |
+|---|---|
+| `scmk.battle.turn()` | the turn number, None outside a battle or event scene |
+| `scmk.battle.enemies()`, `scmk.battle.current_enemy()` | the enemies in it (a list), the one the heroine faces |
+| `scmk.battle.sex_event()` | None, or `.scene`, `.desire`, `.position` and `.enemy` of the sex event that is on |
+
+With the events `turn_start`, `turn_end`, `lewd_shown`, `cum_shown`, `sex_start` and `sex_end` below (`examples/BattleJournal` uses them).
+
 ## Events
 
 ```python
@@ -79,7 +89,7 @@ def mymod_after_orgasm(e):
 MYMOD.on("orgasm", mymod_after_orgasm)
 ```
 
-`game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `orgasm`, `label`, and your own (`scmk.emit("MyMod.thing", ...)`). See [Events](EVENTS.md).
+`game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `orgasm`, `label`, a battle's `turn_start`, `turn_end`, `lewd_shown`, `cum_shown`, `sex_start`, `sex_end`, and your own (`scmk.emit("MyMod.thing", ...)`). See [Events](EVENTS.md).
 
 - Read your settings inside the handler (`MYMOD.get(...)`) each time, so a slider applies at once.
 - Your own events are how mods talk to each other: `scmk.emit("MyMod.boss_beaten", boss=enemy)` in yours, `OTHER.on("MyMod.boss_beaten", fn)` in theirs.

@@ -5,6 +5,8 @@
   "empty": "No battles yet in this playthrough.",
   "line_won": "Day {day}: won",
   "line_lost": "Day {day}: lost",
+  "line_more": ", {turns} turns, {enemies} enemies",
+  "line_sex": ", with a sex event",
   "notify_won": "Journal: a battle won.",
   "notify_lost": "Journal: a battle lost.",
   "only_in_game": "The journal opens during a playthrough.",

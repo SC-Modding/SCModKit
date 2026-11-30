@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.2 (2026-11-30, tagged, no download)
+
+**For programmers**
+- `scmk.battle`: `turn()`, `enemies()`, `current_enemy()` and `sex_event()` (None, or `.scene`, `.desire`,
+  `.position` and `.enemy` of the sex event that is on). [Battles](docs/code/API.md#battles).
+- New events: `turn_start` and `turn_end` (`e.turn`), `lewd_shown` and `cum_shown` (`e.label`, `e.image`,
+  `e.enemy`: the game's close-up, in fights and everywhere else it shows one), `sex_start` (`e.scene`, `e.desire`,
+  `e.enemy`) and `sex_end` (`e.scene`). Like the others they only touch the game once a mod listens. They are for
+  code only for now: `scmk.json` rules don't offer them.
+- The game names they rely on are in scmk_10_gamemap.rpy and the start-up check (28 names).
+- `examples/BattleJournal` 0.3.0: a second file adds how many turns each battle took, how many enemies were in it
+  and the sex event if there was one, using the new helpers and events; tutorial 6 has a part on it ("Going
+  further"). Old journal entries show as before.
+- Tests: 108.
+
 ## 0.6.1 (2026-11-30, tagged, no download)
 The first of the small steps to 0.6.8 (battle helpers, Battle Motion, statuses and skills).
 

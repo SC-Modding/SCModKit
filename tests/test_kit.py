@@ -305,7 +305,9 @@ class Registration(unittest.TestCase):
 
     def test_data_events_are_the_kits(self):
         k = load_kit()
-        self.assertEqual(sorted(k["SCMK_DATA_EVENTS"]), sorted(e for e in k["SCMK_EVENTS"] if e != "label"))
+        # a battle's turn and close-up events are for code only (rules for them come with no-code skills, 0.7)
+        self.assertEqual(sorted(k["SCMK_DATA_EVENTS"]),
+                         sorted(e for e in k["SCMK_EVENTS"] if e != "label" and e not in k["SCMK_CODE_ONLY_EVENTS"]))
 
 
 class Hooks(unittest.TestCase):
@@ -1723,8 +1725,9 @@ class GameNames(unittest.TestCase):
                 pass
         store = r.store
         for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support", "FONT_TEXT_ANY",
-                  "start_battle_encounter", "star_move", "Translate", "Hero"):
-            setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1}))
+                  "start_battle_encounter", "star_move", "Translate", "Hero", "EventManager"):
+            setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
+                                                  "configure_event_scene": 1, "clean_scene_setup": 1}))
         store.Game = Game                                   # no is_normal_difficulty
         missing = k["scmk_game_check"]()
         self.assertEqual(sorted((a, b) for a, b, _ in missing),
@@ -1955,6 +1958,152 @@ class Stats(unittest.TestCase):
         k["store"].hero = None
         self.assertEqual(stats.get("hero", "stamina", 1), 1)
         self.assertFalse(stats.set("hero", "stamina", 3))
+
+
+class _FakeEventManager(object):
+    # the parts of the game's EventManager the kit reads
+    def __init__(self):
+        self.turn = 3
+        self.enemies = {}
+        self.current_enemy = None
+        self.event_scene_positions = []
+        self.sex_event_desire_key = None
+        self.pending_sex_event_desire_key = None
+
+    def get_current_enemy(self):
+        return self.enemies.get(self.current_enemy) or next(iter(self.enemies.values()), None)
+
+    def get_event_scene_position(self, enemy):
+        for p in self.event_scene_positions:
+            if any(s in enemy.statuses for s in p["statuses"]):
+                return p
+        return None
+
+    def configure_event_scene(self, enemies, positions, fallback_status, end_label, end_after_all_enemies=False):
+        self.event_scene_positions = list(positions)
+        enemies[0].statuses.append(positions[0]["statuses"][0])
+        return True
+
+    def clean_scene_setup(self):
+        self.event_scene_positions = []
+        self.sex_event_desire_key = self.pending_sex_event_desire_key
+
+
+class Battle(unittest.TestCase):
+    def kit(self, with_manager=True):
+        k = load_kit()
+        store = k["store"]
+        store.main_menu, store.game = False, types.SimpleNamespace(day=2)
+        if with_manager:
+            store.EventManager = _FakeEventManager
+            store.event_manager = _FakeEventManager()
+        k["SCMK_EVENT_STATE"]["ready"] = True
+        return k, store
+
+    def enemy(self, store, key="bandit"):
+        e = types.SimpleNamespace(name=key, statuses=[], arousal=10)
+        store.event_manager.enemies[key] = e
+        return e
+
+    def label(self, k, name):
+        for cb in list(k["config"].label_callbacks):
+            cb(name, False)
+
+    def test_reads_outside_and_inside_a_battle(self):
+        k, store = self.kit()
+        b = k["scmk"].battle
+        self.assertIsNone(b.turn())
+        self.assertEqual(b.enemies(), [])
+        self.assertIsNone(b.current_enemy())
+        self.assertIsNone(b.sex_event())
+        e = self.enemy(store)
+        self.assertEqual(b.turn(), 3)
+        self.assertEqual(b.enemies(), [e])
+        self.assertIs(b.current_enemy(), e)
+        store.current_scene = types.SimpleNamespace(SCENE_DIRECTORY="sex_event_type_x")
+        store.event_manager.sex_event_desire_key = "pussy"
+        store.event_manager.configure_event_scene([e], [{"key": "vaginal_sex", "statuses": ["vs"], "is_main": True}],
+                                                  None, "end")
+        s = b.sex_event()
+        self.assertEqual((s.scene, s.desire, s.position, s.enemy), ("sex_event_type_x", "pussy", "vaginal_sex", e))
+        store.main_menu = True                           # outside a playthrough: nothing
+        self.assertIsNone(b.sex_event())
+        self.assertIsNone(b.turn())
+
+    def test_turn_and_lewd_events_from_labels(self):
+        k, store = self.kit()
+        e = self.enemy(store)
+        m = k["scmk"].register("A")
+        got = []
+        for ev in ("turn_start", "turn_end", "lewd_shown", "cum_shown"):
+            m.on(ev, lambda x: got.append((x.name, getattr(x, "turn", None), getattr(x, "label", None),
+                                           getattr(x, "image", None), getattr(x, "enemy", None))))
+        self.label(k, "main_event.before_hero_action")
+        self.label(k, "arousal_event.mouth")
+        k["renpy"].show_screen("lewd_animation", "image_arousal_event_mouth_x", animation_transform=None)
+        self.label(k, "cum_event.miss")
+        k["renpy"].show_screen("lewd_animation", "image_cum_event_mouth_fuck_end")
+        k["renpy"].show_screen("battle_animation", "hero_attack")          # not a close-up
+        self.label(k, "main_event.end_turn")
+        self.assertEqual(got, [("turn_start", 3, None, None, None),
+                               ("lewd_shown", None, "arousal_event.mouth", "image_arousal_event_mouth_x", e),
+                               ("cum_shown", None, "cum_event.miss", "image_cum_event_mouth_fuck_end", e),
+                               ("turn_end", 3, None, None, None)])
+
+    def test_sex_start_and_end_once(self):
+        k, store = self.kit()
+        e = self.enemy(store)
+        store.current_scene = types.SimpleNamespace(SCENE_DIRECTORY="sex_event_type_x")
+        store.start_battle_encounter = lambda em: "encounter"
+        m = k["scmk"].register("A")
+        got = []
+        for ev in ("sex_start", "sex_end", "battle_start"):
+            m.on(ev, lambda x: got.append((x.name, getattr(x, "scene", None), getattr(x, "enemy", None))))
+        store.event_manager.pending_sex_event_desire_key = "pussy"
+        store.event_manager.clean_scene_setup()               # no scene on yet: no sex_end
+        store.event_manager.configure_event_scene([e], [{"key": "p", "statuses": ["vs"], "is_main": True}], None, "x")
+        self.label(k, "prepare_battle_event")                 # Stand Up from Down enters it again
+        store.event_manager.clean_scene_setup()
+        self.assertEqual(got, [("sex_start", "sex_event_type_x", e), ("sex_end", "sex_event_type_x", None)])
+
+    def test_battle_journal_uses_them(self):
+        # examples/BattleJournal 0.3.0: each entry gets its turns, enemies and sex event
+        k, store = self.kit()
+        store.scmk_save_data = {}
+        store.start_battle_encounter = lambda em: "encounter"
+        store.current_scene = types.SimpleNamespace(SCENE_DIRECTORY="sex_event_type_x")
+        folder = os.path.join(REPO, "examples", "BattleJournal")
+        blocks = []
+        for fn in sorted(os.listdir(folder)):
+            if fn.endswith(".rpy"):
+                blocks += [(p, fn, c) for p, c in python_blocks(os.path.join(folder, fn))]
+        for _, fn, code in sorted(blocks):
+            exec(compile(code, fn, "exec"), k)
+        for ev in list(k["SCMK_LISTENERS"]):
+            k["_scmk_ev_install"](ev)
+        journal = k["JOURNAL"]
+        k["scmk"].emit("battle_start", encounter=None)
+        e1, e2 = self.enemy(store, "a"), self.enemy(store, "b")
+        self.label(k, "main_event.before_hero_action")
+        store.event_manager.configure_event_scene([e1], [{"key": "vaginal_sex", "statuses": ["vs"], "is_main": True}],
+                                                  None, "end")
+        store.event_manager.turn = 4
+        self.label(k, "main_event.end_turn")
+        store.event_manager.clean_scene_setup()
+        store.battle_result = "win"
+        store.BATTLE_RESULT_WIN = "win"
+        self.label(k, "location_core.battle_result")
+        self.assertEqual(journal.save_get("entries")[-1][1:], ["won", 4, 2, "vaginal_sex"])
+        rows = k["JournalWindowMore"]().rows()
+        self.assertEqual(len(rows), 3)
+
+    def test_missing_game_names(self):
+        k, store = self.kit(with_manager=False)
+        m = k["scmk"].register("A")
+        m.on("sex_start", lambda e: None)
+        self.assertEqual(len(m.warnings), 1)
+        names = [n for kind, n, _ in k["scmk_game_check"]() if kind == "function"]
+        self.assertIn("EventManager.configure_event_scene", names)
 
 
 if __name__ == "__main__":

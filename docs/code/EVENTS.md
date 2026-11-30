@@ -28,6 +28,12 @@ Your function gets one argument, the event `e`. Its data are attributes (`e.day`
 | `status_gained` | someone got a status | `e.who` (the one who got it), `e.status`, `e.hero` (True if it's the heroine) |
 | `orgasm` | the heroine had an orgasm | `e.hero` (the heroine), `e.status` |
 | `label` | the game reached a label | `e.label` (its name) |
+| `turn_start` | the heroine's turn in a battle or event scene begins | `e.turn` |
+| `turn_end` | her turn ends (the enemies act next) | `e.turn` |
+| `lewd_shown` | an arousal close-up is shown (in a fight or anywhere else the game shows one) | `e.label` (the game's `arousal_event.<x>` label), `e.image` (the picture's name), `e.enemy` |
+| `cum_shown` | a cum close-up is shown | `e.label` (`cum_event.<x>`), `e.image`, `e.enemy` |
+| `sex_start` | a sex event (an event scene) begins | `e.scene` (its folder name), `e.desire`, `e.enemy` (the main enemy) |
+| `sex_end` | it ended | `e.scene` |
 
 The kit only touches the game's code for the events some mod listens to: with no mod listening to `new_day`, `Game.change_day` stays the game's own.
 

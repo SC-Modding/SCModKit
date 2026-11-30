@@ -59,7 +59,7 @@ Players see words, so put them in files, one per language. The game loads every 
 init 10 python:
 
     if "scmk" in globals():
-        JOURNAL = scmk.register("BattleJournal", version="0.2.0", game=">=0.15", kit=">=0.5.1")
+        JOURNAL = scmk.register("BattleJournal", version="0.3.0", game=">=0.15", kit=">=0.5.1")
 
         def journal_t(key, **kw):
             # a text of this mod in the player's language, with {names} filled in
@@ -181,7 +181,17 @@ Check the **Keys** tab: "Battle Journal: Open the journal = J".
 
 ![The Keys tab with the journal's key](../img/tutorials/t06_keys.jpg)
 
-## 10. Where to go from here
+## 10. Going further: what happened in each battle
+The example's second file, `battlejournal_20_battles.rpy`, adds to the journal without changing the first one. Each entry also gets how many turns the battle took, how many enemies were in it, and the sex event if there was one ("Day 3: won, 6 turns, 2 enemies, with a sex event"). It uses the battle helpers of SC Mod Kit 0.6.2:
+
+- `scmk.battle.turn()`, `scmk.battle.enemies()` and `scmk.battle.sex_event()` read what is going on;
+- the events `turn_start`, `turn_end`, `sex_start` and `sex_end` say when it changes;
+- `class JournalWindowMore(JournalWindow)` takes the first file's window and changes only its `rows()`; `JOURNAL.window("journal", JournalWindowMore())` puts it in place of the first one;
+- its `battle_end` function runs after the first file's (functions run in the order they were added), so the entry it adds to is already written.
+
+Entries saved before keep their two parts and show as before. With an older kit the file does nothing. More in [the API](../code/API.md#battles).
+
+## 11. Where to go from here
 - A **hook** for something no event covers: [Hooks](../code/HOOKS.md).
 - Count more: listen to `orgasm` or `new_day` too.
 - Let other mods know: `scmk.emit("BattleJournal.recorded", result=result)`.

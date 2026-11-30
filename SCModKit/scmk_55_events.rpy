@@ -22,6 +22,8 @@
 #   status_gained  someone got a status                    e.who, e.status, e.hero (True if it is the heroine)
 #   orgasm         the heroine had an orgasm               e.hero (the heroine), e.status
 #   label          the game reached a label                e.label
+#   turn_start, turn_end, lewd_shown, cum_shown, sex_start, sex_end: a battle's turns and close-ups,
+#                  see scmk_56_battle.rpy
 #
 # Your own events, for other mods to listen to (use your mod id as a prefix):
 #   scmk.emit("MyMod.boss_beaten", boss=enemy)
@@ -40,7 +42,7 @@
 
 ## api-section: Events and game helpers
 ## api: MOD.on(event, fn) -> listener
-## Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`). Other mods' events look like `"SomeMod.something"`.
+## Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`), and a battle's `turn_start` / `turn_end` (`e.turn`), `lewd_shown` / `cum_shown` (`e.label`, `e.image`, `e.enemy`), `sex_start` (`e.scene`, `e.desire`, `e.enemy`) and `sex_end` (`e.scene`). Other mods' events look like `"SomeMod.something"`.
 ## A function that raises is switched off with a warning; the others go on.
 ## api: MOD.off(event, fn=None) -> bool
 ## Stops listening (to `fn` only, or every function of yours for that event).
@@ -98,6 +100,9 @@ init -900 python:
             result = getattr(renpy.store, "battle_result", None)
             won = result in tuple(getattr(renpy.store, n, object()) for n in ("BATTLE_RESULT_WIN", "BATTLE_RESULT_COMPROMISED_WIN"))
             scmk.emit("battle_end", result=result, won=won)
+        elif ev in ("turn_start", "turn_end"):
+            if SCMK_LISTENERS.get(ev):
+                scmk.emit(ev, turn=scmk.battle.turn())
         elif ev:
             scmk.emit(ev)
 

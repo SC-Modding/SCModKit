@@ -29,6 +29,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Windows, HUDs and widgets](#windows-huds-and-widgets)
 - [Save data](#save-data)
 - [Events and game helpers](#events-and-game-helpers)
+- [Battles](#battles)
 - [Gallery and the game's texts](#gallery-and-the-games-texts)
 - [Stats](#stats)
 - [Pauses](#pauses)
@@ -493,7 +494,7 @@ _From `SCModKit/scmk_55_events.rpy`._
 
 ### `MOD.on(event, fn) -> listener`
 
-Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`). Other mods' events look like `"SomeMod.something"`.
+Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`), and a battle's `turn_start` / `turn_end` (`e.turn`), `lewd_shown` / `cum_shown` (`e.label`, `e.image`, `e.enemy`), `sex_start` (`e.scene`, `e.desire`, `e.enemy`) and `sex_end` (`e.scene`). Other mods' events look like `"SomeMod.something"`.
 A function that raises is switched off with a warning; the others go on.
 
 ### `MOD.off(event, fn=None) -> bool`
@@ -527,6 +528,30 @@ True on normal difficulty, False on hard or outside a playthrough.
 ### `scmk.game.can_save() -> bool`
 
 Saving is allowed here and now, by the game's rules (normal difficulty, not in a replay or a menu).
+
+## Battles
+
+_From `SCModKit/scmk_56_battle.rpy`._
+
+### `scmk.battle`
+
+What is going on in a battle: `turn`, `enemies`, `current_enemy` and `sex_event` below.
+
+### `scmk.battle.turn() -> int or None`
+
+The turn number of the battle or event scene that is on, None outside one (or outside a playthrough).
+
+### `scmk.battle.enemies() -> list`
+
+The enemies in it now, an empty list outside a battle.
+
+### `scmk.battle.current_enemy() -> enemy or None`
+
+The enemy the heroine faces (the one her skills hit), or None.
+
+### `scmk.battle.sex_event() -> object or None`
+
+None, or what is on now: `.scene` (the scene's folder name, like `"sex_event_type_bandit"`), `.desire` (the game's desire key, or None), `.position` (the key of the main enemy's position, or None) and `.enemy` (the main enemy).
 
 ## Gallery and the game's texts
 
