@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.4 (test build, 2026-11-30)
+The download for Battle Motion 0.1.0, the first mod that hooks another mod (Gallery Motion) through the kit.
+
+**For players**
+- Needed by Battle Motion 0.1.0 (Gallery Motion's motion outside the gallery, a separate download). Gallery Motion
+  1.3.4 works with it too.
+
+**For programmers**
+- A hook on another mod's offer that never comes now gives one notice, not two, when your `needs=` already warned
+  that the other mod is missing.
+- Tests: 114.
+
 ## 0.6.3 (2026-11-30, tagged, no download)
 
 **For programmers**

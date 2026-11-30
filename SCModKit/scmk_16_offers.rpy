@@ -66,7 +66,10 @@ init -895 python:
         # start-up is over: what was never offered won't be
         for mod, mod_id, name, fn, before, after in SCMK_OFFER_WAITING:
             mod.log("{} never offered {} (is it installed, and new enough?)".format(mod_id, name))
-            mod.warn(scmk_t("w_part_missing", log=mod._log_name()))
+            # a mod that isn't there, when the hooking mod's needs= already warned about a missing one: no second notice
+            needs_said = any(not scmk.has_mod(n, spec) for n, spec in mod.needs.items())
+            if mod_id in scmk.mods and scmk.mods[mod_id].enabled or not needs_said:
+                mod.warn(scmk_t("w_part_missing", log=mod._log_name()))
         del SCMK_OFFER_WAITING[:]
 
     SCMKMod.offer = lambda self, name, fn: _scmk_offer(self, name, fn)

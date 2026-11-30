@@ -1986,6 +1986,15 @@ class Offers(unittest.TestCase):
         with self.assertRaises(KeyError):
             a.offered("nope")
 
+    def test_one_warning_when_needs_already_says_it(self):
+        # the mod that would offer isn't installed and B's needs= already warns: no second, vaguer warning
+        k = load_kit()
+        b = k["scmk"].register("B", needs={"A": ">=1.0"})
+        self.assertEqual(len(b.warnings), 1)
+        b.wrap_offered("A", "may_run", lambda o, p: o(p))
+        k["_scmk_offers_finish"]()
+        self.assertEqual(len(b.warnings), 1)
+
     def test_errors_and_blame(self):
         k = load_kit()
         a, b = k["scmk"].register("A"), k["scmk"].register("B")
