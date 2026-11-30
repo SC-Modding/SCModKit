@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.5 (test build, 2026-12-01)
+The download for Battle Motion 0.2.0. The kit's code is the same as 0.6.4.
+
+**For players**
+- Goes with Battle Motion 0.2.0 (a separate download): Gallery Motion's cum animation in fights, and a switch that
+  keeps the close-up on screen while you pick your next action. Battle Motion 0.2.0 also works with kit 0.6.4.
+
+**For programmers**
+- Battle Motion 0.2.0 is an example of the battle events in use: it listens to `cum_shown` and `battle_end`, and
+  reads `scmk.battle.turn()` to know a battle is on.
+- Tests: 114.
+
 ## 0.6.4 (test build, 2026-11-30)
 The download for Battle Motion 0.1.0, the first mod that hooks another mod (Gallery Motion) through the kit.
 

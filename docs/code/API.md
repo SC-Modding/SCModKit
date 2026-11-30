@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.4)
+# SC Mod Kit by topic (0.6.5)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
