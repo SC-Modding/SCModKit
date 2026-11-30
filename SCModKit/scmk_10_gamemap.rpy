@@ -77,6 +77,10 @@ init -900 python:
     SCMK_BTN_POS = (755, 818)                          # in Modifications: right of "Enabled: N of M", inside the list
     SCMK_BTN_SIZE = (200, 50)
 
+    # scmk.stats: when the game renames one of the heroine's or the enemies' numbers, add
+    # "the name mods use": ("the game's new name", ...) here, and mods keep working
+    SCMK_STAT_ALIASES = {}
+
     SCMK_GAME_MISSING = []          # [(kind, name, what stops working)], filled when the game starts
 
     def _scmk_game_has(kind, name):

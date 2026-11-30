@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.5.4)
+# SC Mod Kit by topic (0.6.1)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -58,6 +58,18 @@ init 10 python:
 | `scmk.game.in_game()` | a playthrough runs (not the main menu, not a gallery replay) |
 | `scmk.game.hero`, `scmk.game.day` | the heroine and the day, or None outside a playthrough |
 | `scmk.game.in_battle()`, `scmk.game.normal_difficulty()`, `scmk.game.can_save()` | |
+
+## Stats
+
+```python
+scmk.stats.get("hero", "stamina")                 # None if the game has no such number
+scmk.stats.set("hero", "willpower", 40)           # through the game's setter, its limits apply
+scmk.stats.max("hero", "stamina")                 # the most it can be now
+scmk.stats.get(enemy, "arousal", 0)               # any heroine or enemy object
+```
+
+- Use these instead of `hero.stamina` when you want your mod to survive a game update: a number the game renamed or dropped gives your default and one line in the kit's log, not a crash.
+- `max` knows the game's own limits: momentum, corruption, fatigue and arousal stop at 100 (enemies have no maximum arousal of their own).
 
 ## Events
 

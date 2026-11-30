@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 (2026-11-30, tagged, no download)
+The first of the small steps to 0.6.8 (battle helpers, Battle Motion, statuses and skills).
+
+**For programmers**
+- `scmk.stats.get(who, name, default)`, `scmk.stats.set(who, name, value)` and `scmk.stats.max(who, name)`: the
+  heroine's (`"hero"`) and any heroine's or enemy's numbers, through the game's own properties, so its limits still
+  apply. A number the game renamed or dropped gives your default and one line in the kit's log instead of a crash;
+  a rename goes in `SCMK_STAT_ALIASES` (scmk_10_gamemap.rpy) and mods keep the old name. `max` knows the game's own
+  limits (momentum, corruption, fatigue and arousal stop at 100). [Stats](docs/code/API.md#stats).
+- Tests: 103.
+
 ## 0.5.4 (2026-11-30, tagged, no download)
 
 **For programmers**

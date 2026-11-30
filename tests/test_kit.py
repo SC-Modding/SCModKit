@@ -1898,5 +1898,64 @@ class Convert(unittest.TestCase):
         self.assertIn("Converted (2)", c.report())
 
 
+class _StatHero(object):
+    # a heroine like the game's: stamina clamped by its setter, max_stamina read-only
+    def __init__(self):
+        self._stamina = 50
+        self.max_stamina = 80
+        self.max_momentum = 60          # the game's momentum setter clamps to 100, not to this
+
+    @property
+    def stamina(self):
+        return self._stamina
+
+    @stamina.setter
+    def stamina(self, v):
+        self._stamina = max(0, min(self.max_stamina, v))
+
+
+class Stats(unittest.TestCase):
+    def kit(self):
+        k = load_kit()
+        lines = []
+        k["scmk"].me.log = lines.append
+        k["store"].hero = _StatHero()
+        return k, k["scmk"].stats, lines
+
+    def test_reads_and_writes_through_the_game(self):
+        k, stats, _ = self.kit()
+        self.assertEqual(stats.get("hero", "stamina"), 50)
+        self.assertTrue(stats.set("hero", "stamina", 500))
+        self.assertEqual(k["store"].hero.stamina, 80)          # the game's own clamp
+        self.assertEqual(stats.max("hero", "stamina"), 80)
+        self.assertEqual(stats.max("hero", "momentum"), 100)
+        enemy = types.SimpleNamespace(arousal=20, stamina=10)
+        self.assertEqual(stats.get(enemy, "arousal"), 20)
+        self.assertEqual(stats.max(enemy, "arousal"), 100)      # enemies have no max arousal
+        self.assertEqual(stats.get(k["store"].hero, "stamina"), 80)
+
+    def test_missing_name_is_a_default_and_one_log_line(self):
+        k, stats, lines = self.kit()
+        self.assertEqual(stats.get("hero", "nope", 7), 7)
+        self.assertEqual(stats.get("hero", "nope", 7), 7)
+        self.assertEqual(len([l for l in lines if "nope" in l]), 1)
+        self.assertFalse(stats.set("hero", "nope", 3))
+        self.assertIsNone(stats.max("hero", "nope"))
+
+    def test_alias_after_a_rename(self):
+        k, stats, _ = self.kit()
+        k["SCMK_STAT_ALIASES"]["focus"] = ("focus_new",)
+        k["store"].hero.focus_new = 9
+        self.assertEqual(stats.get("hero", "focus"), 9)
+        self.assertTrue(stats.set("hero", "focus", 4))
+        self.assertEqual(k["store"].hero.focus_new, 4)
+
+    def test_no_heroine(self):
+        k, stats, _ = self.kit()
+        k["store"].hero = None
+        self.assertEqual(stats.get("hero", "stamina", 1), 1)
+        self.assertFalse(stats.set("hero", "stamina", 3))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

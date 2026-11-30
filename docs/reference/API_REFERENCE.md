@@ -30,6 +30,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Save data](#save-data)
 - [Events and game helpers](#events-and-game-helpers)
 - [Gallery and the game's texts](#gallery-and-the-games-texts)
+- [Stats](#stats)
 - [Pauses](#pauses)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
@@ -556,6 +557,26 @@ Adds your own entry to the game's gallery (`show=False` takes it out again). `en
 ### `MOD.game_texts(by_lang) -> None`
 
 Changes the game's own texts (the keys in its `translation` files), per language: `MOD.game_texts({"en": {"ui.some.key": "New text"}})`. The same as `"texts"` in `scmk.json`.
+
+## Stats
+
+_From `SCModKit/scmk_58_stats.rpy`._
+
+### `scmk.stats`
+
+The heroine's and the enemies' numbers, safe across game updates: `get`, `set` and `max` below.
+
+### `scmk.stats.get(who, name, default=None) -> value`
+
+A number of the heroine (`who="hero"`) or of any heroine or enemy object (`scmk.battle.current_enemy()`), like `"stamina"`, `"willpower"`, `"arousal"`, `"corruption"`. If the game has no such number (or there is no heroine), you get `default`, and the kit's log says so once.
+
+### `scmk.stats.set(who, name, value) -> bool`
+
+Sets it through the game's own setter, so the game's limits apply (stamina never goes over its maximum). False if the game has no such number.
+
+### `scmk.stats.max(who, name) -> number or None`
+
+The most that number can be now: the game's `max_<name>` (which shrinks with fatigue), 100 for momentum and for an enemy's arousal (the game's own limits), None if the game has neither.
 
 ## Pauses
 
