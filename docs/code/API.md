@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.2)
+# SC Mod Kit by topic (0.6.3)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -94,6 +94,23 @@ MYMOD.on("orgasm", mymod_after_orgasm)
 - Read your settings inside the handler (`MYMOD.get(...)`) each time, so a slider applies at once.
 - Your own events are how mods talk to each other: `scmk.emit("MyMod.boss_beaten", boss=enemy)` in yours, `OTHER.on("MyMod.boss_beaten", fn)` in theirs.
 - A number that only changes when something happens needs no code: a rule in `scmk.json` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md), `examples/BalanceTweak`).
+
+## Mods talking to each other
+
+```python
+# Gallery Motion offers a function...
+GMK.offer("may_run", gm_may_run)                  # gm_may_run(part) -> its answer
+GMK.offered("may_run")("cum")                     # it calls it this way, so other mods' hooks run
+# ...and Battle Motion hooks it, like MOD.wrap
+def bm_may_run(original, part):
+    return "game_pace" if not scmk.game.in_replay() else original(part)
+BM.wrap_offered("GalleryMotion", "may_run", bm_may_run)
+```
+
+- Load order doesn't matter: a hook on something not offered yet goes on when the offer comes. If it never comes (the mod isn't installed, or is too old), the hooking mod gets a plain warning once the game has started.
+- Errors work like `MOD.wrap`: that hook is switched off with a warning and the offering mod's own answer is used.
+- Bug reports list who hooks what, like `GalleryMotion.offer.may_run (BattleMotion)`.
+- For "something happened", your own events (above) are simpler; an offer is for "may I change your answer?".
 
 ## Logs, warnings, the error guard
 

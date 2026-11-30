@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.3 (2026-11-30, tagged, no download)
+
+**For programmers**
+- Mods talking to each other: `MOD.offer(name, fn)` offers a function, `MOD.offered(name)` calls it through every
+  other mod's hook, and `MOD.wrap_offered(mod_id, name, fn)` hooks another mod's offer like `MOD.wrap`
+  (`fn(original, ...)`, before/after, an error switches that hook off and the offering mod's own answer is used).
+  Load order doesn't matter: a hook on something not offered yet goes on when the offer comes, and one that never
+  comes gets a plain warning once the game has started. Bug reports list them as `<mod>.offer.<name>`.
+  `scmk.offers(mod_id)` lists what a mod offers. [Mods talking to each other](docs/code/API.md#mods-talking-to-each-other).
+- Gallery Motion 1.3.4 is the first to offer one: `may_run(part)`, for Battle Motion (next).
+- Tests: 113.
+
 ## 0.6.2 (2026-11-30, tagged, no download)
 
 **For programmers**

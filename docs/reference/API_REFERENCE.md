@@ -16,6 +16,7 @@ For how to use these together, see the guides in `docs/code/`.
 
 - [Mods and the game](#mods-and-the-game)
 - [Hooks](#hooks)
+- [Mods talking to each other](#mods-talking-to-each-other)
 - [Keys](#keys)
 - [Texts](#texts)
 - [Locked content](#locked-content)
@@ -188,6 +189,26 @@ Calls what lies under your own hooks on that function: the other mods' hooks tha
 ### `scmk.caller(depth=1) -> frame or None`
 
 Inside your hook: the Python frame of the code that called the hooked function, with the kit's own frames left out (`depth=2` is its caller, and so on). Read `frame.f_code.co_filename` to see which game file it was.
+
+## Mods talking to each other
+
+_From `SCModKit/scmk_16_offers.rpy`._
+
+### `MOD.offer(name, fn) -> None`
+
+Offers your function `fn` under `name`, so other mods can hook it with `wrap_offered`. Call it yourself through `MOD.offered(name)`, so their hooks run.
+
+### `MOD.offered(name) -> callable`
+
+Your offered function with every other mod's hook on it. Raises KeyError if you never offered `name`.
+
+### `MOD.wrap_offered(mod_id, name, fn, before=None, after=None) -> bool`
+
+Hooks the function another mod offers, like `MOD.wrap`: `fn(original, ...)`. True when it is on now. False when that mod hasn't offered it (yet): it goes on when the mod offers it, and if it never does, you get a plain warning when the game has started.
+
+### `scmk.offers(mod_id) -> list`
+
+The names that mod offers.
 
 ## Keys
 

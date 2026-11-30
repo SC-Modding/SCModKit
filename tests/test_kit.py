@@ -1960,6 +1960,64 @@ class Stats(unittest.TestCase):
         self.assertFalse(stats.set("hero", "stamina", 3))
 
 
+class Offers(unittest.TestCase):
+    def test_offer_wrap_and_call(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        a.offer("may_run", lambda part: "gallery")
+
+        def mine(original, part):
+            return "game_pace" if part == "x" else original(part)
+        self.assertTrue(b.wrap_offered("A", "may_run", mine))
+        self.assertEqual(a.offered("may_run")("x"), "game_pace")
+        self.assertEqual(a.offered("may_run")("y"), "gallery")
+        self.assertEqual(k["scmk"].offers("A"), ["may_run"])
+        # bug reports list every active hook: this one shows as A.offer.may_run (B)
+        self.assertIn(("A.offer", "may_run", "B"), [(h.owner, h.attr, h.mod) for h in k["SCMK_HOOKS"] if h.active])
+
+    def test_missing_mod_or_offer(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        self.assertFalse(b.wrap_offered("Nobody", "may_run", lambda o, p: o(p)))
+        self.assertFalse(b.wrap_offered("A", "nope", lambda o, p: o(p)))
+        self.assertEqual(b.warnings, [])                     # it may still come later in start-up
+        k["_scmk_offers_finish"]()                           # start-up is over: it never came
+        self.assertEqual(len(b.warnings), 1)                 # one notice for the mod, each name in its log
+        with self.assertRaises(KeyError):
+            a.offered("nope")
+
+    def test_errors_and_blame(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        a.offer("may_run", lambda part: "gallery")
+
+        def broken(original, part):
+            raise ValueError("boom")
+        b.wrap_offered("A", "may_run", broken)
+        self.assertEqual(a.offered("may_run")("x"), "gallery")
+        self.assertEqual(len(b.warnings), 1)
+        self.assertEqual(a.warnings, [])
+
+    def test_switched_off_mod_leaves(self):
+        k = load_kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        a.offer("may_run", lambda part: "gallery")
+        b.wrap_offered("A", "may_run", lambda o, part: "hold")
+        self.assertEqual(a.offered("may_run")("x"), "hold")
+        b.fail("test")
+        self.assertEqual(a.offered("may_run")("x"), "gallery")
+
+    def test_wrapper_added_before_the_offer(self):
+        k = load_kit()
+        b = k["scmk"].register("B")
+        self.assertFalse(b.wrap_offered("A", "may_run", lambda o, part: "hold"))
+        a = k["scmk"].register("A")                          # later in the load order
+        a.offer("may_run", lambda part: "gallery")
+        self.assertEqual(a.offered("may_run")("x"), "hold")
+        k["_scmk_offers_finish"]()
+        self.assertEqual(b.warnings, [])
+
+
 class _FakeEventManager(object):
     # the parts of the game's EventManager the kit reads
     def __init__(self):
