@@ -15,7 +15,7 @@ Open an issue and pick **Feature request**. Say which mods would use it. A featu
 
 ## Sending code
 - Branches: `develop` is where work and test builds go. `main` only moves at the bigger versions (0.6, 0.7 and so on). **Point pull requests at `develop`.**
-- Something more than one project uses (like a mod saying which other mods it needs) is talked through in an issue first, before anyone builds it.
+- Something more than one project uses (like a mod saying which other mods it needs) is talked through in an issue first, before anyone builds it: open an issue and pick **Shared format**.
 - Run the self-tests before you send: `python -I tests/test_kit.py`. If you change a function's `## api:` note, run `python -I tools/scmk_docs.py` too, so the reference matches.
 - Keep player texts plain, in the game's words, and in every language the kit has (its texts are in `SCModKit/scmk_05_texts.rpy`).
 - Never put the game's art in the repo, and never name the game's paid content in code, comments or docs.

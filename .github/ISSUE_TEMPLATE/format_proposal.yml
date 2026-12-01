@@ -1,0 +1,61 @@
+name: Shared format
+description: A file format that more than one tool reads (the kit, SCModStore, mods), agreed here before anyone builds it
+labels: ["format"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Shared formats are agreed in an issue first, then built. Sign-off happens in the comments: each tool that reads the format says yes before anyone builds it.
+  - type: textarea
+    id: what
+    attributes:
+      label: What it's for
+      description: What the file is, who writes it, and what problem it solves.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: A complete, realistic file.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: fields
+    attributes:
+      label: Fields and rules
+      description: Each field, whether it's required, and its rules (allowed values, how versions or ranges are written, what readers do with keys they don't know).
+    validations:
+      required: true
+  - type: checkboxes
+    id: readers
+    attributes:
+      label: Who reads it
+      options:
+        - label: SC Mod Kit
+        - label: SCModStore
+        - label: Mods themselves
+        - label: The game
+  - type: textarea
+    id: old
+    attributes:
+      label: Old files and old mods
+      description: What happens with files written before this format, or by an older version of it. Nothing that works today should stop working.
+    validations:
+      required: true
+  - type: textarea
+    id: later
+    attributes:
+      label: Left for later
+      description: Ideas kept out of this version on purpose.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: Who builds what, in which order, once it's agreed.
+      placeholder: |
+        1. Sign-off here.
+        2. SC Mod Kit reads it.
+        3. SCModStore reads it.
+        4. Mods move over.
