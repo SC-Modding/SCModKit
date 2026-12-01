@@ -1,0 +1,6 @@
+{
+  "skill.calmingword_text": "Calming Word",
+  "skill.calmingword_tooltip": "{size=+3}Calming Word{/size}\n{i}Eliana speaks a calming word. The enemy she faces loses 15 arousal, and she is Calm for 3 turns. Not again while she is Calm.{/i}",
+  "status.calmingword_calm": "{size=+3}Calm{/size}\n{i}A quiet mind. Eliana gets 5 stamina back each turn.{/i}",
+  "spoken": "A calming word: the enemy's arousal drops by {amount}. Eliana feels calm."
+}

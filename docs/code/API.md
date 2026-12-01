@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.7)
+# SC Mod Kit by topic (0.6.8)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -124,6 +124,8 @@ MYMOD.skill("mymod_calming_word", menu="willpower", cost=30, cost_type="willpowe
 - Texts in your mod's texts: `skill.<key>_text` (its name in the menu) and `skill.<key>_tooltip`.
 - Make it at init, once, with your mod's prefix on the key. The game checks all skills when it starts and stops on a key used twice; the kit refuses a taken key with a plain warning instead, so the game still starts.
 - Battles only for now: not in the down menu or in sex events.
+
+The example `examples/CalmingWord` has a skill with a cut-in and a condition, a status with its own icon and `every_turn`, and `scmk.stats` and `scmk.status` around them.
 
 ## Events
 

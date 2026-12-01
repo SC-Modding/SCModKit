@@ -2500,5 +2500,50 @@ class Skills(unittest.TestCase):
         self.assertEqual(store.translation.get_value("skill.other_text"), "Translation not found")
 
 
+class CalmingWord(unittest.TestCase):
+    # examples/CalmingWord: a skill with a cut-in and a condition, a status with every_turn, stats and battle_end
+    def test_the_example(self):
+        folder = os.path.join(REPO, "examples", "CalmingWord")
+        files = {"assets/CalmingWord/cutin.png": b"png", "assets/CalmingWord/status_calm.png": b"png"}
+        k, store = Skills().kit(files=files)
+        store.Status = _GameStatus
+        store.StatusInterface = type("StatusInterface", (_GameStatusInterface,), {})
+        store.PRE_ACTION_CALC, store.POST_ACTION_CALC = "pre", "post"
+        store.SCMK_STATUSES = k["SCMK_STATUSES"]
+        hero = type("Hero", (store.StatusInterface,), {})()
+        hero.statuses, hero.willpower, hero.stamina, hero.max_stamina = [], 100, 50, 58
+        store.hero = hero
+        enemy = store.event_manager.get_current_enemy()
+        for p, code in sorted(python_blocks(os.path.join(folder, "calmingword_10.rpy"))):
+            exec(compile(code, "calmingword_10.rpy", "exec"), k)
+        for ev in list(k["SCMK_LISTENERS"]):
+            k["_scmk_ev_install"](ev)
+        cw = k["CALMINGWORD"]
+        self.assertEqual(cw.warnings, [])
+        skill = [s for s in store.get_basic_willpower_skills("battle") if s.key == "calmingword"][0]
+        self.assertTrue(skill.check_available(hero, store.event_manager))
+        store.event_manager.skill = skill
+        self.assertEqual(k["scmk_skill_cutin"](), "assets/CalmingWord/cutin.png")
+        lines = k["scmk_skill_run_now"]()
+        self.assertEqual(enemy.arousal, 25)                           # 40 - 15
+        self.assertTrue(k["scmk"].status.has("hero", "calmingword_calm"))
+        self.assertEqual(len(lines), 1)
+        self.assertFalse(skill.check_available(hero, store.event_manager))      # not again while Calm
+        hero.check_status("post")
+        self.assertEqual(hero.stamina, 55)
+        hero.check_status("post")
+        self.assertEqual(hero.stamina, 58)                            # never over her maximum
+        store.battle_result, store.BATTLE_RESULT_WIN = "win", "win"
+        k["_scmk_ev_on_label"]("location_core.battle_result", False)
+        self.assertFalse(k["scmk"].status.has("hero", "calmingword_calm"))
+        self.assertTrue(skill.check_available(hero, store.event_manager))
+        # both languages have every text
+        texts = [json.loads(_read(os.path.join(folder, "translation", lang, "mod_CalmingWord.json"), "utf-8"))
+                 for lang in ("en", "ru")]
+        self.assertEqual(sorted(texts[0]), sorted(texts[1]))
+        for key in ("skill.calmingword_text", "skill.calmingword_tooltip", "status.calmingword_calm", "spoken"):
+            self.assertIn(key, texts[0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

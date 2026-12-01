@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.8 (test build, 2026-12-01)
+The end of 0.6: battle helpers, mods talking to each other, statuses and skills of your own, and an example that
+uses them. `main` moves here.
+
+**For players**
+- A new example mod, Calming Word (in the modder download, `examples/CalmingWord`): a willpower skill in battles
+  with a short cut-in that calms the enemy and makes the heroine Calm for 3 turns.
+- Battle Motion 0.2.0 and Gallery Motion 1.3.4 work with this kit.
+
+**For programmers**
+- `examples/CalmingWord` 0.1.0: `MOD.skill` with a cut-in and a condition, `MOD.status` with its own icon and
+  `every_turn`, `scmk.stats` (get, set, max), `scmk.status` (give, has, take) and the `battle_end` event, texts in
+  English and Russian. Its two pictures were drawn by a script for it (no game art). Linked from
+  [Skills](docs/code/API.md#skills) and README.
+- Every helper added in 0.6 is used by Battle Motion, Battle Journal or Calming Word. `lewd_shown` stays though
+  none uses it yet: it is the same source as `cum_shown`.
+- Tests: 128.
+
 ## 0.6.7 (2026-12-01, tagged, no download)
 
 **For programmers**
