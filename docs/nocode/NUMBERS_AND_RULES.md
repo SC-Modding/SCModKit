@@ -9,7 +9,7 @@ mods/QuickFights/
   scmk.json      what your mod changes: read by SC Mod Kit
 ```
 
-This page explains every part of `scmk.json`. You can write it by hand in Notepad, or let the [Mod Maker](MOD_MAKER.md) do it. The templates `NoCodeRules`, `NoCodeBalance` and `NoCodePictures` are ready-made starts.
+This page explains every part of `scmk.json` but two: skills and statuses have [their own page](SKILLS_AND_STATUSES.md). You can write it by hand in Notepad, or let the [Mod Maker](MOD_MAKER.md) do it. The templates `NoCodeRules`, `NoCodeBalance` and `NoCodePictures` are ready-made starts.
 
 ## A whole example
 

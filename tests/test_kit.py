@@ -2692,5 +2692,125 @@ class Scenes(unittest.TestCase):
         self.assertEqual(asked, [("prepare_sex_event_type_bandit_event", enemy, "pussy")])
 
 
+class DataSkills(unittest.TestCase):
+    # skills and statuses in scmk.json: the same game objects as MOD.skill / MOD.status
+    def game(self, files=None):
+        k, store = Skills().kit(files=files)
+        store.Status = _GameStatus
+        store.StatusInterface = type("StatusInterface", (_GameStatusInterface,), {})
+        store.PRE_ACTION_CALC, store.POST_ACTION_CALC, store.STATUS_TAG_BATTLE = "pre", "post", "battle"
+        store.SCMK_STATUSES = k["SCMK_STATUSES"]
+
+        class Hero(store.StatusInterface):
+            max_stamina = 58
+
+            def __init__(self):
+                self.statuses, self.willpower, self._stamina = [], 100, 50
+
+            @property
+            def stamina(self):
+                return self._stamina
+
+            @stamina.setter
+            def stamina(self, v):                        # the game's setter keeps it within her maximum
+                self._stamina = max(0, min(self.max_stamina, v))
+        store.hero = Hero()
+        return k, store
+
+    def load(self, k, folder, data):
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, folder))
+        _write(os.path.join(tmp, folder, "scmk.json"), json.dumps(data).encode("utf-8"))
+        m = k["_scmk_data_load"](folder, {"path": os.path.join(tmp, folder), "version": "1.0", "name": folder})
+        k["_scmk_data_make_battle"]()                  # the kit's step after the game has made its classes
+        return m
+
+    def run_skill(self, k, store, key):
+        store.event_manager.skill = k["SCMK_SKILLS"][key]["skill"]
+        return k["scmk_skill_run_now"]()
+
+    def test_checker(self):
+        k = load_kit()
+        check = k["scmk_json_check"]
+        good = {"statuses": [{"key": "m_calm", "icon": "calm.png", "turns": 3, "every_turn": {"add": {"stamina": 5}}}],
+                "skills": [{"key": "m_word", "menu": "willpower", "cost": 30, "cost_type": "willpower",
+                            "target": "enemy", "does": [{"sub": {"enemy.arousal": 15}, "give_status": "m_calm"}]}]}
+        self.assertEqual(check(json.dumps(good))[1], [])
+        bad = {"statuses": [{"key": "m_calm", "icon": "calm.png"}],
+               "skills": [{"menu": "energy", "cost": 30, "cost_type": "gold", "target": "all", "does": {"add": 1},
+                           "colour": "red"}]}
+        text = " | ".join(check(json.dumps(bad, indent=1))[1])
+        for words in ('"turns"', '"key"', '"menu"', '"cost_type"', '"target"', '"does"', 'unknown part "colour"'):
+            self.assertIn(words, text)
+        self.assertRegex(text, r"line \d+")
+
+    def test_calming_word_without_code(self):
+        folder = os.path.join(REPO, "examples", "CalmingWordNoCode")
+        files = {"assets/CalmingWordNoCode/cutin.png": b"png", "assets/CalmingWordNoCode/status_calm.png": b"png"}
+        k, store = self.game(files)
+        m = self.load(k, "CalmingWordNoCode", json.loads(_read(os.path.join(folder, "scmk.json"), "utf-8")))
+        self.assertEqual(m.warnings, [])
+        enemy = store.event_manager.get_current_enemy()
+        skill = [s for s in store.get_basic_willpower_skills("battle") if s.key == "calmingwordnocode"][0]
+        self.assertTrue(skill.check_available(store.hero, store.event_manager))
+        lines = self.run_skill(k, store, "calmingwordnocode")
+        self.assertEqual(enemy.arousal, 25)
+        self.assertTrue(k["scmk"].status.has("hero", "calmingwordnocode_calm"))
+        self.assertEqual(len(lines), 1)
+        self.assertFalse(skill.check_available(store.hero, store.event_manager))      # not again while Calm
+        store.hero.check_status("post")
+        self.assertEqual(store.hero.stamina, 55)
+        store.hero.check_status("post")
+        self.assertEqual(store.hero.stamina, 58)
+        self.assertEqual(store.translation.get_value("skill.calmingwordnocode_text"), "Calming Word")
+
+    def test_effect_on_missing_name(self):
+        k, store = self.game()
+        m = self.load(k, "Data", {"skills": [
+            {"key": "d_bad", "menu": "willpower", "cost": 1, "cost_type": "willpower", "target": "enemy",
+             "does": [{"sub": {"enemy.lust": 5}}]},
+            {"key": "d_good", "menu": "willpower", "cost": 1, "cost_type": "willpower", "target": "enemy",
+             "does": [{"sub": {"enemy.arousal": 5}}]}]})
+        self.assertEqual(self.run_skill(k, store, "d_bad"), [])            # no exception: the turn goes on
+        self.assertEqual(len(m.warnings), 1)
+        self.run_skill(k, store, "d_good")
+        self.assertEqual(store.event_manager.get_current_enemy().arousal, 35)
+
+    def test_no_enemy_skips_the_enemy_changes(self):
+        # the game greys an enemy skill out with no enemy; run anyway, it changes what it can and stays on
+        k, store = self.game()
+        m = self.load(k, "Data", {
+            "statuses": [{"key": "d_calm", "icon": "debuff", "turns": 3}],
+            "skills": [{"key": "d_word", "menu": "willpower", "cost": 1, "cost_type": "willpower", "target": "enemy",
+                        "does": [{"sub": {"enemy.arousal": 15}, "give_status": "d_calm"}], "message": "ok"}]})
+        store.event_manager.enemies = {}
+        store.event_manager.get_current_enemy = lambda: None
+        self.assertEqual(self.run_skill(k, store, "d_word"), ["ok"])
+        self.assertEqual(m.warnings, [])
+        self.assertTrue(k["scmk"].status.has("hero", "d_calm"))
+
+    def test_key_taken(self):
+        k, store = self.game()
+        k["scmk"].register("Coded").status("calm", icon="debuff", duration=2)
+        m = self.load(k, "Data", {
+            "statuses": [{"key": "calm", "icon": "debuff", "turns": 3}],
+            "skills": [{"key": "d_word", "menu": "willpower", "cost": 1, "cost_type": "willpower", "target": "none",
+                        "does": [{"add": {"stamina": 1}}]}]})
+        self.assertEqual(len(m.warnings), 1)
+        self.assertEqual(k["SCMK_STATUSES"]["calm"]["mod"].id, "Coded")
+        self.assertIn("d_word", k["SCMK_SKILLS"])
+
+    def test_status_tag_for_saves(self):
+        k, store = self.game()
+        self.load(k, "Data", {"statuses": [{"key": "d_calm", "icon": "debuff", "turns": 3, "battle_only": True}]})
+        on = k["scmk"].status.give("hero", "d_calm")
+        self.assertIn("scmk:Data", on.tags)
+        self.assertIn("battle", on.tags)
+        del k["SCMK_STATUSES"]["d_calm"]                                 # the data mod is gone
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertFalse(k["scmk"].status.has("hero", "d_calm"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

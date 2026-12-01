@@ -13,6 +13,7 @@ SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its num
 | Change the game's texts, or fix a translation | no | [Texts](nocode/TEXTS.md) |
 | Change the game's numbers (pauses, costs, rewards) | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md) |
 | Make something happen in battle ("after an orgasm, she gets stamina back") | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md) |
+| Give the heroine a new skill or status in battle | no | [Skills and statuses](nocode/SKILLS_AND_STATUSES.md) |
 | Give players switches and sliders for my mod | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md), "Settings" |
 | Do all of that with buttons, not by writing a file | no | [The Mod Maker](nocode/MOD_MAKER.md) |
 | Share my mod | no | [Sharing](nocode/SHARING.md) |

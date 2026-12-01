@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.2 (2026-12-01, tagged, no download)
+
+**For modders without code**
+- Skills and statuses in `scmk.json`: `"statuses"` (icon, turns, what it does each turn, its tooltip, a battle-only
+  switch) and `"skills"` (menu, cost, target, cut-in, what it does, a line in the battle chat, not usable while a
+  status is on). What they do is written like a rule's changes; in a skill, `"enemy.arousal"` is the enemy she
+  faces. The game shows, charges and counts them like its own. [Skills and statuses](docs/nocode/SKILLS_AND_STATUSES.md).
+- The checker knows every field and says what's wrong in plain words with its line. A key another mod has leaves
+  out that one skill or status with a notice; a change to something that isn't there gives a notice when the skill
+  is used, and the battle goes on. An enemy change with no enemy is skipped.
+- New example `examples/CalmingWordNoCode`: Calming Word in `scmk.json` only.
+
+**For programmers**
+- A rule's `give_status` also takes a mod's own status keys.
+- Tests: 143.
+
 ## 0.7.1 (2026-12-01, tagged, no download)
 
 **For programmers**

@@ -1,0 +1,53 @@
+{
+  "_comment": "Calming Word without code: the same mod as examples/CalmingWord, in scmk.json only.",
+  "kit": ">=0.7.2",
+  "game": ">=0.15",
+  "statuses": [
+    {
+      "key": "calmingwordnocode_calm",
+      "icon": "status_calm.png",
+      "turns": 3,
+      "battle_only": true,
+      "every_turn": {
+        "add": {
+          "stamina": 5
+        }
+      },
+      "tooltip": {
+        "en": "{size=+3}Calm{/size}\n{i}A quiet mind. Eliana gets 5 stamina back each turn.{/i}",
+        "ru": "{size=+3}Покой{/size}\n{i}Тихий разум. Элиана получает 5 выносливости каждый ход.{/i}"
+      }
+    }
+  ],
+  "skills": [
+    {
+      "key": "calmingwordnocode",
+      "name": {
+        "en": "Calming Word",
+        "ru": "Слово покоя"
+      },
+      "tooltip": {
+        "en": "{size=+3}Calming Word{/size}\n{i}Eliana speaks a calming word. The enemy she faces loses 15 arousal, and she is Calm for 3 turns. Not again while she is Calm.{/i}",
+        "ru": "{size=+3}Слово покоя{/size}\n{i}Элиана произносит слово покоя. Противник перед ней теряет 15 возбуждения, а она спокойна 3 хода. Нельзя снова, пока она спокойна.{/i}"
+      },
+      "menu": "willpower",
+      "cost": 30,
+      "cost_type": "willpower",
+      "target": "enemy",
+      "cutin": "cutin.png",
+      "not_while": "calmingwordnocode_calm",
+      "does": [
+        {
+          "sub": {
+            "enemy.arousal": 15
+          },
+          "give_status": "calmingwordnocode_calm"
+        }
+      ],
+      "message": {
+        "en": "A calming word: the enemy's arousal drops by 15. Eliana feels calm.",
+        "ru": "Слово покоя: возбуждение противника падает на 15. Элиана спокойна."
+      }
+    }
+  ]
+}

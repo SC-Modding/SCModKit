@@ -12,8 +12,10 @@
 #   "texts"           changes to the game's own texts, per language
 #   "numbers"         new values for the game's numbers (from the game index)
 #   "rules"           "when X happens, change Y": after an orgasm, add stamina
+#   "statuses"        statuses of the mod's own (icon, turns, what they do each turn)
+#   "skills"          skills in the heroine's battle menus (cost, target, what they do)
 #
-# The full guide is docs/nocode/NUMBERS_AND_RULES.md, with examples. A mistake
+# The full guides are docs/nocode/NUMBERS_AND_RULES.md and SKILLS_AND_STATUSES.md, with examples. A mistake
 # in the file is shown to the mod's author in plain words with its line, in
 # the mod's log; the player sees a short notice, and that mod stays off.
 #
@@ -37,7 +39,11 @@ init -900 python:
     SCMK_DATA_EVENTS = ("game_start", "game_load", "map", "new_day", "battle_start", "battle_end",
                         "status_gained", "orgasm")
     SCMK_DATA_EFFECTS = ("set", "add", "sub", "mult", "give_status", "notify", "start_scene")
-    SCMK_DATA_TOP = ("kit", "game", "needs", "title", "settings", "pictures", "texts", "numbers", "rules")
+    SCMK_DATA_TOP = ("kit", "game", "needs", "title", "settings", "pictures", "texts", "numbers", "rules", "statuses",
+                     "skills")
+    SCMK_DATA_STATUS = ("key", "icon", "turns", "infinite", "stats", "group", "battle_only", "every_turn", "tooltip", "short")
+    SCMK_DATA_SKILL = ("key", "name", "tooltip", "menu", "cost", "cost_type", "target", "cutin", "icon", "not_while",
+                       "does", "message")
     SCMK_DATA_KINDS = ("toggle", "slider", "choice", "section", "note")
 
     def _scmk_json_line(text, needle):
@@ -182,6 +188,38 @@ init -900 python:
             if "show_if" in it and not (isinstance(it["show_if"], str) and it["show_if"].lstrip("!") in keys):
                 err(where, "\"show_if\" names a toggle above it (\"!name\" for: while it is off)", '"show_if"')
 
+        def check_effects(where, r, need_one=False):
+            # the changes a rule, a skill's "does" or a status's "every_turn" makes
+            if not isinstance(r, _scmk_bdict):
+                err(where, "the changes are { ... }, like {\"add\": {\"stamina\": 5}}")
+                return
+            if need_one:
+                for k in r:
+                    if not k.startswith("_") and k not in SCMK_DATA_EFFECTS:
+                        err(where, "unknown change \"{}\" (changes: {})".format(k, ", ".join(SCMK_DATA_EFFECTS)), '"{}"'.format(k))
+            if (need_one or where.endswith("every_turn")) and not any(e in r for e in SCMK_DATA_EFFECTS):
+                err(where, "needs at least one change: {}".format(", ".join(SCMK_DATA_EFFECTS)))
+            for e in ("set", "add", "sub", "mult"):
+                if e in r:
+                    if not isinstance(r[e], _scmk_bdict) or not r[e]:
+                        err(where, "\"{}\" looks like {{\"stamina\": 50}}".format(e))
+                        continue
+                    for target, v in r[e].items():
+                        if not (isinstance(target, str) and target.replace("_", "").replace(".", "").isalnum()):
+                            err(where, "\"{}\": what to change is a name like \"stamina\", \"enemy.arousal\" or \"game.day\"".format(target))
+                        if isinstance(v, str) and v.startswith("$"):
+                            check_key_ref(where, v[1:])
+                        elif not _scmk_is_num(v) and not (e == "set" and isinstance(v, (bool, str))):
+                            err(where, "\"{}\": the value is a number, or \"$setting\" for a setting's value".format(target))
+            if "give_status" in r:
+                g = r["give_status"]
+                if not (isinstance(g, str) or (isinstance(g, _scmk_blist) and all(isinstance(x, str) for x in g))):
+                    err(where, "\"give_status\" is a status key like \"orgasm\", or a list of them")
+            if "notify" in r and not _scmk_is_text(r["notify"]):
+                err(where, "\"notify\" is a text, or a text per language")
+            if "start_scene" in r and not isinstance(r["start_scene"], str):
+                err(where, "\"start_scene\" is one of the game's sex events, like \"vaginal\" (it starts only when the heroine is down)")
+
         def check_key_ref(where, ref, needle=None):
             name = ref.lstrip("!")
             if name not in keys:
@@ -268,33 +306,73 @@ init -900 python:
                 err(where, "\"difficulty\" is \"normal\" or \"hard\"")
             if not any(e in r for e in SCMK_DATA_EFFECTS):
                 err(where, "a rule needs at least one change: {}".format(", ".join(SCMK_DATA_EFFECTS)))
-            for e in ("set", "add", "sub", "mult"):
-                if e in r:
-                    if not isinstance(r[e], _scmk_bdict) or not r[e]:
-                        err(where, "\"{}\" looks like {{\"stamina\": 50}}".format(e))
-                        continue
-                    for target, v in r[e].items():
-                        if not (isinstance(target, str) and target.replace("_", "").replace(".", "").isalnum()):
-                            err(where, "\"{}\": what to change is a name like \"stamina\" or \"game.day\"".format(target))
-                        if isinstance(v, str) and v.startswith("$"):
-                            check_key_ref(where, v[1:])
-                        elif not _scmk_is_num(v) and not (e == "set" and isinstance(v, (bool, str))):
-                            err(where, "\"{}\": the value is a number, or \"$setting\" for a setting's value".format(target))
-            if "give_status" in r:
-                g = r["give_status"]
-                if not (isinstance(g, str) or (isinstance(g, _scmk_blist) and all(isinstance(x, str) for x in g))):
-                    err(where, "\"give_status\" is a status key like \"orgasm\", or a list of them")
-            if "notify" in r and not _scmk_is_text(r["notify"]):
-                err(where, "\"notify\" is a text, or a text per language")
-            if "start_scene" in r and not isinstance(r["start_scene"], str):
-                err(where, "\"start_scene\" is one of the game's sex events, like \"vaginal\" (it starts only when the heroine is down)")
+            check_effects(where, r)
+
+        # statuses and skills
+        def check_list(part, fields, needs):
+            items = data.get(part, [])
+            if not isinstance(items, _scmk_blist):
+                err(part, "must be a list: [ {...}, {...} ]", '"{}"'.format(part))
+                return []
+            out = []
+            for n, it in enumerate(items, 1):
+                where = "{}, {} {}".format(part, {"statuses": "status", "skills": "skill"}[part], n)
+                if not isinstance(it, _scmk_bdict):
+                    err(where, "each one is { ... }")
+                    continue
+                needle = '"key": "{}"'.format(it["key"]) if isinstance(it.get("key"), str) else '"{}"'.format(part)
+                for k in it:
+                    if not k.startswith("_") and k not in fields:
+                        err(where, "unknown part \"{}\" (it has: {})".format(k, ", ".join(fields)), '"{}"'.format(k))
+                for k in needs:
+                    if k not in it:
+                        err(where, "\"{}\" is missing".format(k), needle)
+                if "key" in it and not (isinstance(it["key"], str) and it["key"].replace("_", "").isalnum()):
+                    err(where, "\"key\" is a name of letters, digits and _, with your mod's prefix (\"mymod_calm\")", needle)
+                for k in ("tooltip", "name", "short", "message"):
+                    if k in it and not _scmk_is_text(it[k]):
+                        err(where, "\"{}\" is a text, or a text per language".format(k), needle)
+                out.append((where, needle, it))
+            return out
+
+        for where, needle, st in check_list("statuses", SCMK_DATA_STATUS, ("key", "icon")):
+            if "turns" not in st and not st.get("infinite"):
+                err(where, "\"turns\" (how many) is missing, or \"infinite\": true", needle)
+            if "turns" in st and not (isinstance(st["turns"], int) and not isinstance(st["turns"], bool) and st["turns"] > 0):
+                err(where, "\"turns\" is a whole number above 0", needle)
+            if "icon" in st and not isinstance(st["icon"], str):
+                err(where, "\"icon\" is your picture (\"calm.png\", under assets/<your folder>/) or one of the game's icons (\"debuff\")", needle)
+            if "stats" in st and not (isinstance(st["stats"], _scmk_bdict) and all(_scmk_is_num(v) for v in st["stats"].values())):
+                err(where, "\"stats\" looks like {\"_evade_modifier\": 0.1} (the game's stat names)", needle)
+            if "every_turn" in st:
+                check_effects(where + ", every_turn", st["every_turn"])
+
+        for where, needle, sk in check_list("skills", SCMK_DATA_SKILL, ("key", "menu", "cost", "cost_type", "target", "does")):
+            if "menu" in sk and sk["menu"] not in ("willpower", "stamina"):
+                err(where, "\"menu\" is \"willpower\" (the Willpower menu) or \"stamina\" (the Attack menu)", needle)
+            if "cost_type" in sk and sk["cost_type"] not in ("willpower", "stamina", "energy", "momentum"):
+                err(where, "\"cost_type\" is \"willpower\", \"stamina\", \"energy\" or \"momentum\"", needle)
+            if "target" in sk and sk["target"] not in ("enemy", "none"):
+                err(where, "\"target\" is \"enemy\" (the one she faces) or \"none\"", needle)
+            if "cost" in sk and not (_scmk_is_num(sk["cost"]) and sk["cost"] >= 0):
+                err(where, "\"cost\" is a number", needle)
+            for k in ("cutin", "icon", "not_while"):
+                if k in sk and not isinstance(sk[k], str):
+                    err(where, "\"{}\" is a name in \"double quotes\"".format(k), needle)
+            does = sk.get("does")
+            if does is not None:
+                if not isinstance(does, _scmk_blist) or not does:
+                    err(where, "\"does\" is a list of changes: [ {\"sub\": {\"enemy.arousal\": 15}} ]", needle)
+                else:
+                    for i, block in enumerate(does, 1):
+                        check_effects("{}, does {}".format(where, i), block, need_one=True)
         return data, errors
     # ---- end of the checker ----------------------------------------------------
 
 init -900 python:
 
     SCMKKit.json_check = lambda self, text, known_events=None: scmk_json_check(text, known_events)
-    SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None}
+    SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None, "battle": []}
 
     def _scmk_data_text(v):
         # a text, or the player's language from {"en": ..., "ru": ...}
@@ -317,6 +395,9 @@ init -900 python:
         return v
 
     def _scmk_data_status(key):
+        reg = globals().get("SCMK_STATUSES", {}).get(key)
+        if reg is not None:
+            return reg["status"]                        # a mod's own status (scmk.json "statuses" or MOD.status)
         if SCMK_DATA["status_cache"] is None:
             found = {}
             for name, v in list(renpy.store.__dict__.items()):
@@ -328,16 +409,47 @@ init -900 python:
             raise ValueError("there is no status with the key {!r} in this game (see the game index)".format(key))
         return s
 
-    def _scmk_data_target(name):
-        # "stamina" -> (the heroine, "stamina"); "game.day" -> (the game, "day")
+    def _scmk_data_target(name, who=None, enemy=None):
+        # "stamina" -> (the heroine, or who has the status, "stamina"); "game.day" -> (the game, "day");
+        # "enemy.arousal" -> (the enemy she faces, "arousal")
         if "." in name:
             first, attr = name.split(".", 1)
-            obj = {"game": getattr(renpy.store, "game", None), "hero": getattr(renpy.store, "hero", None)}.get(first)
+            obj = {"game": getattr(renpy.store, "game", None), "hero": getattr(renpy.store, "hero", None),
+                   "enemy": enemy}.get(first)
         else:
-            obj, attr = getattr(renpy.store, "hero", None), name
+            obj, attr = (who if who is not None else getattr(renpy.store, "hero", None)), name
         if obj is None or "." in attr or not hasattr(obj, attr):
             raise ValueError("there is nothing named {!r} to change here (see the game index)".format(name))
         return obj, attr
+
+    def _scmk_data_effects(m, r, who=None, enemy=None, lines=None):
+        # makes the changes of a rule, a skill's "does" or a status's "every_turn"
+        for op in ("set", "add", "sub", "mult"):
+            for target, v in r.get(op, {}).items():
+                if target.startswith("enemy.") and enemy is None:
+                    m.log("{}: no enemy to change, skipped".format(target))     # nobody to face: the rest still happens
+                    continue
+                obj, attr = _scmk_data_target(target, who, enemy)
+                v = _scmk_data_value(m, v)
+                cur = getattr(obj, attr)
+                if op == "set":
+                    new = v
+                else:
+                    if not isinstance(cur, (int, float)) or isinstance(cur, bool):
+                        raise ValueError("{!r} is not a number, it can't be changed with {}".format(target, op))
+                    new = cur + v if op == "add" else cur - v if op == "sub" else cur * v
+                    if isinstance(cur, int) and not isinstance(new, int):
+                        new = int(round(new))
+                setattr(obj, attr, new)
+        g = r.get("give_status")
+        if g:
+            hero = getattr(renpy.store, "hero", None)
+            for key in (g if isinstance(g, _scmk_blist) else [g]):
+                hero.apply_status(_scmk_data_status(key))
+        if "notify" in r:
+            renpy.notify(_scmk_data_text(r["notify"]))
+        if "start_scene" in r:
+            scmk.scene.start(r["start_scene"])
 
     def _scmk_data_rule(m, n, r):
         def run(e):
@@ -354,29 +466,7 @@ init -900 python:
                 return
             if "chance" in r and renpy.random.random() * 100 >= r["chance"]:
                 return
-            for op in ("set", "add", "sub", "mult"):
-                for target, v in r.get(op, {}).items():
-                    obj, attr = _scmk_data_target(target)
-                    v = _scmk_data_value(m, v)
-                    cur = getattr(obj, attr)
-                    if op == "set":
-                        new = v
-                    else:
-                        if not isinstance(cur, (int, float)) or isinstance(cur, bool):
-                            raise ValueError("{!r} is not a number, it can't be changed with {}".format(target, op))
-                        new = cur + v if op == "add" else cur - v if op == "sub" else cur * v
-                        if isinstance(cur, int) and not isinstance(new, int):
-                            new = int(round(new))
-                    setattr(obj, attr, new)
-            g = r.get("give_status")
-            if g:
-                hero = getattr(renpy.store, "hero", None)
-                for key in (g if isinstance(g, _scmk_blist) else [g]):
-                    hero.apply_status(_scmk_data_status(key))
-            if "notify" in r:
-                renpy.notify(_scmk_data_text(r["notify"]))
-            if "start_scene" in r:
-                scmk.scene.start(r["start_scene"])
+            _scmk_data_effects(m, r)
         run.__name__ = "rule_{}".format(n)
         return run
 
@@ -490,7 +580,56 @@ init -900 python:
         # rules
         for n, r in enumerate(data.get("rules", []), 1):
             m.on(r["on"], _scmk_data_rule(m, n, r))
+
+        # statuses and skills: made once the game has made its own classes (_scmk_data_make_battle, init 50)
+        if data.get("statuses") or data.get("skills"):
+            SCMK_DATA["battle"].append((m, folder, data))
         return m
+
+    def _scmk_data_asset(folder, name):
+        # a picture of the mod (under assets/<folder>/), or one of the game's icon names as it is
+        return "assets/{}/{}".format(folder, name.lstrip("/")) if "." in name else name
+
+    def _scmk_data_make_battle():
+        # the data mods' statuses, then their skills, as MOD.status / MOD.skill make them
+        for m, folder, data in SCMK_DATA["battle"]:
+            if not m.enabled:
+                continue
+            for st in data.get("statuses", []):
+                key = st["key"]
+                texts = {}
+                for field, text_key in (("tooltip", "status." + key), ("short", "status." + key + "_abbreviation")):
+                    if field in st:
+                        for lang, t in (st[field].items() if isinstance(st[field], _scmk_bdict) else [("en", st[field])]):
+                            texts.setdefault(lang, {})[text_key] = t
+                m.add_text(texts)
+                block = st.get("every_turn")
+                every = (lambda e, b=block: _scmk_data_effects(m, b, who=e.who)) if block else None
+                tags = [getattr(renpy.store, "STATUS_TAG_BATTLE", "battle")] if st.get("battle_only") else []
+                m.status(key, icon=_scmk_data_asset(folder, st["icon"]), duration=st.get("turns", 1),
+                         stats=st.get("stats"), every_turn=every, group=st.get("group"), tags=tags,
+                         infinite=bool(st.get("infinite")))
+            for sk in data.get("skills", []):
+                key = sk["key"]
+                texts = {}
+                for field, text_key in (("name", "skill." + key + "_text"), ("tooltip", "skill." + key + "_tooltip")):
+                    if field in sk:
+                        for lang, t in (sk[field].items() if isinstance(sk[field], _scmk_bdict) else [("en", sk[field])]):
+                            texts.setdefault(lang, {})[text_key] = t
+                m.add_text(texts)
+                does = sk["does"] if isinstance(sk["does"], _scmk_blist) else [sk["does"]]
+
+                def run(e, does=does, message=sk.get("message")):
+                    for block in does:
+                        _scmk_data_effects(m, block, enemy=e.enemy)
+                    if message is not None:
+                        e.message(_scmk_data_text(message))
+                run.__name__ = "skill_" + key
+                not_while = sk.get("not_while")
+                cond = (lambda hero, em, k=not_while: not scmk.status.has("hero", k)) if not_while else None
+                m.skill(key, menu=sk["menu"], cost=sk["cost"], cost_type=sk["cost_type"], target=sk["target"], run=run,
+                        cutin=_scmk_data_asset(folder, sk["cutin"]) if sk.get("cutin") else None, condition=cond,
+                        icon=_scmk_data_asset(folder, sk["icon"]) if sk.get("icon") else None)
 
     def _scmk_data_scan():
         import os as _o
@@ -507,6 +646,10 @@ init -900 python:
 init -898 python:
     # after the kit's own page; before the game's and other mods' scripts, so code mods can use data mods
     _scmk_data_scan()
+
+init 50 python:
+    # the data mods' statuses and skills: after the game's own classes (init -3 to 0), before its skill check (init 100)
+    _scmk_data_make_battle()
 
 init 999 python:
     # the game's numbers, after the game set them
