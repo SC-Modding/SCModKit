@@ -472,7 +472,8 @@ def translate_mod(mod, langs, engines, game_words=None, force=False, log=print):
 
 
 # ---- the texts in scmk.json (mods without code) ----------------------------------------------------------------
-# Every text players see there (title, label, tip, section, note, notify, a choice's text) can be one text or
+# Every text players see there (title, label, tip, section, note, notify, a choice's text, a status's or a skill's
+# name, tooltip, short name and chat line) can be one text or
 # {"en": ..., "ru": ...}. A text that is one text becomes {"en": it, "<lang>": its translation}. What the tool made
 # is listed in translation/scmk_ml.json (scmk.json itself takes no extra parts), so --force only redoes its own.
 SCMK_TEXT_KEYS = ("title", "label", "tip", "section", "note", "notify")
@@ -495,6 +496,20 @@ def scmk_texts(data):
     for i, r in enumerate(data.get("rules") or []):
         if isinstance(r, dict) and "notify" in r:
             out.append(("rules.{}.notify".format(i), r, "notify"))
+    # statuses and skills: their names, tooltips, short names, chat lines, and the notices of what they do
+    for part, keys, changes in (("statuses", ("tooltip", "short"), "every_turn"),
+                                ("skills", ("name", "tooltip", "message"), "does")):
+        for i, e in enumerate(data.get(part) or []):
+            if not isinstance(e, dict):
+                continue
+            for k in keys:
+                if k in e:
+                    out.append(("{}.{}.{}".format(part, i, k), e, k))
+            blocks = e.get(changes)
+            blocks = [blocks] if isinstance(blocks, dict) else (blocks if isinstance(blocks, list) else [])
+            for j, b in enumerate(blocks):
+                if isinstance(b, dict) and "notify" in b:
+                    out.append(("{}.{}.{}.{}.notify".format(part, i, changes, j), b, "notify"))
     return out
 
 

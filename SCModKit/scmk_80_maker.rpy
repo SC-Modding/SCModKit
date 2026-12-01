@@ -508,6 +508,9 @@ init -900 python:
             if st:
                 j.setdefault("statuses", []).append(st)
             j.setdefault("skills", []).append(sk)
+            kit = j.get("kit")              # skills came in kit 0.7.2: an older kit says so instead of a mistake
+            if not isinstance(kit, str) or (kit.startswith(">=") and _scmk_vtuple(kit[2:]) < (0, 7, 2)):
+                j["kit"] = ">=0.7.2"
         try:
             _scmk_maker_json(folder, add)
         except ValueError as e:

@@ -396,6 +396,8 @@ init -900 python:
         return old if isinstance(old, _scmk_bdict) and old.get("en") == new else new
 
     def scmk_form_tooltip(name, text):
+        if not name:
+            return text
         t = "{size=+3}" + name + "{/size}"
         return t + "\n{i}" + text + "{/i}" if text else t
 
@@ -421,6 +423,8 @@ init -900 python:
             v = v.strip()
             if v.startswith("$"):
                 return v
+            if v.lower() in ("true", "false"):
+                return v.lower() == "true"
             try:
                 n = float(v)
             except ValueError:
@@ -437,6 +441,8 @@ init -900 python:
             how, what, by = f.get("how%d" % i), (f.get("what%d" % i) or "").strip(), f.get("by%d" % i)
             if how in SCMK_FORM_OPS and what and by not in ("", None):
                 out.setdefault(how, _scmk_bdict())[what] = _scmk_form_number(by)
+        for how, what, by in _scmk_form_ops(old)[n:]:          # more changes than the form has rows: kept
+            out.setdefault(how, _scmk_bdict()).setdefault(what, by)
         give = [g.strip() for g in (f.get("give") or "").split(",") if g.strip()] if "give" in f else None
         if give is None and old and "give_status" in old:
             out["give_status"] = old["give_status"]
@@ -446,13 +452,18 @@ init -900 python:
         ordered.update(out)
         return ordered
 
+    def _scmk_form_ops(old):
+        # (how, what, by) of a change block, in the order the form's rows show them
+        return [(op, t, v) for op in SCMK_FORM_OPS for t, v in ((old or {}).get(op) or {}).items()]
+
     def _scmk_form_change_rows(old, n):
-        # an entry's first change block back into rows: how1/what1/by1 ..
-        rows = [(op, t, v) for op in SCMK_FORM_OPS for t, v in ((old or {}).get(op) or {}).items()][:n]
+        # an entry's first change block back into rows: how1/what1/by1 .. (more than n: the rest is kept on save)
+        rows = _scmk_form_ops(old)[:n]
         rows += [("", "", "")] * (n - len(rows))
         out = _scmk_bdict()
         for i, (op, t, v) in enumerate(rows, 1):
-            out["how%d" % i], out["what%d" % i], out["by%d" % i] = op, t, "" if v == "" else str(v)
+            by = "" if v == "" else ("true" if v is True else "false" if v is False else str(v))
+            out["how%d" % i], out["what%d" % i], out["by%d" % i] = op, t, by
         g = (old or {}).get("give_status")
         out["give"] = ", ".join(g) if isinstance(g, _scmk_blist) else (g or "")
         return out
@@ -465,8 +476,11 @@ init -900 python:
         text = (f.get("text") or "").strip()
         if text_key and name:
             out[text_key] = _scmk_form_keep(old.get(text_key), name)
-        if name or text:
-            out["tooltip"] = _scmk_form_keep(old.get("tooltip"), scmk_form_tooltip(name, text))
+        old_tip = old.get("tooltip")
+        if old_tip and not scmk_form_tooltip_parts(old_tip)[0] and text == _scmk_form_en(old_tip).strip():
+            out["tooltip"] = old_tip            # written by hand (no name in it), and its text not changed
+        elif name or text:
+            out["tooltip"] = _scmk_form_keep(old_tip, scmk_form_tooltip(name, text))
 
     def _scmk_form_entry(fields, values, old):
         # the entry in the checker's order, with the old one's other parts (notes like "_help") after
@@ -716,16 +730,21 @@ init -900 python:
         mod_id = _scmk_re.sub(r"[^A-Za-z0-9_\-]", "", folder) or "DataMod"
         data, errors = scmk_json_check(text)
         good = data if not errors else {}
+        # the kit it needs is read even when the file has mistakes: a mod made for a later kit uses parts this one
+        # doesn't know, and its player should read "update SC Mod Kit", not "it has a mistake"
+        kit = data.get("kit") if isinstance(data, _scmk_bdict) and isinstance(data.get("kit"), str) else None
+        too_new = bool(kit) and not _scmk_version_ok(scmk.version, kit)
         m = scmk.register(mod_id, version=meta.get("version", "0"), name=meta.get("name") or folder,
                           author=meta.get("author"), game=good.get("game"), needs=good.get("needs"),
-                          kit=good.get("kit"))
+                          kit=kit if too_new else good.get("kit"))
         m.folder = folder
         m._data = data or {}
         if errors:
             for e in errors:
                 m.log("scmk.json, " + e)
             m.enabled = False
-            m.warn(scmk_t("w_data", log=m._log_name()))
+            if not too_new:
+                m.warn(scmk_t("w_data", log=m._log_name()))
             return m
         m.log("data mod: {}".format(", ".join(k for k in SCMK_DATA_TOP if k in data) or "nothing in scmk.json"))
 
@@ -822,7 +841,7 @@ init -900 python:
                             texts.setdefault(lang, {})[text_key] = t
                 m.add_text(texts)
                 block = st.get("every_turn")
-                every = (lambda e, b=block: _scmk_data_effects(m, b, who=e.who)) if block else None
+                every = (lambda e, b=block, m=m: _scmk_data_effects(m, b, who=e.who)) if block else None   # m=m: this mod's, not the loop's last
                 tags = [getattr(renpy.store, "STATUS_TAG_BATTLE", "battle")] if st.get("battle_only") else []
                 m.status(key, icon=_scmk_data_asset(folder, st["icon"]), duration=st.get("turns", 1),
                          stats=st.get("stats"), every_turn=every, group=st.get("group"), tags=tags,
@@ -837,7 +856,7 @@ init -900 python:
                 m.add_text(texts)
                 does = sk["does"] if isinstance(sk["does"], _scmk_blist) else [sk["does"]]
 
-                def run(e, does=does, message=sk.get("message")):
+                def run(e, does=does, message=sk.get("message"), m=m):     # m=m: this mod's, not the loop's last
                     for block in does:
                         _scmk_data_effects(m, block, enemy=e.enemy)
                     if message is not None:

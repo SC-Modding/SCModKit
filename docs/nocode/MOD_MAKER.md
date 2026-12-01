@@ -57,7 +57,7 @@ The window:
 - **Rules**: add a rule with a form: when, only while (a switch), chance, up to three changes, a status to give, a notice. The list says each rule in words.
 - **Statuses**: add a status with a form: its name and what it does in words (shown when the player points at it), its icon (one of the game's, or **Choose...** a picture you made), how many turns, up to two changes it makes every turn, the game's stats while it is on, a group and letters on the icon.
 - **Skills**: add a skill with a form: its name and words, the menu, cost and what pays it, its target, up to three changes (`enemy.arousal` is the enemy she faces), a status it gives her, a status that greys it out, a cut-in and an icon (**Choose...**), and its line in the battle chat. Both lists say each one in words. [Skills and statuses](SKILLS_AND_STATUSES.md) has every field.
-  **Choose...** copies your picture into `assets/<your mod>/`. It refuses a file from the game's own folder: the game's art can't go in a mod.
+  **Choose...** copies your picture into `assets/<your mod>/`. It refuses any file in the game's folder, other mods' pictures there too (some are made from the game's art): the game's art can't go in a mod.
 - **Numbers**: the game's numbers and their new values. **Load a game index...** (left) offers the game's names in a list and shows the game's own value.
 - **Texts**: per language, a key and its new text.
 - **Pictures**: switch the pack on, pick the switch that turns it on and off, open the pictures folder, and **+ Link** / **+ Edit** the game's pictures (the same links and edits as the in-game finder, crop included).
@@ -66,7 +66,7 @@ The window:
 
 ### Translate
 **Translate...** machine-translates your mod into the game's other languages (Russian, French, Spanish, German, Chinese), on your PC: nothing is sent anywhere.
-- What it translates: `README.txt` (into `README.ru.txt` and so on, which players in that language see in Modifications), your page's title, the text, tip and choices of each setting, headings, notes, and the notices of your rules. The numbers and rules themselves are never touched.
+- What it translates: `README.txt` (into `README.ru.txt` and so on, which players in that language see in Modifications), your page's title, the text, tip and choices of each setting, headings, notes, the notices of your rules, and the names, tooltips and chat lines of your skills and statuses. The numbers, rules and keys themselves are never touched.
 - The first time, **Download the models...** gets the free translation models for the languages you ticked (65 to 200 MB each, once).
 - **Game folder**: with it, the game's own words are used for its menus, buttons and stats, as players already see them in their language.
 - What it wrote is marked "(ML)", like the game's own machine-translated languages, and it never changes a text someone wrote in that language by hand. After you change the English, tick **Make my earlier machine translations again**.

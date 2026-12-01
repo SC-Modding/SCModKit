@@ -994,6 +994,11 @@ class ModMaker(unittest.TestCase):
         self.assertEqual(m.check(), [])
         m.save()
         again = core.Mod(folder)
+        self.assertEqual(again.data["kit"], ">=0.7.2")         # skills need the kit that has them
+        again.data["kit"] = ">=0.3"
+        self.assertEqual(json.loads(again.json_text())["kit"], ">=0.7.2")
+        again.data["kit"] = ">=0.8"
+        self.assertEqual(json.loads(again.json_text())["kit"], ">=0.8")
         self.assertEqual(again.statuses(), [st])
         self.assertEqual(again.skills(), [sk])
         # an entry shown in the form and saved unchanged stays the same, other languages and all
@@ -1009,6 +1014,25 @@ class ModMaker(unittest.TestCase):
         self.assertEqual(new["name"], "Calm Word")
         self.assertEqual(new["does"][1], {"notify": "x"})
         shutil.rmtree(out, ignore_errors=True)
+
+    def test_forms_keep_what_they_dont_show(self):
+        # opened in a form and saved with no change, an entry stays the same, even with more changes than the
+        # form has rows, or a tooltip written by hand
+        core = self.core()
+        st = {"key": "m_calm", "icon": "debuff", "turns": 2,
+              "every_turn": {"add": {"stamina": 5, "energy": 2}, "sub": {"arousal": 3}},
+              "tooltip": {"en": "Calm: rest", "ru": "Покой"}}
+        sk = {"key": "m_word", "name": "Word", "menu": "willpower", "cost": 5, "cost_type": "willpower", "target": "enemy",
+              "tooltip": {"en": "A word, said softly.", "ru": "Слово"},
+              "does": [{"add": {"stamina": 1, "energy": 1}, "sub": {"arousal": 1}, "mult": {"fatigue": 0.5},
+                        "set": {"momentum": True}}]}
+        self.assertEqual(core.status_from_form(core.status_form_values(st), "M", old=st), st)
+        self.assertEqual(core.skill_from_form(core.skill_form_values(sk), "M", old=sk), sk)
+        # a new value in a row still replaces what that row showed
+        v = core.status_form_values(st)
+        v["by1"] = "9"
+        self.assertEqual(core.status_from_form(v, "M", old=st)["every_turn"],
+                         {"add": {"stamina": 9, "energy": 2}, "sub": {"arousal": 3}})
 
     def test_in_game_short_form(self):
         core = self.core()
@@ -1028,6 +1052,7 @@ class ModMaker(unittest.TestCase):
                                    "what1": "enemy.arousal", "by1": "10", "give": "soothing_soothe_wait"}, "Soothing")
         self.assertEqual(saved["statuses"], [st])
         self.assertEqual(saved["skills"], [sk])
+        self.assertEqual(saved["kit"], ">=0.7.2")
         self.assertEqual(k["scmk_json_check"](_read(os.path.join(root, "scmk.json"), "utf-8"))[1], [])
         self.assertIn("Soothing", k["SCMK_MAKER"]["msg"])
         rows = k["SCMK_MAKER"]["skill_rows"]
@@ -1072,10 +1097,13 @@ class ModMaker(unittest.TestCase):
         _write(os.path.join(mine, "calm.png"), b"mine, redrawn")
         self.assertEqual(core.take_picture(m, os.path.join(mine, "calm.png")), "calm_2.png")
         self.assertEqual(core.take_picture(m, os.path.join(folder, "assets", "Soothing", "calm.png")), "calm.png")
-        self.assertEqual(core.take_picture(m, os.path.join(game, "mods", "Other", "assets", "Other", "theirs.png")),
-                         "theirs.png")
+        with self.assertRaises(ValueError):           # another mod's pictures, in the game: maybe made from its art
+            core.take_picture(m, os.path.join(game, "mods", "Other", "assets", "Other", "theirs.png"))
+        inside = core.Mod(os.path.join(game, "mods", "Other"))             # a mod made in the game's mods folder
+        self.assertEqual(core.take_picture(inside, os.path.join(game, "mods", "Other", "assets", "Other", "theirs.png")),
+                         "theirs.png")                                      # its own picture: fine
         made = sorted(os.listdir(os.path.join(folder, "assets", "Soothing")))
-        self.assertEqual(made, ["calm.png", "calm_2.png", "theirs.png"])
+        self.assertEqual(made, ["calm.png", "calm_2.png"])
         shutil.rmtree(out, ignore_errors=True)
 
 
@@ -1678,6 +1706,33 @@ class Translate(unittest.TestCase):
         _data, errors = load_kit()["scmk_json_check"](json.dumps(out))
         self.assertEqual(errors, [])                                         # the kit still takes it
 
+    def test_scmk_json_skill_and_status_texts(self):
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        mod = os.path.join(tmp, "Calm")
+        data = {"game": ">=0.15",
+                "statuses": [{"key": "calm_calm", "icon": "debuff", "turns": 3, "short": "C",
+                              "tooltip": "{size=+3}Calm{/size}\n{i}A quiet mind.{/i}",
+                              "every_turn": {"add": {"stamina": 5}, "notify": "Calm breath"}}],
+                "skills": [{"key": "calm_word", "name": {"en": "Calming Word", "ru": "Слово (by hand)"},
+                            "tooltip": "{size=+3}Calming Word{/size}", "menu": "willpower", "cost": 30,
+                            "cost_type": "willpower", "target": "enemy", "message": "A calming word.",
+                            "does": [{"sub": {"enemy.arousal": 15}, "notify": "Calmer"}]}]}
+        _wmk(os.path.join(mod, "mod.json"), b'{"name": "Calm"}')
+        _wmk(os.path.join(mod, "scmk.json"), json.dumps(data).encode())
+        scmk_translate.translate_mod(mod, ["ru"], {"ru": _FakeEngine()}, log=lambda s: None)
+        out = json.loads(_read(os.path.join(mod, "scmk.json"), "utf-8"))
+        st, sk = out["statuses"][0], out["skills"][0]
+        self.assertEqual(st["tooltip"]["ru"].count("{size=+3}"), 1)            # the tags are kept
+        self.assertIn("T<", st["tooltip"]["ru"])
+        self.assertEqual(st["every_turn"]["notify"]["ru"], "T<Calm breath>")
+        self.assertEqual(sk["name"]["ru"], "Слово (by hand)")                  # by hand: kept
+        self.assertEqual(sk["message"], {"en": "A calming word.", "ru": "T<A calming word.>"})
+        self.assertEqual(sk["does"][0]["notify"]["ru"], "T<Calmer>")
+        self.assertEqual(sk["key"], "calm_word")                                # keys and numbers untouched
+        self.assertEqual(sk["does"][0]["sub"], {"enemy.arousal": 15})
+        self.assertEqual(load_kit()["scmk_json_check"](json.dumps(out))[1], [])
+
     def test_chinese_punctuation(self):
         z = scmk_translate.zh_punctuation
         self.assertEqual(z("打开模组菜单, 勾选 ZZQ1. 更改ZZQ2."), "打开模组菜单，勾选 ZZQ1。更改ZZQ2。")
@@ -1857,7 +1912,7 @@ class GameNames(unittest.TestCase):
                   "PRE_ACTION_CALC", "POST_ACTION_CALC", "Skill", "get_basic_willpower_skills", "get_basic_stamina_skills",
                   "BATTLE_ANIMATION_DURATION", "BATTLE_LABEL", "MAIN_MENU_ID", "SKILL_TARGET_NONE",
                   "SKILL_TARGET_CURRENT_ENEMY", "WILLPOWER_LABEL", "STAMINA_LABEL", "ENERGY_LABEL", "MOMENTUM_LABEL",
-                  "SEX_EVENT_PROFILES", "EVENT_SOURCE_DOWN", "choose_enemy_sex_event"):
+                  "SEX_EVENT_PROFILES", "EVENT_SOURCE_DOWN", "choose_enemy_sex_event", "enemy_allows_sex_actions"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
                                                   "configure_event_scene": 1, "clean_scene_setup": 1,
                                                   "check_status": 1, "get_value": 1, "check_available": 1,
@@ -2730,6 +2785,20 @@ class Scenes(unittest.TestCase):
         self.assertEqual(len([l for l in lines if "nope" in l]), 1)
         self.assertEqual(len(asked), 1)
 
+    def test_start_keeps_the_games_rules(self):
+        # only events the enemy has (its own, or added by a mod's scene_pool), and only an enemy the game lets in
+        k, store, enemy, asked = self.kit()
+        store.enemy_allows_sex_actions = lambda e: not getattr(e, "no_sex", False)
+        store.event_manager.source = "down"
+        scene = k["scmk"].scene
+        self.assertFalse(scene.start("ass_1"))               # a bandit doesn't have it: no other enemy's event
+        a = k["scmk"].register("A")
+        a.scene_pool("bandit", add=["ass_1"])
+        self.assertTrue(scene.start("ass_1"))
+        enemy.no_sex = True
+        self.assertFalse(scene.start("vaginal"))             # the game's no_sex_actions status
+        self.assertEqual(len(asked), 1)
+
     def test_pool_add_remove_weight(self):
         k, store, enemy, asked = self.kit()
         a, b = k["scmk"].register("A"), k["scmk"].register("B")
@@ -2870,6 +2939,43 @@ class DataSkills(unittest.TestCase):
         for words in ('"turns"', '"key"', '"menu"', '"cost_type"', '"target"', '"does"', 'unknown part "colour"'):
             self.assertIn(words, text)
         self.assertRegex(text, r"line \d+")
+
+    def test_a_newer_kit_is_asked_for_first(self):
+        # a mod made for a later kit, with a part this kit doesn't know: "needs SC Mod Kit", not "has a mistake"
+        k, store = self.game()
+        m = self.load(k, "Future", {"kit": ">=9.0", "scenes": [{"key": "x"}]})
+        self.assertFalse(m.enabled)
+        self.assertEqual(len(m.warnings), 1)
+        self.assertIn("9.0", m.warnings[0])
+        # the same mistake without a kit it can't meet is a mistake
+        m = self.load(k, "Typo", {"kit": ">=0.3", "scenes": [{"key": "x"}]})
+        self.assertFalse(m.enabled)
+        self.assertNotIn("0.3", m.warnings[0])
+
+    def test_two_data_mods_each_use_their_own(self):
+        # each skill and status runs with its own mod (its settings, its log), whichever data mod loaded last
+        k, store = self.game()
+        tmp = tempfile.mkdtemp()
+        mods = {}
+        for folder, power in (("AMod", 15), ("BMod", 3)):
+            data = {"settings": [{"slider": folder.lower() + "_power", "label": "P", "min": 0, "max": 50, "default": power}],
+                    "statuses": [{"key": folder.lower() + "_calm", "icon": "debuff", "turns": 2,
+                                  "every_turn": {"add": {"stamina": "$" + folder.lower() + "_power"}}}],
+                    "skills": [{"key": folder.lower() + "_word", "menu": "willpower", "cost": 0, "cost_type": "willpower",
+                                "target": "enemy", "does": [{"sub": {"enemy.arousal": "$" + folder.lower() + "_power"},
+                                                             "give_status": folder.lower() + "_calm"}]}]}
+            os.makedirs(os.path.join(tmp, folder))
+            _write(os.path.join(tmp, folder, "scmk.json"), json.dumps(data).encode("utf-8"))
+            mods[folder] = k["_scmk_data_load"](folder, {"path": os.path.join(tmp, folder), "version": "1.0", "name": folder})
+        k["_scmk_data_make_battle"]()
+        enemy = store.event_manager.get_current_enemy()
+        before = enemy.arousal
+        self.run_skill(k, store, "amod_word")
+        self.assertEqual(enemy.arousal, before - 15)
+        self.assertEqual(mods["AMod"].warnings, [])
+        store.hero._stamina = 10
+        store.hero.check_status("post")
+        self.assertEqual(store.hero.stamina, 25)
 
     def test_calming_word_without_code(self):
         folder = os.path.join(REPO, "examples", "CalmingWordNoCode")

@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.7.3)
+# SC Mod Kit by topic (0.7.4)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -139,7 +139,7 @@ scmk.scene.parts("sex_event_ass_1")       # what scene_picture can change in tha
 ```
 
 - These go through the game's own choice and start, so its rules stay: an event starts only when the heroine is down, and only events her desires reach can be picked. `start` returns False otherwise.
-- `scene_pool` is per enemy type (`"bandit"`, `"robber"`, `"beggar"`, `"cultist"`...). Weights: 1 is the game's, 2 twice as likely, 0 never. Several mods' changes add up.
+- `scene_pool` is per enemy type (`"bandit"`, `"robber"`, `"beggar"`, `"cultist"`...). Weights: 1 is the game's, 2 twice as likely, 0 never. Several mods' adds and removes add up; for one key's weight, the mod that loads last wins.
 - `scene_picture` takes a part of the scene: an image part (`"head"`) or a file of its folder (`"body_25.png"`). Your picture, or one of the game's by its path; nothing is copied. A part the scene doesn't have gives a plain warning once the game has started.
 - Data mods: the rule effect `"start_scene"` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md)). The example `examples/SceneTweaks` has a weight and a picture behind a switch.
 

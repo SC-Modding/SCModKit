@@ -55,6 +55,7 @@ init -900 python:
             "get_basic_stamina_skills": "mods' skills in the Attack menu",
             "choose_enemy_sex_event": "MOD.scene_pool",
             "EventManager.request_event_scene_transition": "scmk.scene.start",
+            "enemy_allows_sex_actions": "scmk.scene.start (the game's no_sex_actions status)",
         },
         # values the game defines when it starts
         "store": {
@@ -122,6 +123,7 @@ init -900 python:
     SCMK_SCENE_PROFILES = "SEX_EVENT_PROFILES"         # key -> {"label", "desire_key", "desire_limit"}
     SCMK_SCENE_CHOOSE = "choose_enemy_sex_event"       # (enemy, hero, difficulty, is_down, rng): picks from enemy.sex_event_pool
     SCMK_SCENE_DOWN = "EVENT_SOURCE_DOWN"              # event_manager.source while the heroine is down
+    SCMK_SCENE_ALLOWS = "enemy_allows_sex_actions"     # (enemy) -> False while it has the no_sex_actions status
     SCMK_SCENE_FILES = "images/scenes/"                # a scene's files: <here><scene>/<file>
     SCMK_STATUS_TEXTS = "ui.statuses."                 # a status's name/tooltip is <here><key>, short name <key>_abbreviation
 

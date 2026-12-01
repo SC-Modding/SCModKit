@@ -27,9 +27,9 @@
 ## api: scmk.scene.parts(scene) -> list
 ## What can be shown differently in `scene` with `MOD.scene_picture`: the parts of the game's image names and the file names under `images/scenes/<scene>/`.
 ## api: MOD.scene_pool(enemy_type, add=(), remove=(), weight=None) -> bool
-## Changes which sex events enemies of `enemy_type` (like `"bandit"`) can pick, and how likely each is: `add` and `remove` profile keys, `weight` a dict of key to a number (1 is the game's, 2 twice as likely, 0 never). The game's desire limits still decide which can be picked at all. Several mods' changes add up; a key the game doesn't have gives a plain warning and the rest still applies.
+## Changes which sex events enemies of `enemy_type` (like `"bandit"`) can pick, and how likely each is: `add` and `remove` profile keys, `weight` a dict of key to a number (1 is the game's, 2 twice as likely, 0 never). The game's desire limits still decide which can be picked at all. Several mods' adds and removes add up; for a key's weight, the mod that loads last wins. A key the game doesn't have gives a plain warning and the rest still applies.
 ## api: MOD.scene_picture(scene, part, our_path, when=None) -> bool
-## Shows `our_path` (your picture, or a game path) for `part` of `scene` (a part from `scmk.scene.parts`): a file name like `"body_25.png"`, or the part of an image name like `"head"`. `when` as in `MOD.replace_image`. False for a part the scene doesn't have.
+## Shows `our_path` (your picture, or a game path) for `part` of `scene` (a part from `scmk.scene.parts`): a file name like `"body_25.png"`, or the part of an image name like `"head"`. `when` as in `MOD.replace_image`. A part the scene doesn't have gives a plain warning: at once (False) when the game's images are known, or once the game has started when they aren't yet (True until then).
 
 init -880 python:
 
@@ -149,6 +149,7 @@ init -880 python:
             game_path = "{}{}/{}".format(SCMK_SCENE_FILES, scene, part)
             if not renpy.loadable(game_path):
                 mod.log("scene_picture {}: no file {}".format(scene, game_path))
+                mod.warn(scmk_t("w_part_off", log=mod._log_name()))
                 return False
             return _scmk_swap_file(mod, game_path, our_path, when)
         names = _scmk_scene_image_names(scene)
@@ -156,6 +157,7 @@ init -880 python:
             return _scmk_replace_image(mod, names[part], our_path, when)
         if names or SCMK_SCENE_STATE.get("finished"):
             mod.log("scene_picture {}: no part {!r} (it has: {})".format(scene, part, ", ".join(_scmk_scene_parts(scene))))
+            mod.warn(scmk_t("w_part_off", log=mod._log_name()))
             return False
         # the game defines its images later in start-up (after the mods' init code): settled then
         SCMK_SCENE_PICS.append((mod, scene, part, our_path, when))
@@ -208,6 +210,18 @@ init -880 python:
             enemy = enemy if enemy is not None else scmk.battle.current_enemy()
             if enemy is None:
                 _scmk_scene_say("scene.start {}: no enemy".format(key))
+                return False
+            # the game's own rules for who: an event this enemy has (its own, or one a mod's scene_pool added
+            # for its type), and an enemy the game lets into sex events at all
+            adds, removes, _w = _scmk_scene_changes(getattr(enemy, "enemy_type", None))
+            pool = [k for k in list(getattr(enemy, "sex_event_pool", [])) + adds if k not in removes]
+            if key not in pool:
+                _scmk_scene_say("scene.start {}: a {} doesn't have this event (it has: {})".format(
+                    key, getattr(enemy, "enemy_type", "?"), ", ".join(pool) or "none"))
+                return False
+            allows = getattr(renpy.store, SCMK_SCENE_ALLOWS, None)
+            if allows is not None and not allows(enemy):
+                _scmk_scene_say("scene.start {}: this enemy takes no part in sex events".format(key))
                 return False
             em = getattr(renpy.store, SCMK_EVENT_MANAGER)
             em.request_event_scene_transition(p.get("label"), enemy, p.get("desire_key"))

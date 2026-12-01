@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.7.4 (test build, 2026-12-01)
+The end of 0.7: the game's sex events from a mod, skills and statuses without code, the Mod Maker for them, and
+tutorial 7. `main` moves here.
+
+**For modders without code**
+- [Tutorial 7, a skill without code](docs/tutorials/07_SKILL_WITHOUT_CODE.md): My Calming Word in the desktop Mod
+  Maker, start to finish (a status with its own icon, a skill with a cut-in, Russian too), tried in a fight, and
+  what a mod can do with the game's scenes without code. With its video.
+- **Translate...** also translates skills' and statuses' names, tooltips, short names and chat lines.
+- The Mod Makers write `"kit": ">=0.7.2"` in a mod that has skills or statuses.
+- A mod made for a later kit now tells its player "needs SC Mod Kit ..." even when it uses parts this kit doesn't
+  know, instead of "its settings file has a mistake".
+- Fixed: with two or more mods without code that have skills or statuses, each one ran with the mod loaded last
+  (its settings, its log). A skill using a setting of its own mod could switch itself off.
+- Fixed: editing a status or skill in a form, then OK with no change, dropped the changes past the form's rows
+  (more than 2 each turn, more than 3 for a skill), a tooltip written by hand and its other languages, and turned
+  `true` / `false` into text.
+- **Choose...** refuses any picture in the game's folder, other mods' there too (some are made from the game's
+  art).
+
+**For programmers**
+- `scmk.scene.start` keeps the game's rules for who: only an event the enemy has (its own, or one a mod's
+  `scene_pool` added for its type), and not with an enemy the game keeps out of sex events. A name the kit relies
+  on more (55).
+- `MOD.scene_picture` warns for a part the scene doesn't have at once, as it does later in start-up. The docs say
+  how weights combine: several mods' adds and removes add up, a key's weight is the last mod's.
+- No example uses `scmk.scene.profiles`, `can_start`, `start`, `parts` or the `"start_scene"` effect yet; they
+  stay for the whole new scenes of 0.8.
+- Tests: 152.
+
 ## 0.7.3 (test build, 2026-12-01)
 Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 were tagged without a download).
 

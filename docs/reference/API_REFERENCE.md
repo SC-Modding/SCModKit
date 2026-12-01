@@ -653,11 +653,11 @@ What can be shown differently in `scene` with `MOD.scene_picture`: the parts of 
 
 ### `MOD.scene_pool(enemy_type, add=(), remove=(), weight=None) -> bool`
 
-Changes which sex events enemies of `enemy_type` (like `"bandit"`) can pick, and how likely each is: `add` and `remove` profile keys, `weight` a dict of key to a number (1 is the game's, 2 twice as likely, 0 never). The game's desire limits still decide which can be picked at all. Several mods' changes add up; a key the game doesn't have gives a plain warning and the rest still applies.
+Changes which sex events enemies of `enemy_type` (like `"bandit"`) can pick, and how likely each is: `add` and `remove` profile keys, `weight` a dict of key to a number (1 is the game's, 2 twice as likely, 0 never). The game's desire limits still decide which can be picked at all. Several mods' adds and removes add up; for a key's weight, the mod that loads last wins. A key the game doesn't have gives a plain warning and the rest still applies.
 
 ### `MOD.scene_picture(scene, part, our_path, when=None) -> bool`
 
-Shows `our_path` (your picture, or a game path) for `part` of `scene` (a part from `scmk.scene.parts`): a file name like `"body_25.png"`, or the part of an image name like `"head"`. `when` as in `MOD.replace_image`. False for a part the scene doesn't have.
+Shows `our_path` (your picture, or a game path) for `part` of `scene` (a part from `scmk.scene.parts`): a file name like `"body_25.png"`, or the part of an image name like `"head"`. `when` as in `MOD.replace_image`. A part the scene doesn't have gives a plain warning: at once (False) when the game's images are known, or once the game has started when they aren't yet (True until then).
 
 ## Skills
 

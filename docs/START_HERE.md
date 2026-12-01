@@ -2,7 +2,7 @@
 
 SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its numbers, what happens in battle, and much more. You don't need to know how to code for most of it.
 
-**Learning by doing?** The [tutorials](tutorials/README.md) go step by step, with pictures: a tour for players, a picture pack, texts, a balance mod in the Mod Maker, and two coded mods.
+**Learning by doing?** The [tutorials](tutorials/README.md) go step by step, with pictures: a tour for players, a picture pack, texts, a balance mod in the Mod Maker, two coded mods, and a battle skill without code.
 
 **What do you want to do?**
 

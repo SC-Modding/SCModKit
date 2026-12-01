@@ -24,6 +24,15 @@ LANGS = ["en", "ru", "de", "fr", "es", "zh-Hans"]
 TARGETS = ["stamina", "energy", "willpower", "arousal", "corruption", "fatigue", "momentum",
            "max_stamina", "max_energy", "max_willpower", "game.day"]
 OPS = ["add", "sub", "set", "mult"]
+SKILLS_KIT = (0, 7, 2)          # the kit that has "statuses" and "skills" in scmk.json
+
+
+def _vtuple(v):
+    out = []
+    for part in v.strip().split("."):
+        digits = "".join(c for c in part if c.isdigit())
+        out.append(int(digits) if digits else 0)
+    return tuple(out)
 
 
 def _read(path):
@@ -122,6 +131,11 @@ class Mod(object):
             if k == "numbers" and list(v) == ["switch"]:
                 continue
             out[k] = v
+        if out.get("statuses") or out.get("skills"):
+            # they came in kit 0.7.2: an older kit gets "needs SC Mod Kit 0.7.2" instead of a mistake
+            kit = out.get("kit")
+            if not isinstance(kit, str) or (kit.startswith(">=") and _vtuple(kit[2:]) < SKILLS_KIT):
+                out["kit"] = ">=" + ".".join(str(n) for n in SKILLS_KIT)
         return out
 
     def json_text(self):
@@ -238,15 +252,15 @@ def _inside(path, folder):
 
 def take_picture(mod, src):
     """A picture of the modder's for a status icon or a skill's cut-in: copied into assets/<id>/ and its name
-    there returned ("calm.png"). A file of the game's own is refused, so no game art is ever copied
-    (pictures in the game's mods folder are other modders', not the game's)."""
+    there returned ("calm.png"). A file in the game's folder is refused, so no game art is ever copied (other
+    mods' pictures there included: some are made from it). The mod's own pictures are fine wherever it is."""
     assets = os.path.join(mod.folder, "assets", mod.id)
     if _inside(src, assets):
         return os.path.relpath(os.path.abspath(src), assets).replace(os.sep, "/")
-    root = _game_root(src)
-    if root and not _inside(src, os.path.join(root, "mods")):
-        raise ValueError("That picture is one of the game's own files ({}). Pick a picture you made: "
-                         "the game's art can't be put in a mod.".format(src))
+    if _game_root(src):
+        # the game's files, and other mods' in its mods folder (some are made from the game's art): never copied
+        raise ValueError("That picture is in the game's folder ({}). Pick a picture you made, from outside the "
+                         "game's folder: the game's art can't be put in a mod.".format(src))
     with open(src, "rb") as f:
         data = f.read()
     base, ext = os.path.splitext(os.path.basename(src))

@@ -10,6 +10,7 @@ Step by step, with pictures, from installing the kit to a coded mod with its own
 | 4 | [Rules and numbers with the Mod Maker](04_RULES_AND_NUMBERS.md): a balance mod with a slider, made in the desktop app | anyone with an idea for the game's balance | no | 30 min |
 | 5 | [Second Wind: your first coded mod](05_SECOND_WIND.md): the same mod without code, then in code | new coders | yes | 1 hour |
 | 6 | [Battle Journal: a bigger coded mod](06_BATTLE_JOURNAL.md): events, save data, a key, a button on the map, your own window, two languages | coders | yes | 1 to 2 hours |
+| 7 | [A skill without code](07_SKILL_WITHOUT_CODE.md): a battle skill with a cut-in and a status with its own icon, in two languages, made in the desktop Mod Maker | anyone with an idea for a skill | no | 30 min |
 
 Then: [Sharing your mod](../nocode/SHARING.md). Words you don't know: the [glossary](../GLOSSARY.md). Stuck: [troubleshooting](../TROUBLESHOOTING.md).
 
