@@ -60,30 +60,26 @@ init -880 python:
                                                        "status": s, "turns_left": s.duration}))
         return original(self, time_for_calc, *args, **kwargs)
 
-    def _scmk_status_text(original, self, key, *args, **kwargs):
-        v = original(self, key, *args, **kwargs)
-        if v != getattr(renpy.store, "NOT_FOUND_TRANSLATE", None) or not key.startswith(SCMK_STATUS_TEXTS):
-            return v
-        name = key[len(SCMK_STATUS_TEXTS):]
-        short = name.endswith("_abbreviation")
-        reg = SCMK_STATUSES.get(name[:-len("_abbreviation")] if short else name)
+    def _scmk_status_text(rest):
+        # the game's "ui.statuses.<key>" and "<key>_abbreviation" for a mod's status, from its texts
+        short = rest.endswith("_abbreviation")
+        reg = SCMK_STATUSES.get(rest[:-len("_abbreviation")] if short else rest)
         if reg is None:
-            return v
+            return None
         missing = object()
-        t = reg["mod"].text("status." + name, missing)
+        t = reg["mod"].text("status." + rest, missing)
         if t is missing:
-            return v if short else reg["status"].key
+            return None if short else reg["status"].key
         return t
 
     def _scmk_status_install():
         if SCMK_STATUS_STATE["installed"]:
             return True
         SI = getattr(renpy.store, "StatusInterface", None)
-        TR = getattr(renpy.store, "Translate", None)
-        if SI is None or TR is None:
+        if SI is None or getattr(renpy.store, "Translate", None) is None:
             return False
         ok = scmk.me.wrap(SI, "check_status", _scmk_status_tick)
-        ok = scmk.me.wrap(TR, "get_value", _scmk_status_text) and ok
+        ok = scmk_game_text_source(SCMK_STATUS_TEXTS, _scmk_status_text) and ok
         SCMK_STATUS_STATE["installed"] = ok
         return ok
 

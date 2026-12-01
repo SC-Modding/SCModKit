@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.7 (2026-12-01, tagged, no download)
+
+**For programmers**
+- Skills of your own: `MOD.skill(key, menu, cost, cost_type, target, run, cutin=None, condition=None, icon=None)`
+  makes the game's own kind of skill and lists it in the heroine's Willpower or Attack menu in battles. The game
+  shows its name, tooltip and cost, greys it out when she can't pay or `condition` says no, and takes the cost.
+  `run(e)` (`e.hero`, `e.enemy`, `e.skill`, `e.message(text)` for the battle chat) runs after the cut-in, which
+  shows the game's way. Texts `skill.<key>_text` and `skill.<key>_tooltip` in your mod's texts.
+  [Skills](docs/code/API.md#skills).
+- The game stops at start-up on a skill key used twice; the kit refuses a key the game or another mod already has
+  with a plain warning, so the game still starts. An error in `run` or `condition` gives a plain warning and the
+  turn goes on. A mod's functions are kept out of the Skill, so saves never hold them.
+- The game's text keys for mods' statuses and skills now go through one kit hook.
+- The game names they rely on are in scmk_10_gamemap.rpy and the start-up check (50 names).
+- Tests: 127.
+
 ## 0.6.6 (2026-12-01, tagged, no download)
 
 **For programmers**

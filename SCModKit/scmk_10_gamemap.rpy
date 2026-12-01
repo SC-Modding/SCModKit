@@ -23,6 +23,7 @@ init -900 python:
             "battle_screen": "scmk.game.in_battle()",
             "modifications": "the SC Mod Kit button in Modifications",
             "lewd_animation": "the lewd_shown and cum_shown events (the game's close-up)",
+            "battle_animation": "a mod skill's cut-in (MOD.skill cutin=)",
         },
         # the game's labels: renpy.has_label
         "label": {
@@ -31,6 +32,7 @@ init -900 python:
             "load_translation": "the kit's copy of the start warning (scmk_splashscreen)",
             "main_event.before_hero_action": "the turn_start event",
             "main_event.end_turn": "the turn_end event",
+            "send_system_message": "a mod skill's lines in the battle chat (e.message)",
         },
         # the game's functions and methods (Class.method, or a name in the store): hooked or called
         "function": {
@@ -45,7 +47,12 @@ init -900 python:
             "EventManager.clean_scene_setup": "the sex_end event",
             "Status": "MOD.status (mods' own statuses)",
             "StatusInterface.check_status": "a mod status's every_turn",
-            "Translate.get_value": "mods' status names and tooltips",
+            "Translate.get_value": "mods' status and skill texts",
+            "Skill": "MOD.skill (mods' own skills)",
+            "Skill.check_available": "a mod skill's condition=",
+            "Skill.bind_action": "MOD.skill",
+            "get_basic_willpower_skills": "mods' skills in the Willpower menu",
+            "get_basic_stamina_skills": "mods' skills in the Attack menu",
         },
         # values the game defines when it starts
         "store": {
@@ -57,6 +64,15 @@ init -900 python:
             "FONT_TEXT_ANY": "the game's fonts in every language: the kit window, the start warning in Chinese",
             "PRE_ACTION_CALC": "MOD.status with when='pre'",
             "POST_ACTION_CALC": "MOD.status with when='post' (the default)",
+            "BATTLE_ANIMATION_DURATION": "how long a mod skill's cut-in shows",
+            "BATTLE_LABEL": "MOD.skill: the battle menus",
+            "MAIN_MENU_ID": "MOD.skill: the menu after a skill",
+            "SKILL_TARGET_NONE": "MOD.skill target='none'",
+            "SKILL_TARGET_CURRENT_ENEMY": "MOD.skill target='enemy'",
+            "WILLPOWER_LABEL": "MOD.skill cost_type='willpower'",
+            "STAMINA_LABEL": "MOD.skill cost_type='stamina'",
+            "ENERGY_LABEL": "MOD.skill cost_type='energy'",
+            "MOMENTUM_LABEL": "MOD.skill cost_type='momentum'",
         },
         # values that only exist in a running game: listed, not checked at start
         "runtime": {
@@ -97,6 +113,8 @@ init -900 python:
     SCMK_BTN_SIZE = (200, 50)
     SCMK_STATUS_CLASS = "Status"                       # MOD.status makes one of these
     SCMK_STATUS_ICONS = "images/interface/status/"     # the status_icon screen shows <here><icon>.png
+    SCMK_SKILL_CLASS = "Skill"                         # MOD.skill makes one of these
+    SCMK_SKILL_ICONS = "images/interface/skills/"      # a skill's icon is <here><key>.png, when there is one
     SCMK_STATUS_TEXTS = "ui.statuses."                 # a status's name/tooltip is <here><key>, short name <key>_abbreviation
 
     # scmk.stats: when the game renames one of the heroine's or the enemies' numbers, add

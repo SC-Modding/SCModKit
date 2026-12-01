@@ -1727,10 +1727,13 @@ class GameNames(unittest.TestCase):
         store = r.store
         for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support", "FONT_TEXT_ANY",
                   "start_battle_encounter", "star_move", "Translate", "Hero", "EventManager", "Status", "StatusInterface",
-                  "PRE_ACTION_CALC", "POST_ACTION_CALC"):
+                  "PRE_ACTION_CALC", "POST_ACTION_CALC", "Skill", "get_basic_willpower_skills", "get_basic_stamina_skills",
+                  "BATTLE_ANIMATION_DURATION", "BATTLE_LABEL", "MAIN_MENU_ID", "SKILL_TARGET_NONE",
+                  "SKILL_TARGET_CURRENT_ENEMY", "WILLPOWER_LABEL", "STAMINA_LABEL", "ENERGY_LABEL", "MOMENTUM_LABEL"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
                                                   "configure_event_scene": 1, "clean_scene_setup": 1,
-                                                  "check_status": 1, "get_value": 1}))
+                                                  "check_status": 1, "get_value": 1, "check_available": 1,
+                                                  "bind_action": 1}))
         store.Game = Game                                   # no is_normal_difficulty
         missing = k["scmk_game_check"]()
         self.assertEqual(sorted((a, b) for a, b, _ in missing),
@@ -2363,6 +2366,138 @@ class Statuses(unittest.TestCase):
         for cb in k["config"].after_load_callbacks:
             cb()
         self.assertEqual(sorted(s.key for s in store.hero.statuses), ["calm", "stun"])
+
+
+class _GameSkill(object):
+    # the game's Skill (models/skill.rpy), the parts the kit uses
+    def __init__(self, **kw):
+        self.action = [None]
+        self.key = kw.get("key", "")
+        self.label = kw.get("label", "")
+        self.return_menu_id = kw.get("return_menu_id", 0)
+        self.cost = kw.get("cost", 0)
+        self.cost_type = kw.get("cost_type", "stamina")
+        self.target_type = kw.get("target_type", "none")
+        self.condition = kw.get("condition", None)
+        self.contexts = tuple(kw.get("contexts") or ())
+
+    def __eq__(self, other):
+        return isinstance(other, _GameSkill) and self.key == other.key
+
+    def __hash__(self):
+        return hash(self.key)
+
+    def check_available(self, hero_object, event_manager=None):
+        return (getattr(hero_object, self.cost_type, 0) >= self.cost
+                and (self.condition is None or self.condition(hero_object, event_manager)))
+
+    def bind_action(self, manage_label="main_event.manage_turn", action=None):
+        self.action = action or [("SetVariable", "event_manager.skill", self), ("Call", manage_label)]
+        return self
+
+
+class Skills(unittest.TestCase):
+    def kit(self, files=None):
+        k = load_kit(files=files)
+        store = k["store"]
+        store.Skill = type("Skill", (_GameSkill,), {})          # fresh for each test: the kit hooks it
+        store.Translate = type("Translate", (_GameTranslate,), {})
+        store.translation = store.Translate()
+        store.STAMINA_LABEL, store.ENERGY_LABEL, store.WILLPOWER_LABEL, store.MOMENTUM_LABEL = \
+            "stamina", "energy", "willpower", "momentum"
+        store.SKILL_TARGET_NONE, store.SKILL_TARGET_CURRENT_ENEMY = "none", "current_enemy"
+        store.MAIN_MENU_ID, store.BATTLE_LABEL, store.DOWN_LABEL = 0, "battle", "down"
+        store.BATTLE_ANIMATION_DURATION = 0.8
+        store.supress_desire_skill = store.Skill(key="supress_desire", contexts=("battle",), label="x").bind_action()
+        store.get_basic_willpower_skills = lambda source: [store.supress_desire_skill] if source == "battle" else []
+        store.get_basic_stamina_skills = lambda: []
+        store.hero = types.SimpleNamespace(willpower=100, stamina=100)
+        enemy = types.SimpleNamespace(arousal=40)
+        store.event_manager = types.SimpleNamespace(skill=None, enemies={1: enemy}, get_current_enemy=lambda: enemy)
+        store.main_menu, store.game = False, types.SimpleNamespace(day=1)
+        store.SCMK_SKILLS = k["SCMK_SKILLS"]                    # in the game the kit's names are in the store
+        return k, store
+
+    def test_made_bound_and_in_the_menu(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        calming = m.skill("a_calming", menu="willpower", cost=30, cost_type="willpower", target="enemy",
+                          run=lambda e: None)
+        self.assertNotEqual(calming.action, [None])
+        self.assertEqual(calming.label, k["SCMK_SKILL_LABEL"])
+        self.assertEqual(calming.contexts, ("battle",))
+        for _ in range(2):                                       # the game builds the menu again each turn
+            keys = [s.key for s in store.get_basic_willpower_skills("battle")]
+            self.assertEqual(keys, ["supress_desire", "a_calming"])
+        self.assertEqual(store.get_basic_willpower_skills("down"), [])      # battles only in 0.6
+        self.assertEqual(store.get_basic_stamina_skills(), [])
+        jab = m.skill("a_jab", menu="stamina", cost=10, cost_type="stamina", target="enemy", run=lambda e: None)
+        self.assertEqual(store.get_basic_stamina_skills(), [jab])
+
+    def test_duplicate_key_is_a_warning_not_a_dead_game(self):
+        k, store = self.kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        self.assertIsNotNone(a.skill("calming", menu="willpower", cost=30, cost_type="willpower", target="none", run=lambda e: None))
+        self.assertIsNone(b.skill("calming", menu="willpower", cost=30, cost_type="willpower", target="none", run=lambda e: None))
+        self.assertIsNone(b.skill("supress_desire", menu="willpower", cost=1, cost_type="willpower", target="none", run=lambda e: None))
+        self.assertEqual(len(b.warnings), 2)
+        # what the game's init 100 scan would find: one Skill for each key
+        found = [v for v in k["_scmk_skill_reachable"]() if v.key == "calming"]
+        self.assertEqual(len(found), 1)
+        self.assertIsNone(b.skill("x", menu="energy", cost=1, cost_type="willpower", target="none", run=lambda e: None))
+
+    def test_run_error(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+
+        def bad(e):
+            raise ValueError("oops")
+        s = m.skill("a_bad", menu="willpower", cost=1, cost_type="willpower", target="none", run=bad)
+        store.event_manager.skill = s
+        self.assertEqual(k["scmk_skill_run_now"](), [])           # no exception: the turn goes on
+        self.assertEqual(len(m.warnings), 1)
+
+    def test_run_message_and_cutin(self):
+        k, store = self.kit(files={"assets/A/cutin.png": b"png", "assets/A/icon.png": b"png"})
+        m = k["scmk"].register("A")
+        seen = []
+
+        def calm(e):
+            seen.append((e.hero, e.enemy, e.skill.key))
+            e.message("It calms down.")
+        s = m.skill("a_calm", menu="willpower", cost=1, cost_type="willpower", target="enemy", run=calm,
+                    cutin=m.asset("cutin.png"), icon=m.asset("icon.png"))
+        store.event_manager.skill = s
+        self.assertEqual(k["scmk_skill_cutin"](), "assets/A/cutin.png")
+        self.assertEqual(k["scmk_skill_run_now"](), ["It calms down."])
+        self.assertEqual(seen, [(store.hero, store.event_manager.get_current_enemy(), "a_calm")])
+        self.assertTrue(k["config"].loadable_callback("images/interface/skills/a_calm.png"))
+        store.event_manager.skill = store.supress_desire_skill            # not a mod's: nothing
+        self.assertIsNone(k["scmk_skill_cutin"]())
+
+    def test_condition_and_cost_mapping(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        state = {"ok": True}
+        s = m.skill("a_cond", menu="willpower", cost=30, cost_type="momentum", target="none", run=lambda e: None,
+                    condition=lambda hero, em: state["ok"])
+        self.assertEqual((s.cost_type, s.target_type, s.return_menu_id), ("momentum", "none", 0))
+        store.hero.momentum = 50
+        self.assertTrue(s.check_available(store.hero, store.event_manager))
+        state["ok"] = False
+        self.assertFalse(s.check_available(store.hero, store.event_manager))
+        self.assertIsNone(s.condition)                    # kept out of the Skill, so saves never hold a mod's function
+        self.assertIsNone(m.skill("a_x", menu="willpower", cost=1, cost_type="gold", target="none", run=lambda e: None))
+
+    def test_texts(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        m.add_text({"en": {"skill.a_calm_text": "Calming Word", "skill.a_calm_tooltip": "Calms the enemy."}})
+        m.skill("a_calm", menu="willpower", cost=1, cost_type="willpower", target="none", run=lambda e: None)
+        self.assertEqual(store.translation.get_value("skill.a_calm_text"), "Calming Word")
+        self.assertEqual(store.translation.get_value("skill.a_calm_tooltip"), "Calms the enemy.")
+        self.assertEqual(store.translation.get_value("skill.a_calm_tooltip_alt"), "Calms the enemy.")
+        self.assertEqual(store.translation.get_value("skill.other_text"), "Translation not found")
 
 
 if __name__ == "__main__":

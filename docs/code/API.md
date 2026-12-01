@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.6)
+# SC Mod Kit by topic (0.6.7)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -11,6 +11,7 @@ Common tasks, and where they are below (each assumes `MYMOD = scmk.register(...)
 | put a window, a panel or a button on screen | [`scmk.ui.Window`, `Hud`, `Widget`](#screens), `attach_screen` |
 | do something only in a playthrough | [`scmk.game.in_game()`](#the-game-and-other-mods) |
 | give the heroine or an enemy a status of your own | [`MYMOD.status`, `scmk.status`](#statuses) |
+| add a skill to the heroine's battle menu | [`MYMOD.skill`](#skills) |
 | talk to another mod | your own [event](#events) |
 | let players turn a feature on and off | a [settings](#settings) toggle |
 | add a key | [`MYMOD.key`](#keys) |
@@ -105,6 +106,24 @@ scmk.status.take("hero", "mymod_calm")            # off
 - Give your keys your mod's prefix (`mymod_calm`): a key the game or another mod already has is refused with a plain warning.
 - `scmk.status.give`, `take` and `has` work for the game's statuses too (`scmk.status.has("hero", "stun")`). Unlike the game, `give` puts a status that is already on back to its full duration (`refresh=False`: the game's way).
 - `STATUS_TAG_BATTLE` makes the game take it off when the battle ends. A save with your status loads without your mod: the kit takes the status off as it loads.
+
+## Skills
+
+```python
+def mymod_calming_word(e):
+    scmk.stats.set(e.enemy, "arousal", scmk.stats.get(e.enemy, "arousal", 0) - 15)
+    e.message(MYMOD.text("calming_word_done"))
+
+MYMOD.skill("mymod_calming_word", menu="willpower", cost=30, cost_type="willpower", target="enemy",
+            run=mymod_calming_word, cutin=MYMOD.asset("cutin.png"), icon=MYMOD.asset("calming.png"),
+            condition=lambda hero, em: not scmk.status.has("hero", "mymod_calm"))
+```
+
+- It is the game's own kind of skill: the game lists it (after its own) in the Willpower menu (`menu="willpower"`) or the Attack menu (`"stamina"`), shows its cost, greys it out when she can't pay, when `target="enemy"` and there's no enemy, or when `condition` says no, and takes the cost.
+- `run(e)` does what it does: `e.hero`, `e.enemy` (the one she faces), `e.skill`, and `e.message(text)` for a line in the battle chat. The cut-in, if you give one, shows first, the game's way (a picture over the battle for the game's 0.8 seconds).
+- Texts in your mod's texts: `skill.<key>_text` (its name in the menu) and `skill.<key>_tooltip`.
+- Make it at init, once, with your mod's prefix on the key. The game checks all skills when it starts and stops on a key used twice; the kit refuses a taken key with a plain warning instead, so the game still starts.
+- Battles only for now: not in the down menu or in sex events.
 
 ## Events
 

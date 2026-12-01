@@ -33,6 +33,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Battles](#battles)
 - [Gallery and the game's texts](#gallery-and-the-games-texts)
 - [Stats](#stats)
+- [Skills](#skills)
 - [Statuses](#statuses)
 - [Pauses](#pauses)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
@@ -624,6 +625,20 @@ Sets it through the game's own setter, so the game's limits apply (stamina never
 ### `scmk.stats.max(who, name) -> number or None`
 
 The most that number can be now: the game's `max_<name>` (which shrinks with fatigue), 100 for momentum and for an enemy's arousal (the game's own limits), None if the game has neither.
+
+## Skills
+
+_From `SCModKit/scmk_59_skill.rpy`._
+
+### `MOD.skill(key, menu, cost, cost_type, target, run, cutin=None, condition=None, icon=None) -> Skill`
+
+Puts a skill in the heroine's battle menu (None, with a warning, if the key is taken or the game has changed).
+- `menu`: `"willpower"` (the Willpower menu) or `"stamina"` (the Attack menu). `cost` and `cost_type` (`"willpower"`, `"stamina"`, `"energy"`, `"momentum"`): what it costs; the game takes it and greys the skill out when she can't pay.
+- `target`: `"enemy"` (needs an enemy to face) or `"none"`.
+- `run(e)`: what it does (`e.hero`, `e.enemy` the one she faces, `e.skill`, `e.message(text)` adds a line to the battle chat). An error gives a plain warning and the turn goes on.
+- `cutin`: a picture (`MOD.asset("cutin.png")`) or a displayable shown the game's way before `run`. `icon`: a small picture next to the name in the menu.
+- `condition(hero, event_manager)`: False greys it out.
+- Texts: `skill.<key>_text` (its name in the menu) and `skill.<key>_tooltip` in your mod's texts. Battles only for now (not down, not sex events).
 
 ## Statuses
 

@@ -52,3 +52,30 @@ init -900 python:
 
     SCMKMod.text = lambda self, key, default=None: _scmk_text(self, key, default)
     SCMKMod.add_text = lambda self, by_lang: _scmk_add_text(self, by_lang)
+
+    # ---- the game's own text keys for things a mod made (its statuses, its skills) -------------------------
+    # The game reads a status's tooltip as "ui.statuses.<key>" and a skill's name as "skill.<key>_text". It keeps
+    # its texts as attributes, one file at a time, so there's nothing to add a mod's to: the kit answers those keys
+    # when the game has no text for them, from the mod's own texts.
+    SCMK_GAME_TEXT_SOURCES = []             # (prefix, fn(rest of the key) -> text or None)
+    SCMK_GAME_TEXT_STATE = {"installed": False}
+
+    def _scmk_game_text(original, self, key, *args, **kwargs):
+        v = original(self, key, *args, **kwargs)
+        if v != getattr(renpy.store, "NOT_FOUND_TRANSLATE", None) or not isinstance(key, str):
+            return v
+        for prefix, fn in SCMK_GAME_TEXT_SOURCES:
+            if key.startswith(prefix):
+                t = fn(key[len(prefix):])
+                if t is not None:
+                    return t
+        return v
+
+    def scmk_game_text_source(prefix, fn):
+        # True when the game's Translate could be hooked (the game changed otherwise)
+        if (prefix, fn) not in SCMK_GAME_TEXT_SOURCES:
+            SCMK_GAME_TEXT_SOURCES.append((prefix, fn))
+        if not SCMK_GAME_TEXT_STATE["installed"]:
+            TR = getattr(renpy.store, "Translate", None)
+            SCMK_GAME_TEXT_STATE["installed"] = TR is not None and scmk.me.wrap(TR, "get_value", _scmk_game_text)
+        return SCMK_GAME_TEXT_STATE["installed"]
