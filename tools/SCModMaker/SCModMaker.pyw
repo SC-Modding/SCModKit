@@ -973,13 +973,13 @@ class App(object):
             ("short", "Letters on the icon", "text", None)], vals)
         if not f:
             return None
-        new = core.status_from_form(f, self.mod.id, old=st)
+        others = [e.get("key") for i, e in enumerate(self.mod.statuses()) if isinstance(e, dict) and i != index]
+        new = core.status_from_form(f, self.mod.id, old=st, taken=others)
         return None if self.key_taken("statuses", new["key"], index) else new
 
     def skill_form(self, sk=None, index=None):
         her, enemy, icons = core.form_lists()
-        vals = core.skill_form_values(sk) if sk else {"menu": "willpower", "cost": 20, "cost_type": "willpower",
-                                                      "target": "enemy", "how1": "sub", "what1": "enemy.arousal"}
+        vals = core.skill_form_values(sk) if sk else dict(core.SKILL_FORM_DEFAULTS)
         changes = (core.OPS, enemy + core.TARGETS)
         statuses = [""] + [e["key"] for e in self.mod.statuses() if isinstance(e, dict) and "key" in e]
         f = ask_form(self.root, "Skill", [
@@ -989,7 +989,7 @@ class App(object):
             ("menu", "Menu (willpower, or stamina: the Attack menu)", "combo", ["willpower", "stamina"]),
             ("cost", "Cost", "num", None),
             ("cost_type", "Paid with", "combo", ["willpower", "stamina", "energy", "momentum"]),
-            ("target", "Target (enemy: needs one to face)", "combo", ["enemy", "none"]),
+            ("target", "Target (empty: from the changes; enemy needs one to face)", "combo", ["", "enemy", "none"]),
             ("1", "Change 1: how, what, by", "change", changes),
             ("2", "Change 2: how, what, by", "change", changes),
             ("3", "Change 3: how, what, by", "change", changes),
@@ -1000,7 +1000,8 @@ class App(object):
             ("message", "Line in the battle chat after it works", "text", None)], vals)
         if not f:
             return None
-        new = core.skill_from_form(f, self.mod.id, old=sk)
+        others = [e.get("key") for i, e in enumerate(self.mod.skills()) if isinstance(e, dict) and i != index]
+        new = core.skill_from_form(f, self.mod.id, old=sk, taken=others)
         return None if self.key_taken("skills", new["key"], index) else new
 
     def add_status(self):

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.8.1 (2026-12-01, no download)
+The first step of 0.8 (the animation player): what the 0.7 review left for later.
+
+**For modders without code**
+- The checker finds more: a status's `every_turn` with an unknown change, a change to the enemy (a status changes
+  the one who has it) or `start_scene`; `"infinite"` that isn't true or false, `"group"` that isn't a name; a key
+  used twice in one file.
+- A skill or status naming a status that isn't there: the in-game **Check my mods** and the desktop Mod Maker say so
+  (the desktop app for your own mod's keys, since it can't see the game's). At start-up such a skill is left out
+  with a notice, instead of failing when used after its cost is paid.
+- Names in other alphabets get keys of their own (`mymod_skill`, `mymod_skill_2`) instead of all `mymod_new`. The
+  in-game form refuses only a skill with the same name.
+- The "kit" the Mod Makers write keeps an upper limit (`">=0.6.8,<1"` becomes `">=0.7.2,<1"`), and reads a bare
+  `"0.6.8"` as "0.6.8 or later".
+- The desktop skill form starts with no target: like the in-game form, it comes from the changes.
+- Machine translations are recorded by each skill's and status's key, so moving them never makes a hand
+  translation look like the tool's.
+
+**For programmers**
+- An error while making one data status or skill at start-up leaves that one out with a notice; the game still
+  starts. `scmk_json_check(text, known_events=None, known_statuses=None, own_prefix=None)`.
+- The changelog no longer says "tagged" for steps without a download (their tags were removed).
+- Tests: 163.
+
 ## 0.7.4 (test build, 2026-12-01)
 The end of 0.7: the game's sex events from a mod, skills and statuses without code, the Mod Maker for them, and
 tutorial 7. `main` moves here.
@@ -31,7 +55,7 @@ tutorial 7. `main` moves here.
 - Tests: 152.
 
 ## 0.7.3 (test build, 2026-12-01)
-Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 were tagged without a download).
+Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 had no download).
 
 **For modders without code**
 - The desktop Mod Maker has **Statuses** and **Skills** tabs. Each one is made with a form (name and words,
@@ -49,7 +73,7 @@ Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 were tagged without a download).
   `scmk_form_skill`, their words and values), so the app and the game build entries the same way.
 - Tests: 147.
 
-## 0.7.2 (2026-12-01, tagged, no download)
+## 0.7.2 (2026-12-01, no download)
 
 **For modders without code**
 - Skills and statuses in `scmk.json`: `"statuses"` (icon, turns, what it does each turn, its tooltip, a battle-only
@@ -65,7 +89,7 @@ Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 were tagged without a download).
 - A rule's `give_status` also takes a mod's own status keys.
 - Tests: 143.
 
-## 0.7.1 (2026-12-01, tagged, no download)
+## 0.7.1 (2026-12-01, no download)
 
 **For programmers**
 - The game's sex events from a mod, through the game's own choice and start, so its rules stay (an event starts
@@ -101,7 +125,7 @@ uses them. `main` moves here.
   none uses it yet: it is the same source as `cum_shown`.
 - Tests: 128.
 
-## 0.6.7 (2026-12-01, tagged, no download)
+## 0.6.7 (2026-12-01, no download)
 
 **For programmers**
 - Skills of your own: `MOD.skill(key, menu, cost, cost_type, target, run, cutin=None, condition=None, icon=None)`
@@ -117,7 +141,7 @@ uses them. `main` moves here.
 - The game names they rely on are in scmk_10_gamemap.rpy and the start-up check (50 names).
 - Tests: 127.
 
-## 0.6.6 (2026-12-01, tagged, no download)
+## 0.6.6 (2026-12-01, no download)
 
 **For programmers**
 - Statuses of your own: `MOD.status(key, icon, duration, stats=None, every_turn=None, group=None, tags=(),
@@ -159,7 +183,7 @@ The download for Battle Motion 0.1.0, the first mod that hooks another mod (Gall
   that the other mod is missing.
 - Tests: 114.
 
-## 0.6.3 (2026-11-30, tagged, no download)
+## 0.6.3 (2026-11-30, no download)
 
 **For programmers**
 - Mods talking to each other: `MOD.offer(name, fn)` offers a function, `MOD.offered(name)` calls it through every
@@ -171,7 +195,7 @@ The download for Battle Motion 0.1.0, the first mod that hooks another mod (Gall
 - Gallery Motion 1.3.4 is the first to offer one: `may_run(part)`, for Battle Motion (next).
 - Tests: 113.
 
-## 0.6.2 (2026-11-30, tagged, no download)
+## 0.6.2 (2026-11-30, no download)
 
 **For programmers**
 - `scmk.battle`: `turn()`, `enemies()`, `current_enemy()` and `sex_event()` (None, or `.scene`, `.desire`,
@@ -186,7 +210,7 @@ The download for Battle Motion 0.1.0, the first mod that hooks another mod (Gall
   further"). Old journal entries show as before.
 - Tests: 108.
 
-## 0.6.1 (2026-11-30, tagged, no download)
+## 0.6.1 (2026-11-30, no download)
 The first of the small steps to 0.6.8 (battle helpers, Battle Motion, statuses and skills).
 
 **For programmers**
@@ -197,7 +221,7 @@ The first of the small steps to 0.6.8 (battle helpers, Battle Motion, statuses a
   limits (momentum, corruption, fatigue and arousal stop at 100). [Stats](docs/code/API.md#stats).
 - Tests: 103.
 
-## 0.5.4 (2026-11-30, tagged, no download)
+## 0.5.4 (2026-11-30, no download)
 
 **For programmers**
 - `tools/scmk_convert.py`: moves a mod made without the kit onto it, as a copy (the mod itself is never changed).

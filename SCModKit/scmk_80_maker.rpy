@@ -467,7 +467,7 @@ init -900 python:
             path = _scmk_os.path.join(scmk.active_mods()[folder].get("path", ""), "scmk.json")
             try:
                 with open(path, encoding="utf-8-sig") as f:
-                    data, errors = scmk_json_check(f.read())
+                    data, errors = scmk_json_check(f.read(), known_statuses=scmk_known_statuses())
                 data = data if isinstance(data, _scmk_bdict) else {}
                 statuses = [s for s in data.get("statuses") or [] if isinstance(s, _scmk_bdict)]
                 rows = [scmk_form_status_words(s) for s in statuses]
@@ -492,25 +492,23 @@ init -900 python:
         f = {"name": name, "menu": q["menu"], "cost": q["cost"], "cost_type": q["menu"],
              "target": "enemy" if q["what"].startswith("enemy.") else "none",
              "how1": q["how"], "what1": q["what"], "by1": q["by"]}
-        st = None
-        if turns:
-            wait = scmk_form_key(folder, name) + "_wait"
-            st = scmk_form_status({"key": wait, "name": name, "icon": "debuff", "turns": turns, "battle_only": True},
-                                  folder)
-            f.update(not_while=wait, give=wait)
-        sk = scmk_form_skill(f, folder)
+        made = {}
 
         def add(j):
-            taken = [e.get("key") for part in ("statuses", "skills") for e in j.get(part) or []
-                     if isinstance(e, _scmk_bdict)]
-            if sk["key"] in taken or (st and st["key"] in taken):
-                raise ValueError(scmk_t("mk_q_taken", name=name))
-            if st:
+            entries = [e for part in ("statuses", "skills") for e in j.get(part) or [] if isinstance(e, _scmk_bdict)]
+            if any(scmk_form_name(e) == name for e in j.get("skills") or [] if isinstance(e, _scmk_bdict)):
+                raise ValueError(scmk_t("mk_q_taken", name=name))      # the same name twice: refused
+            taken = [e.get("key") for e in entries]
+            key = scmk_form_key(folder, name, taken=taken, kind="skill")
+            if turns:
+                wait = key + "_wait"
+                st = scmk_form_status({"key": wait, "name": name, "icon": "debuff", "turns": turns,
+                                       "battle_only": True}, folder)
+                f.update(not_while=wait, give=wait)
                 j.setdefault("statuses", []).append(st)
+            made["sk"] = sk = scmk_form_skill(dict(f, key=key), folder)
             j.setdefault("skills", []).append(sk)
-            kit = j.get("kit")              # skills came in kit 0.7.2: an older kit says so instead of a mistake
-            if not isinstance(kit, str) or (kit.startswith(">=") and _scmk_vtuple(kit[2:]) < (0, 7, 2)):
-                j["kit"] = ">=0.7.2"
+            j["kit"] = scmk_form_kit_need(j.get("kit"))     # skills came in kit 0.7.2: an older kit says so
         try:
             _scmk_maker_json(folder, add)
         except ValueError as e:
@@ -518,7 +516,7 @@ init -900 python:
         except Exception as e:
             scmk.log("mod maker: saving the skill failed: {}".format(e))
             return scmk_maker_say(scmk_t("mk_failed"))
-        scmk.log("mod maker: skill {} saved in {}".format(sk["key"], folder))
+        scmk.log("mod maker: skill {} saved in {}".format(made["sk"]["key"], folder))
         scmk_maker_skills_load()
         scmk_maker_say(scmk_t("mk_q_saved", mod=folder))
 
@@ -529,7 +527,7 @@ init -900 python:
             path = _scmk_os.path.join(scmk.active_mods()[folder].get("path", ""), "scmk.json")
             try:
                 with open(path, encoding="utf-8-sig") as f:
-                    _, errors = scmk_json_check(f.read())
+                    _, errors = scmk_json_check(f.read(), known_statuses=scmk_known_statuses())
             except Exception as e:
                 errors = ["the file can't be read: {}".format(e)]
             out.append((folder, errors))

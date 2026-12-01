@@ -502,14 +502,16 @@ def scmk_texts(data):
         for i, e in enumerate(data.get(part) or []):
             if not isinstance(e, dict):
                 continue
+            # recorded by the entry's key, so moving entries never makes a hand translation look like ours
+            ref = e["key"] if isinstance(e.get("key"), str) else i
             for k in keys:
                 if k in e:
-                    out.append(("{}.{}.{}".format(part, i, k), e, k))
+                    out.append(("{}.{}.{}".format(part, ref, k), e, k))
             blocks = e.get(changes)
             blocks = [blocks] if isinstance(blocks, dict) else (blocks if isinstance(blocks, list) else [])
             for j, b in enumerate(blocks):
                 if isinstance(b, dict) and "notify" in b:
-                    out.append(("{}.{}.{}.{}.notify".format(part, i, changes, j), b, "notify"))
+                    out.append(("{}.{}.{}.{}.notify".format(part, ref, changes, j), b, "notify"))
     return out
 
 

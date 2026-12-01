@@ -827,6 +827,48 @@ class DataMods(unittest.TestCase):
         self.k = load_kit()
         self.check = self.k["scmk_json_check"]
 
+    # ---- 0.8.1: the 0.7 review's checker gaps ----
+    SK = {"key": "m_word", "menu": "willpower", "cost": 5, "cost_type": "willpower", "target": "none",
+          "does": [{"add": {"stamina": 1}}]}
+    ST = {"key": "m_calm", "icon": "debuff", "turns": 2}
+
+    def errors_of(self, data, **kw):
+        return self.check(json.dumps(data, indent=2), **kw)[1]
+
+    def test_every_turn_checked_like_a_skill(self):
+        for bad, word in (({"add": {"stamina": 1}, "ad": {"energy": 1}}, '"ad"'),
+                          ({"sub": {"enemy.arousal": 5}}, "enemy"),
+                          ({"start_scene": "mouth"}, "start_scene")):
+            errors = self.errors_of({"statuses": [dict(self.ST, every_turn=bad)]})
+            self.assertEqual(len(errors), 1, errors)
+            self.assertIn(word, errors[0])
+            self.assertRegex(errors[0], r"^line \d+")
+        self.assertEqual(self.errors_of({"statuses": [dict(self.ST, every_turn={"add": {"stamina": 1}})]}), [])
+
+    def test_types_of_infinite_and_group(self):
+        errors = self.errors_of({"statuses": [dict(self.ST, infinite="no", group=3)]})
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any('"infinite"' in e for e in errors) and any('"group"' in e for e in errors))
+        self.assertEqual(self.errors_of({"statuses": [dict(self.ST, infinite=True, group="calm")]}), [])
+
+    def test_a_key_twice_in_one_file(self):
+        errors = self.errors_of({"statuses": [self.ST, dict(self.ST, turns=3)], "skills": [self.SK, self.SK]})
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(all("twice" in e for e in errors))
+        self.assertTrue(any("m_calm" in e for e in errors) and any("m_word" in e for e in errors))
+
+    def test_a_status_named_but_not_there(self):
+        sk = dict(self.SK, not_while="m_gone", does=[{"add": {"stamina": 1}, "give_status": ["m_calm", "orgasm"]}])
+        rule = {"on": "battle_end", "give_status": "m_lost"}
+        data = {"statuses": [self.ST], "skills": [sk], "rules": [rule]}
+        self.assertEqual(self.errors_of(data), [])                        # nothing to compare with: not checked
+        errors = self.errors_of(data, known_statuses=["orgasm"])           # in the game: every status it has
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any("m_gone" in e for e in errors) and any("m_lost" in e for e in errors))
+        errors = self.errors_of(dict(data, rules=[{"on": "battle_end", "give_status": "stun"}]), own_prefix="m_")
+        self.assertEqual(len(errors), 1, errors)                           # the desktop app: only this mod's keys
+        self.assertIn("m_gone", errors[0])
+
     def test_mistakes_in_plain_words(self):
         data, errors = self.check('{\n  "game": ">=0.15",\n  "settings": [\n    {"toggle": "a_on", "label": "On"}\n    {"note": "x"}\n  ]\n}')
         self.assertIsNone(data)
@@ -1073,6 +1115,78 @@ class ModMaker(unittest.TestCase):
         self.assertEqual(saved["skills"][1], {"key": "soothing_rest", "name": "Rest", "tooltip": "{size=+3}Rest{/size}",
                                               "menu": "stamina", "cost": 0, "cost_type": "stamina", "target": "none",
                                               "does": [{"add": {"stamina": 10}}]})
+
+    def test_kit_raise_reads_every_spec(self):
+        core = self.core()
+        need = core._form("scmk_form_kit_need")
+        for spec, want in ((None, ">=0.7.2"), ("0.6.8", ">=0.7.2"), (">=0.6.8,<1", ">=0.7.2,<1"), (">=0.8", ">=0.8"),
+                           ("<1", ">=0.7.2,<1"), ("==0.6.8", ">=0.7.2")):
+            self.assertEqual(need(spec), want, spec)
+        # the desktop app and the in-game form give the same
+        out = tempfile.mkdtemp()
+        folder = os.path.join(out, "Soothing")
+        os.makedirs(folder)
+        m = core.Mod(folder)
+        m.data["kit"] = ">=0.6.8,<1"
+        m.statuses().append({"key": "soothing_x", "icon": "debuff", "turns": 1})
+        self.assertEqual(json.loads(m.json_text())["kit"], ">=0.7.2,<1")
+        k = load_kit(active={"Soothing": {"name": "Soothing"}})
+        root = k["store"].mod_support.active["Soothing"]
+        os.makedirs(root)
+        _write(os.path.join(root, "scmk.json"), b'{"kit": ">=0.6.8,<1"}')
+        k["SCMK_MAKER"]["q"].update(name="Soothe", cost="0", by="1", turns="")
+        k["scmk_maker_quick_save"]()
+        self.assertEqual(json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["kit"], ">=0.7.2,<1")
+        shutil.rmtree(out, ignore_errors=True)
+
+    def test_keys_from_other_alphabets(self):
+        core = self.core()
+        f = {"name": "Покой", "menu": "willpower", "cost": 1, "how1": "add", "what1": "stamina", "by1": "1"}
+        a = core.skill_from_form(f, "Calm")
+        b = core.skill_from_form(dict(f, name="Тишина"), "Calm", taken=[a["key"]])
+        self.assertEqual((a["key"], b["key"]), ("calm_skill", "calm_skill_2"))
+        self.assertEqual(core.status_from_form({"name": "Покой", "turns": 1}, "Calm")["key"], "calm_status")
+        k = load_kit(active={"Calm": {"name": "Calm"}})
+        root = k["store"].mod_support.active["Calm"]
+        os.makedirs(root)
+        _write(os.path.join(root, "scmk.json"), b'{"game": ">=0.15"}')
+        q = k["SCMK_MAKER"]["q"]
+        for name in ("Покой", "Тишина", "Покой"):                      # the same name twice: refused
+            q.update(name=name, cost="0", by="1", turns="")
+            k["scmk_maker_quick_save"]()
+        keys = [s["key"] for s in json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["skills"]]
+        self.assertEqual(keys, ["calm_skill", "calm_skill_2"])
+
+    def test_same_target_from_both_forms(self):
+        # the desktop form starts with no target, so the same answers give what the in-game form gives
+        core = self.core()
+        self.assertNotIn("target", core.SKILL_FORM_DEFAULTS)
+        f = dict(core.SKILL_FORM_DEFAULTS, name="Rest", how1="add", what1="stamina", by1="5")
+        self.assertEqual(core.skill_from_form(f, "M")["target"], "none")
+        self.assertEqual(core.skill_from_form(dict(f, how1="sub", what1="enemy.arousal"), "M")["target"], "enemy")
+
+    def test_status_names_checked_where_they_can_be(self):
+        # the desktop app checks the mod's own keys; the in-game check knows the game's statuses too
+        core = self.core()
+        out = tempfile.mkdtemp()
+        folder = os.path.join(out, "Calm")
+        os.makedirs(folder)
+        m = core.Mod(folder)
+        m.skills().append({"key": "calm_word", "menu": "willpower", "cost": 0, "cost_type": "willpower",
+                           "target": "none", "not_while": "calm_gone", "does": [{"give_status": "stun"}]})
+        errors = m.check()
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("calm_gone", errors[0])
+        m.save()
+        k = load_kit(active={"Calm": {"name": "Calm"}})
+        root = k["store"].mod_support.active["Calm"]
+        shutil.copytree(folder, root)
+        k["store"].stun_status = _GameStatus("stun", "stun", {}, 1)
+        k["scmk_maker_check_all"]()
+        errors = dict(k["SCMK_MAKER"]["check"])["Calm"]
+        self.assertEqual(len(errors), 1, errors)                     # "stun" is the game's: fine
+        self.assertIn("calm_gone", errors[0])
+        shutil.rmtree(out, ignore_errors=True)
 
     def test_picture_picker_never_takes_the_games_files(self):
         core = self.core()
@@ -1732,6 +1846,26 @@ class Translate(unittest.TestCase):
         self.assertEqual(sk["key"], "calm_word")                                # keys and numbers untouched
         self.assertEqual(sk["does"][0]["sub"], {"enemy.arousal": 15})
         self.assertEqual(load_kit()["scmk_json_check"](json.dumps(out))[1], [])
+
+    def test_records_follow_the_entry(self):
+        # what the tool translated is recorded by the skill's key, not its place: after moving skills, a
+        # translation again with --force never touches a text written by hand
+        tmp = tempfile.mkdtemp(prefix="scmk_test_")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        mod = os.path.join(tmp, "Calm")
+        sk = lambda key, name: {"key": key, "name": name, "menu": "willpower", "cost": 1, "cost_type": "willpower",
+                                "target": "none", "does": [{"add": {"stamina": 1}}]}
+        _wmk(os.path.join(mod, "mod.json"), b'{"name": "Calm"}')
+        _wmk(os.path.join(mod, "scmk.json"), json.dumps({"skills": [sk("calm_a", "Alpha")]}).encode())
+        scmk_translate.translate_mod(mod, ["ru"], {"ru": _FakeEngine()}, log=lambda s: None)
+        data = json.loads(_read(os.path.join(mod, "scmk.json"), "utf-8"))
+        b = sk("calm_b", {"en": "Beta", "ru": "Бета (by hand)"})
+        data["skills"] = [b] + data["skills"]                              # a new one first, written by hand
+        _wmk(os.path.join(mod, "scmk.json"), json.dumps(data).encode())
+        scmk_translate.translate_mod(mod, ["ru"], {"ru": _FakeEngine()}, force=True, log=lambda s: None)
+        out = json.loads(_read(os.path.join(mod, "scmk.json"), "utf-8"))["skills"]
+        self.assertEqual(out[0]["name"]["ru"], "Бета (by hand)")
+        self.assertEqual(out[1]["name"]["ru"], "T<Alpha>")
 
     def test_chinese_punctuation(self):
         z = scmk_translate.zh_punctuation
@@ -2951,6 +3085,44 @@ class DataSkills(unittest.TestCase):
         m = self.load(k, "Typo", {"kit": ">=0.3", "scenes": [{"key": "x"}]})
         self.assertFalse(m.enabled)
         self.assertNotIn("0.3", m.warnings[0])
+
+    def test_a_skill_naming_a_missing_status_is_left_out(self):
+        # at start-up the game's statuses are known: a skill giving (or waiting on) one that isn't there is left out
+        # with a notice, instead of failing when it's used, after its cost is paid
+        k, store = self.game()
+        store.orgasm_status = _GameStatus("orgasm", "debuff", {}, 1)
+        m = self.load(k, "Gone", {"skills": [
+            {"key": "gone_a", "menu": "willpower", "cost": 0, "cost_type": "willpower", "target": "none",
+             "does": [{"add": {"stamina": 1}, "give_status": "gone_lost"}]},
+            {"key": "gone_b", "menu": "willpower", "cost": 0, "cost_type": "willpower", "target": "none",
+             "does": [{"add": {"stamina": 1}, "give_status": "orgasm"}]}]})
+        self.assertNotIn("gone_a", k["SCMK_SKILLS"])
+        self.assertIn("gone_b", k["SCMK_SKILLS"])
+        self.assertEqual(len(m.warnings), 1)
+        self.assertTrue(m.enabled)
+
+    def test_a_bad_entry_doesnt_stop_the_others(self):
+        # an error while making one status or skill at start-up: logged, a notice, the rest made, the game goes on
+        k, store = self.game()
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "Mixed"))
+        data = {"statuses": [{"key": "mixed_bad", "icon": "debuff", "turns": 1},
+                             {"key": "mixed_good", "icon": "debuff", "turns": 1}],
+                "skills": [{"key": "mixed_word", "menu": "willpower", "cost": 0, "cost_type": "willpower",
+                            "target": "none", "does": [{"add": {"stamina": 1}}]}]}
+        _write(os.path.join(tmp, "Mixed", "scmk.json"), json.dumps(data).encode("utf-8"))
+        m = k["_scmk_data_load"]("Mixed", {"path": os.path.join(tmp, "Mixed"), "version": "1.0", "name": "Mixed"})
+        real = m.status
+
+        def status(key, *a, **kw):
+            if key == "mixed_bad":
+                raise RuntimeError("boom")
+            return real(key, *a, **kw)
+        m.status = status
+        k["_scmk_data_make_battle"]()                                     # no exception out of it
+        self.assertIn("mixed_good", k["SCMK_STATUSES"])
+        self.assertIn("mixed_word", k["SCMK_SKILLS"])
+        self.assertEqual(len(m.warnings), 1)
 
     def test_two_data_mods_each_use_their_own(self):
         # each skill and status runs with its own mod (its settings, its log), whichever data mod loaded last

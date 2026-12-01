@@ -715,6 +715,6 @@ The same as `renpy.pause`, but never made shorter by the player's "long pauses" 
 
 _From `SCModKit/scmk_70_datamods.rpy`._
 
-### `scmk.json_check(text, known_events=None) -> (data, errors)`
+### `scmk.json_check(text, known_events=None, known_statuses=None) -> (data, errors)`
 
-Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)
+Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. With `known_statuses` (all status keys there are, like `scmk_known_statuses()` in the game), a status named but not there is a mistake too. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)

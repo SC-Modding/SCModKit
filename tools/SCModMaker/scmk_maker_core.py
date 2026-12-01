@@ -24,15 +24,8 @@ LANGS = ["en", "ru", "de", "fr", "es", "zh-Hans"]
 TARGETS = ["stamina", "energy", "willpower", "arousal", "corruption", "fatigue", "momentum",
            "max_stamina", "max_energy", "max_willpower", "game.day"]
 OPS = ["add", "sub", "set", "mult"]
-SKILLS_KIT = (0, 7, 2)          # the kit that has "statuses" and "skills" in scmk.json
-
-
-def _vtuple(v):
-    out = []
-    for part in v.strip().split("."):
-        digits = "".join(c for c in part if c.isdigit())
-        out.append(int(digits) if digits else 0)
-    return tuple(out)
+# a new skill's form starts with these; no "target": it comes from the changes, as in the in-game form
+SKILL_FORM_DEFAULTS = {"menu": "willpower", "cost": 20, "cost_type": "willpower", "how1": "sub", "what1": "enemy.arousal"}
 
 
 def _read(path):
@@ -76,8 +69,10 @@ def _form(name):
     return checker()["ns"][name]
 
 
-def check_text(text):
-    data, errors = checker()["check"](text)
+def check_text(text, **kw):
+    """The kit's checker. own_prefix="<id>_": a status key of this mod named but not in the file is a mistake
+    (the app can't see the game's statuses, which the in-game check also knows)."""
+    data, errors = checker()["check"](text, **kw)
     return data, errors
 
 
@@ -133,16 +128,14 @@ class Mod(object):
             out[k] = v
         if out.get("statuses") or out.get("skills"):
             # they came in kit 0.7.2: an older kit gets "needs SC Mod Kit 0.7.2" instead of a mistake
-            kit = out.get("kit")
-            if not isinstance(kit, str) or (kit.startswith(">=") and _vtuple(kit[2:]) < SKILLS_KIT):
-                out["kit"] = ">=" + ".".join(str(n) for n in SKILLS_KIT)
+            out["kit"] = _form("scmk_form_kit_need")(out.get("kit"))
         return out
 
     def json_text(self):
         return json.dumps(self.clean(), ensure_ascii=False, indent=2) + "\n"
 
     def check(self):
-        return check_text(self.json_text())[1]
+        return check_text(self.json_text(), own_prefix=_form("scmk_form_prefix")(self.id))[1]
 
     def save(self):
         _write(os.path.join(self.folder, "mod.json"), json.dumps(self.info, ensure_ascii=False, indent=2) + "\n")
@@ -203,12 +196,12 @@ def rule_words(r):
 
 
 # ---- statuses and skills (the forms are the kit's, so the in-game form writes the same) -------
-def status_from_form(f, mod_id, old=None):
-    return _form("scmk_form_status")(f, mod_id, old)
+def status_from_form(f, mod_id, old=None, taken=()):
+    return _form("scmk_form_status")(f, mod_id, old, taken)
 
 
-def skill_from_form(f, mod_id, old=None):
-    return _form("scmk_form_skill")(f, mod_id, old)
+def skill_from_form(f, mod_id, old=None, taken=()):
+    return _form("scmk_form_skill")(f, mod_id, old, taken)
 
 
 def status_form_values(st):

@@ -23,8 +23,8 @@
 # Mod Maker app and the self-tests use the very same one.
 
 ## api-section: Data mods (scmk.json)
-## api: scmk.json_check(text, known_events=None) -> (data, errors)
-## Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)
+## api: scmk.json_check(text, known_events=None, known_statuses=None) -> (data, errors)
+## Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. With `known_statuses` (all status keys there are, like `scmk_known_statuses()` in the game), a status named but not there is a mistake too. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)
 
 init -900 python:
 
@@ -105,7 +105,9 @@ init -900 python:
                 out.append("\"{}\" goes from 0 to 1".format(k))
         return out
 
-    def scmk_json_check(text, known_events=None):
+    def scmk_json_check(text, known_events=None, known_statuses=None, own_prefix=None):
+        # known_statuses: every status key the game and the other mods have (in the game); own_prefix: this mod's
+        # "<id>_" (the desktop app, which can't see the game): a status key named but not there is a mistake
         events = tuple(known_events or SCMK_DATA_EVENTS)
         errors = []
         try:
@@ -188,8 +190,8 @@ init -900 python:
             if "show_if" in it and not (isinstance(it["show_if"], str) and it["show_if"].lstrip("!") in keys):
                 err(where, "\"show_if\" names a toggle above it (\"!name\" for: while it is off)", '"show_if"')
 
-        def check_effects(where, r, need_one=False):
-            # the changes a rule, a skill's "does" or a status's "every_turn" makes
+        def check_effects(where, r, need_one=False, on_her=False):
+            # the changes a rule, a skill's "does" or a status's "every_turn" (on_her: no enemy, no scene) makes
             if not isinstance(r, _scmk_bdict):
                 err(where, "the changes are { ... }, like {\"add\": {\"stamina\": 5}}")
                 return
@@ -207,6 +209,9 @@ init -900 python:
                     for target, v in r[e].items():
                         if not (isinstance(target, str) and target.replace("_", "").replace(".", "").isalnum()):
                             err(where, "\"{}\": what to change is a name like \"stamina\", \"enemy.arousal\" or \"game.day\"".format(target))
+                        if on_her and isinstance(target, str) and target.startswith("enemy."):
+                            err(where, "\"{}\": a status changes the one who has it (or \"game.\"), not the enemy".format(target),
+                                '"{}"'.format(target))
                         if isinstance(v, str) and v.startswith("$"):
                             check_key_ref(where, v[1:])
                         elif not _scmk_is_num(v) and not (e == "set" and isinstance(v, (bool, str))):
@@ -217,7 +222,9 @@ init -900 python:
                     err(where, "\"give_status\" is a status key like \"orgasm\", or a list of them")
             if "notify" in r and not _scmk_is_text(r["notify"]):
                 err(where, "\"notify\" is a text, or a text per language")
-            if "start_scene" in r and not isinstance(r["start_scene"], str):
+            if on_her and "start_scene" in r:
+                err(where, "\"start_scene\" isn't for a status (a rule can start a scene)", '"start_scene"')
+            elif "start_scene" in r and not isinstance(r["start_scene"], str):
                 err(where, "\"start_scene\" is one of the game's sex events, like \"vaginal\" (it starts only when the heroine is down)")
 
         def check_key_ref(where, ref, needle=None):
@@ -315,8 +322,14 @@ init -900 python:
                 err(part, "must be a list: [ {...}, {...} ]", '"{}"'.format(part))
                 return []
             out = []
+            seen = set()
             for n, it in enumerate(items, 1):
                 where = "{}, {} {}".format(part, {"statuses": "status", "skills": "skill"}[part], n)
+                if isinstance(it, _scmk_bdict) and isinstance(it.get("key"), str):
+                    if it["key"] in seen:
+                        err(where, "the key \"{}\" is twice in this file: give each one its own".format(it["key"]),
+                            '"key": "{}"'.format(it["key"]))
+                    seen.add(it["key"])
                 if not isinstance(it, _scmk_bdict):
                     err(where, "each one is { ... }")
                     continue
@@ -345,7 +358,11 @@ init -900 python:
             if "stats" in st and not (isinstance(st["stats"], _scmk_bdict) and all(_scmk_is_num(v) for v in st["stats"].values())):
                 err(where, "\"stats\" looks like {\"_evade_modifier\": 0.1} (the game's stat names)", needle)
             if "every_turn" in st:
-                check_effects(where + ", every_turn", st["every_turn"])
+                check_effects(where + ", every_turn", st["every_turn"], need_one=True, on_her=True)
+            if "infinite" in st and not isinstance(st["infinite"], bool):
+                err(where, "\"infinite\" is true or false", needle)
+            if "group" in st and not isinstance(st["group"], str):
+                err(where, "\"group\" is a name in \"double quotes\"", needle)
 
         for where, needle, sk in check_list("skills", SCMK_DATA_SKILL, ("key", "menu", "cost", "cost_type", "target", "does")):
             if "menu" in sk and sk["menu"] not in ("willpower", "stamina"):
@@ -366,6 +383,35 @@ init -900 python:
                 else:
                     for i, block in enumerate(does, 1):
                         check_effects("{}, does {}".format(where, i), block, need_one=True)
+
+        # the statuses named in skills, statuses and rules: this file's, or (when it can be known) the game's
+        if known_statuses is not None or own_prefix:
+            mine = set(e.get("key") for e in data.get("statuses") or [] if isinstance(e, _scmk_bdict))
+
+            def named(where, g):
+                for k in ([g] if isinstance(g, str) else g if isinstance(g, _scmk_blist) else []):
+                    if not isinstance(k, str) or k in mine:
+                        continue
+                    if known_statuses is not None and k not in known_statuses:
+                        err(where, "there is no status \"{}\" in this file or the game".format(k), '"{}"'.format(k))
+                    elif known_statuses is None and k.startswith(own_prefix):
+                        err(where, "there is no status \"{}\" in this file".format(k), '"{}"'.format(k))
+            blocks = []
+            for n, r in enumerate(data.get("rules") or [], 1):
+                blocks.append(("rules, rule {}".format(n), r))
+            for part, word, ch in (("statuses", "status", "every_turn"), ("skills", "skill", "does")):
+                for n, e in enumerate(data.get(part) or [], 1):
+                    if not isinstance(e, _scmk_bdict):
+                        continue
+                    where = "{}, {} {}".format(part, word, n)
+                    if part == "skills":
+                        named(where, e.get("not_while"))
+                    b = e.get(ch)
+                    for x in ([b] if isinstance(b, _scmk_bdict) else b if isinstance(b, _scmk_blist) else []):
+                        blocks.append((where, x))
+            for where, b in blocks:
+                if isinstance(b, _scmk_bdict):
+                    named(where, b.get("give_status"))
         return data, errors
     # ---- the Mod Maker's forms ---------------------------------------------------
     # The desktop app (tools/SCModMaker) and the in-game form make statuses and skills from a form's answers
@@ -377,14 +423,50 @@ init -900 python:
     SCMK_FORM_OPS = ("add", "sub", "set", "mult")
     _SCMK_FORM_NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_"
 
-    def scmk_form_key(mod_id, name, key=""):
-        # the key as typed, or the mod's name and the entry's name: "mymod_calming_word"
+    def scmk_form_prefix(mod_id):
+        # "MyMod" -> "mymod_": what this mod's keys start with
+        return "".join(c if c in _SCMK_FORM_NAME_CHARS else "_" for c in mod_id.lower()) + "_"
+
+    def scmk_form_key(mod_id, name, key="", taken=(), kind="new"):
+        # the key as typed, or the mod's name and the entry's name: "mymod_calming_word". A name with no Latin
+        # letters gives "mymod_<kind>"; a made key another entry has gets _2, _3 ...
         key = (key or "").strip()
         if key:
             return key
-        prefix = "".join(c if c in _SCMK_FORM_NAME_CHARS else "_" for c in mod_id.lower())
+        prefix = scmk_form_prefix(mod_id)[:-1]
         slug = "_".join("".join(c if c in _SCMK_FORM_NAME_CHARS else " " for c in (name or "").lower()).split())
-        return prefix + "_" + (slug or "new")
+        base = prefix + "_" + (slug or kind)
+        out, n = base, 1
+        while out in taken:
+            n += 1
+            out = "{}_{}".format(base, n)
+        return out
+
+    def _scmk_form_vt(v):
+        out = []
+        for part in str(v).strip().split("."):
+            digits = "".join(c for c in part if c.isdigit())
+            out.append(int(digits) if digits else 0)
+        while len(out) > 1 and out[-1] == 0:
+            out.pop()
+        return tuple(out)
+
+    def scmk_form_kit_need(spec, need="0.7.2"):
+        # a mod's "kit" with its lowest version raised to `need` (skills and statuses came in 0.7.2); an upper
+        # bound stays: ">=0.6.8,<1" -> ">=0.7.2,<1", "0.6.8" -> ">=0.7.2", ">=0.8" stays
+        parts = [p.strip() for p in str(spec or "").split(",") if p.strip()]
+        out, low = [], False
+        for p in parts:
+            op = next((o for o in (">=", "<=", "==", "!=", ">", "<") if p.startswith(o)), "")
+            ver = p[len(op):].strip()
+            if op in ("", ">=", ">", "=="):
+                low = True
+                out.append(">=" + need if _scmk_form_vt(ver) < _scmk_form_vt(need) else (p if op else ">=" + ver))
+            else:
+                out.append(p)
+        if not low:
+            out.insert(0, ">=" + need)
+        return ",".join(out)
 
     def _scmk_form_en(v):
         if isinstance(v, _scmk_bdict):
@@ -490,12 +572,12 @@ init -900 python:
                 out[k] = v
         return out
 
-    def scmk_form_status(f, mod_id, old=None):
+    def scmk_form_status(f, mod_id, old=None, taken=()):
         # a status from the form's answers: key, name, text, icon, turns, infinite, battle_only, group, short,
         # stats ("_evade_modifier=0.1; ..."), how1/what1/by1 and how2.. (what it does every turn)
         old = old or {}
         v = _scmk_bdict((k, old.get(k)) for k in SCMK_DATA_STATUS)
-        v["key"] = scmk_form_key(mod_id, f.get("name"), f.get("key", old.get("key")))
+        v["key"] = scmk_form_key(mod_id, f.get("name"), f.get("key", old.get("key")), taken, "status")
         if "icon" in f:
             v["icon"] = (f.get("icon") or "").strip() or "debuff"
         if "turns" in f or "infinite" in f:
@@ -520,12 +602,12 @@ init -900 python:
         _scmk_form_texts(f, old, v, None)
         return _scmk_form_entry(SCMK_DATA_STATUS, v, old)
 
-    def scmk_form_skill(f, mod_id, old=None):
+    def scmk_form_skill(f, mod_id, old=None, taken=()):
         # a skill from the form's answers: key, name, text, menu, cost, cost_type, target, cutin, icon, not_while,
         # how1/what1/by1 .. how3 and give (what it does), message
         old = old or {}
         v = _scmk_bdict((k, old.get(k)) for k in SCMK_DATA_SKILL)
-        v["key"] = scmk_form_key(mod_id, f.get("name"), f.get("key", old.get("key")))
+        v["key"] = scmk_form_key(mod_id, f.get("name"), f.get("key", old.get("key")), taken, "skill")
         for k in ("menu", "cost_type", "target", "cutin", "icon", "not_while"):
             if k in f:
                 v[k] = (f.get(k) or "").strip() or None
@@ -603,7 +685,8 @@ init -900 python:
 
 init -900 python:
 
-    SCMKKit.json_check = lambda self, text, known_events=None: scmk_json_check(text, known_events)
+    SCMKKit.json_check = (lambda self, text, known_events=None, known_statuses=None:
+                          scmk_json_check(text, known_events, known_statuses))
     SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None, "battle": []}
 
     def _scmk_data_text(v):
@@ -626,17 +709,25 @@ init -900 python:
             return m.get(v[1:])
         return v
 
-    def _scmk_data_status(key):
-        reg = globals().get("SCMK_STATUSES", {}).get(key)
-        if reg is not None:
-            return reg["status"]                        # a mod's own status (scmk.json "statuses" or MOD.status)
-        if SCMK_DATA["status_cache"] is None:
+    def _scmk_game_statuses(fresh=False):
+        # {key: status} of the game's own statuses (found once, after the game has made them; fresh: look again)
+        if fresh or SCMK_DATA["status_cache"] is None:
             found = {}
             for name, v in list(renpy.store.__dict__.items()):
                 if "Status" in type(v).__name__ and isinstance(getattr(v, "key", None), str):
                     found.setdefault(v.key, v)
             SCMK_DATA["status_cache"] = found
-        s = SCMK_DATA["status_cache"].get(key)
+        return SCMK_DATA["status_cache"]
+
+    def scmk_known_statuses():
+        # every status key there is now: the game's and every mod's
+        return set(_scmk_game_statuses(fresh=True)) | set(globals().get("SCMK_STATUSES", {}))
+
+    def _scmk_data_status(key):
+        reg = globals().get("SCMK_STATUSES", {}).get(key)
+        if reg is not None:
+            return reg["status"]                        # a mod's own status (scmk.json "statuses" or MOD.status)
+        s = _scmk_game_statuses().get(key)
         if s is None:
             raise ValueError("there is no status with the key {!r} in this game (see the game index)".format(key))
         return s
@@ -827,46 +918,69 @@ init -900 python:
         # a picture of the mod (under assets/<folder>/), or one of the game's icon names as it is
         return "assets/{}/{}".format(folder, name.lstrip("/")) if "." in name else name
 
-    def _scmk_data_make_battle():
-        # the data mods' statuses, then their skills, as MOD.status / MOD.skill make them
-        for m, folder, data in SCMK_DATA["battle"]:
-            if not m.enabled:
-                continue
-            for st in data.get("statuses", []):
-                key = st["key"]
-                texts = {}
-                for field, text_key in (("tooltip", "status." + key), ("short", "status." + key + "_abbreviation")):
-                    if field in st:
-                        for lang, t in (st[field].items() if isinstance(st[field], _scmk_bdict) else [("en", st[field])]):
-                            texts.setdefault(lang, {})[text_key] = t
-                m.add_text(texts)
-                block = st.get("every_turn")
-                every = (lambda e, b=block, m=m: _scmk_data_effects(m, b, who=e.who)) if block else None   # m=m: this mod's, not the loop's last
-                tags = [getattr(renpy.store, "STATUS_TAG_BATTLE", "battle")] if st.get("battle_only") else []
-                m.status(key, icon=_scmk_data_asset(folder, st["icon"]), duration=st.get("turns", 1),
-                         stats=st.get("stats"), every_turn=every, group=st.get("group"), tags=tags,
-                         infinite=bool(st.get("infinite")))
-            for sk in data.get("skills", []):
-                key = sk["key"]
-                texts = {}
-                for field, text_key in (("name", "skill." + key + "_text"), ("tooltip", "skill." + key + "_tooltip")):
-                    if field in sk:
-                        for lang, t in (sk[field].items() if isinstance(sk[field], _scmk_bdict) else [("en", sk[field])]):
-                            texts.setdefault(lang, {})[text_key] = t
-                m.add_text(texts)
-                does = sk["does"] if isinstance(sk["does"], _scmk_blist) else [sk["does"]]
+    def _scmk_data_texts(m, entry, fields):
+        texts = {}
+        for field, text_key in fields:
+            if field in entry:
+                for lang, t in (entry[field].items() if isinstance(entry[field], _scmk_bdict) else [("en", entry[field])]):
+                    texts.setdefault(lang, {})[text_key] = t
+        m.add_text(texts)
 
-                def run(e, does=does, message=sk.get("message"), m=m):     # m=m: this mod's, not the loop's last
-                    for block in does:
-                        _scmk_data_effects(m, block, enemy=e.enemy)
-                    if message is not None:
-                        e.message(_scmk_data_text(message))
-                run.__name__ = "skill_" + key
-                not_while = sk.get("not_while")
-                cond = (lambda hero, em, k=not_while: not scmk.status.has("hero", k)) if not_while else None
-                m.skill(key, menu=sk["menu"], cost=sk["cost"], cost_type=sk["cost_type"], target=sk["target"], run=run,
-                        cutin=_scmk_data_asset(folder, sk["cutin"]) if sk.get("cutin") else None, condition=cond,
-                        icon=_scmk_data_asset(folder, sk["icon"]) if sk.get("icon") else None)
+    def _scmk_data_make_status(m, folder, st):
+        key = st["key"]
+        _scmk_data_texts(m, st, (("tooltip", "status." + key), ("short", "status." + key + "_abbreviation")))
+        block = st.get("every_turn")
+        every = (lambda e, b=block, m=m: _scmk_data_effects(m, b, who=e.who)) if block else None   # m=m: this mod's, not the loop's last
+        tags = [getattr(renpy.store, "STATUS_TAG_BATTLE", "battle")] if st.get("battle_only") else []
+        m.status(key, icon=_scmk_data_asset(folder, st["icon"]), duration=st.get("turns", 1),
+                 stats=st.get("stats"), every_turn=every, group=st.get("group"), tags=tags,
+                 infinite=bool(st.get("infinite")))
+
+    def _scmk_data_make_skill(m, folder, sk, known):
+        key = sk["key"]
+        does = sk["does"] if isinstance(sk["does"], _scmk_blist) else [sk["does"]]
+        named = [sk.get("not_while")] + [g for b in does if isinstance(b, _scmk_bdict)
+                                         for g in ([b.get("give_status")] if isinstance(b.get("give_status"), str)
+                                                   else b.get("give_status") or [])]
+        missing = [n for n in named if n and n not in known]
+        if missing:
+            m.log("skill {} left out: there is no status {} in this game or its mods".format(key, ", ".join(missing)))
+            m.warn(scmk_t("w_part_off", log=m._log_name()))
+            return
+        _scmk_data_texts(m, sk, (("name", "skill." + key + "_text"), ("tooltip", "skill." + key + "_tooltip")))
+
+        def run(e, does=does, message=sk.get("message"), m=m):     # m=m: this mod's, not the loop's last
+            for block in does:
+                _scmk_data_effects(m, block, enemy=e.enemy)
+            if message is not None:
+                e.message(_scmk_data_text(message))
+        run.__name__ = "skill_" + key
+        not_while = sk.get("not_while")
+        cond = (lambda hero, em, k=not_while: not scmk.status.has("hero", k)) if not_while else None
+        m.skill(key, menu=sk["menu"], cost=sk["cost"], cost_type=sk["cost_type"], target=sk["target"], run=run,
+                cutin=_scmk_data_asset(folder, sk["cutin"]) if sk.get("cutin") else None, condition=cond,
+                icon=_scmk_data_asset(folder, sk["icon"]) if sk.get("icon") else None)
+
+    def _scmk_data_make_one(m, what, make, *args):
+        # one status or skill; an error leaves that one out with a notice, never stops the game from starting
+        try:
+            make(m, *args)
+        except Exception as e:
+            m.log("{} could not be made: {}".format(what, e))
+            m.log(_scmk_traceback.format_exc())
+            m.warn(scmk_t("w_part_off", log=m._log_name()))
+
+    def _scmk_data_make_battle():
+        # every data mod's statuses first (a skill may give another mod's), then their skills
+        for m, folder, data in SCMK_DATA["battle"]:
+            if m.enabled:
+                for st in data.get("statuses", []):
+                    _scmk_data_make_one(m, "status " + str(st.get("key")), _scmk_data_make_status, folder, st)
+        known = scmk_known_statuses()
+        for m, folder, data in SCMK_DATA["battle"]:
+            if m.enabled:
+                for sk in data.get("skills", []):
+                    _scmk_data_make_one(m, "skill " + str(sk.get("key")), _scmk_data_make_skill, folder, sk, known)
 
     def _scmk_data_scan():
         import os as _o

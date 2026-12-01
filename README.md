@@ -2,6 +2,8 @@
 
 The first mod to install for Saintly Corruption, and the base to build mods on.
 
+Fan-made and unofficial: not made or endorsed by the game's creator. It contains none of the game's files or art.
+
 - **For players:** help when a mod has an error (it names the mod and saves your game first), bug reports for the game's creator (made by the kit, or with Shift + F12; they say first when a mod or an old save may be the cause), autosaves on the map and after sleeping, quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, more memory for pictures (or Auto, by the PC), a lighter map that no longer keeps a CPU core busy, and a line on how the game runs (also in bug reports). One options window for every mod built on the kit, keys that don't clash. See [docs/PLAYERS.md](docs/PLAYERS.md).
 - **For people who don't code:** make mods with one small text file, `scmk.json`: settings, rules ("after an orgasm, she gets stamina back"), the game's numbers, its texts and pictures. Or click them together in the Mod Maker, in the game or on your desktop.
 - **For programmers:** events, hooks that chain (methods, static and class methods, properties), screens you can attach or replace, keys, settings, save data that never breaks a save, logs and an error guard, a reference built from the code, a game index of your copy of the game, and a test runner.
@@ -11,7 +13,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
 ## Download and help
 - **Download:** [Releases](https://github.com/SC-Modding/SCModKit/releases). Players take `SCModKit-<version>-wip.zip`; modders take the `-modder` zip (this repo plus `SCModMaker.exe`). The "Source code" files GitHub adds are not the mod.
 - **A problem with the kit, or an idea for it:** [Issues](https://github.com/SC-Modding/SCModKit/issues). A problem with the game itself goes to the game's bug report channel, with the kit's report from the `bug_reports` folder.
-- **Want to help:** [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Want to help:** [CONTRIBUTING.md](CONTRIBUTING.md). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md); a security problem goes privately, see [SECURITY.md](SECURITY.md).
 
 ## In this repo
 - `SCModKit/`: the mod players install (`mods\SCModKit`)
@@ -38,7 +40,7 @@ The first mod to install for Saintly Corruption, and the base to build mods on.
   - `scmk_docs.py`: builds the reference from the code; `scmk_maker_sync.py`: copies the no-code templates into the kit
 
 ## Status
-0.7.4, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, stats that survive game updates, battle helpers and events, mods offering functions to each other, statuses and skills of your own (with code, in scmk.json, or with the Mod Maker's forms), the game's sex events from a mod (which ones enemies pick, other pictures in them), the reference. Gallery Motion 1.3.4 runs fully on it, and Battle Motion 0.2.0 (Gallery Motion's motion outside the gallery, with its cum and a switch to keep the close-up up) is the first mod built on another mod through it. Seven tutorials, the last a battle skill without code. Next: whole new scenes of your own (0.8), then a skeletal animation player in the kit.
+0.8.1, a work-in-progress test build (about half of what 1.0.0 will have): the Game page, mods without code, the Mod Maker (with machine translation), events, hooks on anything, windows, HUDs and widgets without screen language, game images by name, the gallery, mod descriptions in the player's language, stats that survive game updates, battle helpers and events, mods offering functions to each other, statuses and skills of your own (with code, in scmk.json, or with the Mod Maker's forms), the game's sex events from a mod (which ones enemies pick, other pictures in them), the reference. Gallery Motion 1.3.4 runs fully on it, and Battle Motion 0.2.0 (Gallery Motion's motion outside the gallery, with its cum and a switch to keep the close-up up) is the first mod built on another mod through it. Seven tutorials, the last a battle skill without code. Next, in 0.8: a skeletal animation player in the kit, with Gallery Motion and Battle Motion moving onto it (SC Motion, a new mod, holds the scenes' motion); then whole new scenes of your own.
 
 ## License
 [MIT](LICENSE): use it, change it, build on it, keep the notice. The templates and examples are [MIT No Attribution](template/LICENSE): copy them into your own mod under any license, no notice needed. Neither covers Saintly Corruption, its code or its art, nor the screenshots of the game in `docs/img`.

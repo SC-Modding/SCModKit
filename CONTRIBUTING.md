@@ -22,3 +22,16 @@ Open an issue and pick **Feature request**. Say which mods would use it. A featu
 - Say in the pull request how you tested it: which tests, and what you did in the game.
 
 By sending code you agree that it's under the kit's [MIT license](LICENSE).
+
+## What the repo never takes
+- **The game's art or files**, whole, cut, edited or packed: pictures, sounds, scripts, archives. Mods made with the
+  kit change the game's pictures by reference (a picture of yours in its place, or an edit made while it loads).
+- **Anything that unlocks or copies the game's paid content**, or names it. The kit's lock exists to keep paid
+  content gated, never to open it.
+- **Sexually explicit images**, in files, issues or pull requests: GitHub doesn't allow them. Describe what you see
+  in words, or use a non-explicit screen.
+- **Code you may not share**: another mod's code needs its author's license or permission.
+- **Secrets**: keys, passwords, tokens, personal details.
+
+Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md). Security problems go privately, as
+[SECURITY.md](SECURITY.md) says.
