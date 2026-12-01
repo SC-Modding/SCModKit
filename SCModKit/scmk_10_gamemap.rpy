@@ -43,6 +43,9 @@ init -900 python:
             "mod_support.description": "mod descriptions in the player's language in Modifications",
             "EventManager.configure_event_scene": "the sex_start event",
             "EventManager.clean_scene_setup": "the sex_end event",
+            "Status": "MOD.status (mods' own statuses)",
+            "StatusInterface.check_status": "a mod status's every_turn",
+            "Translate.get_value": "mods' status names and tooltips",
         },
         # values the game defines when it starts
         "store": {
@@ -52,6 +55,8 @@ init -900 python:
             "translation": "texts in the game's languages",
             "mod_support": "the mods list, load order, switching mods on and off",
             "FONT_TEXT_ANY": "the game's fonts in every language: the kit window, the start warning in Chinese",
+            "PRE_ACTION_CALC": "MOD.status with when='pre'",
+            "POST_ACTION_CALC": "MOD.status with when='post' (the default)",
         },
         # values that only exist in a running game: listed, not checked at start
         "runtime": {
@@ -68,6 +73,7 @@ init -900 python:
         "file": {
             "images/interface/chuch_menu/container.png": "the kit window's background (a flat color without it)",
             "sound/background/main_menu_splashscreen.ogg": "the music of the kit's copy of the start warning",
+            "images/interface/status/debuff.png": "MOD.status: the game's status icons are here, mods' icons are added here",
         },
     }
 
@@ -89,6 +95,9 @@ init -900 python:
     SCMK_GAME_SLOTS = (1, 50)                          # the game's save list: page 1, slots 1 to 50
     SCMK_BTN_POS = (755, 818)                          # in Modifications: right of "Enabled: N of M", inside the list
     SCMK_BTN_SIZE = (200, 50)
+    SCMK_STATUS_CLASS = "Status"                       # MOD.status makes one of these
+    SCMK_STATUS_ICONS = "images/interface/status/"     # the status_icon screen shows <here><icon>.png
+    SCMK_STATUS_TEXTS = "ui.statuses."                 # a status's name/tooltip is <here><key>, short name <key>_abbreviation
 
     # scmk.stats: when the game renames one of the heroine's or the enemies' numbers, add
     # "the name mods use": ("the game's new name", ...) here, and mods keep working

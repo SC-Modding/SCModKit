@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.6 (2026-12-01, tagged, no download)
+
+**For programmers**
+- Statuses of your own: `MOD.status(key, icon, duration, stats=None, every_turn=None, group=None, tags=(),
+  infinite=False, skips_turn=False, when="post")` makes the game's own kind of status, so the game shows its icon
+  and tooltip, counts its turns and applies its stats. The icon can be your own picture (the kit shows it in the
+  game's status row) or one of the game's. Texts `status.<key>` and `status.<key>_abbreviation` in your mod's
+  texts. `every_turn(e)` runs once a turn at the game's own tick and the heroine still acts; `skips_turn=True`
+  makes a status like the game's stun. A key the game or another mod already has gets a plain warning.
+  [Statuses](docs/code/API.md#statuses).
+- `scmk.status.give(who, status, refresh=True)`, `take(who, key)` and `has(who, key)`, for the mods' statuses and
+  the game's. Unlike the game, `give` puts a status that is already on back to its full duration.
+- A save with a status of a mod that is no longer installed loads with that status taken off (its icon and texts
+  went with the mod).
+- File swaps (`MOD.swap_file`) of a path the game doesn't have now count as there for `renpy.loadable`.
+- The game names they rely on are in scmk_10_gamemap.rpy and the start-up check (34 names).
+- Tests: 121.
+
 ## 0.6.5 (test build, 2026-12-01)
 The download for Battle Motion 0.2.0. The kit's code is the same as 0.6.4.
 

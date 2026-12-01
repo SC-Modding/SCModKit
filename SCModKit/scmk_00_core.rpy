@@ -95,7 +95,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.6.5"
+    SCMK_VERSION = "0.6.6"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 

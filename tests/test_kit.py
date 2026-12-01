@@ -7,6 +7,7 @@ stand-ins for Ren'Py, and test the tools. They cover what can be checked without
 registration, warnings in plain words, hooks, keys, texts, the lock, file swaps, save data, archives,
 the update check and the new-mod generator. The window and the game itself are tested with tools/scmk_test.
 """
+import copy
 import io
 import json
 import os
@@ -1725,9 +1726,11 @@ class GameNames(unittest.TestCase):
                 pass
         store = r.store
         for n in ("REPLAY_MENU_DATA", "MOD_MENU_ART", "NOT_FOUND_TRANSLATE", "translation", "mod_support", "FONT_TEXT_ANY",
-                  "start_battle_encounter", "star_move", "Translate", "Hero", "EventManager"):
+                  "start_battle_encounter", "star_move", "Translate", "Hero", "EventManager", "Status", "StatusInterface",
+                  "PRE_ACTION_CALC", "POST_ACTION_CALC"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
-                                                  "configure_event_scene": 1, "clean_scene_setup": 1}))
+                                                  "configure_event_scene": 1, "clean_scene_setup": 1,
+                                                  "check_status": 1, "get_value": 1}))
         store.Game = Game                                   # no is_normal_difficulty
         missing = k["scmk_game_check"]()
         self.assertEqual(sorted((a, b) for a, b, _ in missing),
@@ -2171,6 +2174,195 @@ class Battle(unittest.TestCase):
         self.assertEqual(len(m.warnings), 1)
         names = [n for kind, n, _ in k["scmk_game_check"]() if kind == "function"]
         self.assertIn("EventManager.configure_event_scene", names)
+
+
+class _GameStatus(object):
+    # the game's Status (models/status.rpy): equal by key
+    def __init__(self, key, icon, stats, duration, is_infinite=False, status_label="", time_for_calc="pre",
+                 group=None, tags=None):
+        self.key, self.icon, self.stats, self.duration = key, icon, stats, duration
+        self.is_infinite, self.status_label, self.time_for_calc = is_infinite, status_label, time_for_calc
+        self.group, self.tags = group, tags or []
+
+    def __eq__(self, other):
+        return self.key == other.key
+
+    def __hash__(self):
+        return hash(self.key)
+
+
+class _GameStatusInterface(object):
+    # the game's StatusInterface: apply keeps a status already on as it is, a tick counts down at its own time
+    def remove_status(self, status):
+        if status in self.statuses:
+            self.statuses.remove(status)
+
+    def get_status(self, key):
+        return next((s for s in self.statuses if s.key == key), None)
+
+    def check_status(self, time_for_calc="pre"):
+        keep = []
+        for s in self.statuses:
+            if s.is_infinite or s.time_for_calc != time_for_calc:
+                keep.append(s)
+            else:
+                s.duration -= 1
+                if s.duration > 0:
+                    keep.append(s)
+        self.statuses = keep
+
+    def get_status_label(self):
+        for s in self.statuses:
+            if s.status_label:
+                return s.status_label
+
+    def apply_status(self, status):
+        on = self.get_status(status.key)
+        if on is not None:
+            return on
+        for s in list(self.statuses):
+            if status.group and status.group == s.group:
+                self.remove_status(s)
+        on = copy.copy(status)
+        on.tags = list(status.tags)
+        self.statuses.append(on)
+        return on
+
+
+class _GameTranslate(object):
+    def __init__(self):
+        self.d = {"ui.statuses.stun": "Stunned"}
+
+    def get_value(self, key, rand=False):
+        return self.d.get(key, "Translation not found")
+
+
+class Statuses(unittest.TestCase):
+    def kit(self, files=None, game=True):
+        k = load_kit(files=files)
+        store = k["store"]
+        if game:
+            # fresh classes for each test: the kit hooks their methods
+            store.Status = _GameStatus
+            store.StatusInterface = type("StatusInterface", (_GameStatusInterface,), {})
+            store.Translate = type("Translate", (_GameTranslate,), {})
+            store.translation = store.Translate()
+            store.PRE_ACTION_CALC, store.POST_ACTION_CALC = "pre", "post"
+            Hero = type("Hero", (store.StatusInterface,), {})
+            store.Hero = Hero
+            store.hero = Hero()
+            store.hero.statuses = []
+        return k, store
+
+    def tick(self, who):
+        # one turn of the heroine: the game ticks "post", then "pre" (main_event.before_hero_action)
+        who.check_status("post")
+        who.check_status("pre")
+
+    def test_give_refreshes_unlike_the_game(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        calm = m.status("calm", icon="debuff", duration=3)
+        status = k["scmk"].status
+        on = status.give("hero", calm)
+        self.assertEqual(on.duration, 3)
+        self.tick(store.hero)
+        self.tick(store.hero)
+        self.assertEqual(store.hero.get_status("calm").duration, 1)
+        status.give("hero", calm)                                    # refresh=True: back to 3
+        self.assertEqual(store.hero.get_status("calm").duration, 3)
+        self.tick(store.hero)
+        self.tick(store.hero)
+        status.give("hero", calm, refresh=False)                     # the game's way: stays at 1
+        self.assertEqual(store.hero.get_status("calm").duration, 1)
+        self.assertEqual(len(store.hero.statuses), 1)
+
+    def test_every_turn_does_not_skip_the_turn(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        seen = []
+        calm = m.status("calm", icon="debuff", duration=3, every_turn=lambda e: seen.append((e.who, e.turns_left, e.hero)))
+        k["scmk"].status.give("hero", calm)
+        for _ in range(5):
+            self.tick(store.hero)
+        self.assertEqual(seen, [(store.hero, 3, True), (store.hero, 2, True), (store.hero, 1, True)])
+        self.assertFalse(k["scmk"].status.has("hero", "calm"))
+        k["scmk"].status.give("hero", calm)
+        self.assertIsNone(store.hero.get_status_label())             # her turn goes on
+        dazed = m.status("dazed", icon="stun", duration=1, skips_turn=True)
+        k["scmk"].status.give("hero", dazed)
+        self.assertEqual(store.hero.get_status_label(), k["SCMK_STATUS_SKIP_LABEL"])   # the game's own skip
+
+    def test_take_has_and_group(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        status = k["scmk"].status
+        hot = m.status("hot", icon="buff", duration=2, group="mood")
+        cold = m.status("cold", icon="debuff", duration=2, group="mood")
+        enemy = store.StatusInterface()
+        enemy.statuses = []
+        status.give(enemy, hot)
+        self.assertTrue(status.has(enemy, "hot"))
+        status.give(enemy, cold)                                     # same group: replaces it
+        self.assertEqual([s.key for s in enemy.statuses], ["cold"])
+        self.assertTrue(status.take(enemy, "cold"))
+        self.assertFalse(status.take(enemy, "cold"))
+        self.assertFalse(status.has(enemy, "cold"))
+        self.assertFalse(status.has("hero", "stun"))                 # works for the game's own keys too
+
+    def test_every_turn_error(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+
+        def bad(e):
+            raise ValueError("oops")
+        calm = m.status("calm", icon="debuff", duration=3, every_turn=bad)
+        k["scmk"].status.give("hero", calm)
+        self.tick(store.hero)
+        self.tick(store.hero)
+        self.assertEqual(len(m.warnings), 1)
+        self.assertTrue(k["scmk"].status.has("hero", "calm"))
+
+    def test_texts_and_icon(self):
+        k, store = self.kit(files={"assets/A/calm.png": b"png", "images/interface/status/defence.png": b"png"})
+        m = k["scmk"].register("A")
+        m.add_text({"en": {"status.calm": "Calm", "status.calm_abbreviation": "CA", "status.warm": "Warm"}})
+        calm = m.status("calm", icon=m.asset("calm.png"), duration=3)
+        m.status("warm", icon="buff", duration=3)
+        self.assertEqual(store.translation.get_value("ui.statuses.calm"), "Calm")
+        self.assertEqual(store.translation.get_value("ui.statuses.calm_abbreviation"), "CA")
+        self.assertEqual(store.translation.get_value("ui.statuses.warm_abbreviation"), "Translation not found")
+        self.assertEqual(store.translation.get_value("ui.statuses.stun"), "Stunned")
+        self.assertEqual(calm.icon, "scmk_A_calm")
+        game_path = "images/interface/status/scmk_A_calm.png"
+        self.assertEqual(k["config"].file_open_callback(game_path).read(), b"png")
+        self.assertTrue(k["config"].loadable_callback(game_path))
+        self.assertEqual(m.status("cool", icon="defence", duration=3).icon, "defence")    # one of the game's icons
+        self.assertEqual(m.status("odd", icon="nope", duration=3).icon, "debuff")       # not one: never a missing file
+
+    def test_duplicate_key_and_missing_game(self):
+        k, store = self.kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        self.assertIsNotNone(a.status("calm", icon="debuff", duration=3))
+        self.assertIsNone(b.status("calm", icon="debuff", duration=3))
+        self.assertEqual(len(b.warnings), 1)
+        k2, store2 = self.kit(game=False)
+        c = k2["scmk"].register("C")
+        self.assertIsNone(c.status("calm", icon="debuff", duration=3))
+        self.assertEqual(len(c.warnings), 1)
+        self.assertFalse(k2["scmk"].status.give("hero", "calm"))
+        self.assertIn("Status", [n for kind, n, _ in k2["scmk_game_check"]() if kind == "function"])
+
+    def test_a_save_from_a_mod_that_is_gone(self):
+        # its statuses come off when the save loads (their icons and texts went with the mod)
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        k["scmk"].status.give("hero", m.status("calm", icon="debuff", duration=3))
+        store.hero.statuses.append(_GameStatus("gone", "scmk_Gone_gone", {}, 2, tags=["scmk:Gone"]))
+        store.hero.statuses.append(_GameStatus("stun", "stun", {}, 1))
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual(sorted(s.key for s in store.hero.statuses), ["calm", "stun"])
 
 
 if __name__ == "__main__":

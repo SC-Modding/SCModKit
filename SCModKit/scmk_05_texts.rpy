@@ -57,6 +57,7 @@ init -901 python:
             "w_swap_taken": "{other} already changes one of the same pictures, so {other}'s version is used there.",
             "w_kit": "needs SC Mod Kit {spec} (this is {have}), so it is off. Update SC Mod Kit.",
             "w_image_taken": "{other} already changes one of the same pictures, so {other}'s version is used there.",
+            "w_status_taken": "{other} already has a status of the same name, so this one is left out.",
         },
         "ru": {
             "window_title": "Моды",
@@ -103,6 +104,7 @@ init -901 python:
             "w_swap_taken": "{other} уже меняет одну из этих картинок, поэтому там используется версия {other}.",
             "w_kit": "нужен SC Mod Kit {spec} (установлен {have}), поэтому мод выключен. Обновите SC Mod Kit.",
             "w_image_taken": "{other} уже меняет одну из этих картинок, поэтому там используется версия {other}.",
+            "w_status_taken": "у {other} уже есть состояние с тем же названием, поэтому это не добавлено.",
         },
         "de": {
             "window_title": "Mods",
@@ -149,6 +151,7 @@ init -901 python:
             "w_swap_taken": "{other} ändert schon eines der gleichen Bilder, dort wird die Version von {other} benutzt.",
             "w_kit": "braucht SC Mod Kit {spec} (installiert ist {have}), deshalb ist er aus. Aktualisiere SC Mod Kit.",
             "w_image_taken": "{other} ändert schon eines der gleichen Bilder, dort wird die Version von {other} benutzt.",
+            "w_status_taken": "{other} hat schon einen Zustand mit demselben Namen, deshalb fehlt dieser.",
         },
         "fr": {
             "window_title": "Mods",
@@ -195,6 +198,7 @@ init -901 python:
             "w_swap_taken": "{other} modifie déjà une des mêmes images, c'est donc la version de {other} qui est utilisée.",
             "w_kit": "a besoin de SC Mod Kit {spec} (installé : {have}), il est donc désactivé. Mettez à jour SC Mod Kit.",
             "w_image_taken": "{other} modifie déjà une des mêmes images, c'est donc la version de {other} qui est utilisée.",
+            "w_status_taken": "{other} a déjà un état du même nom, celui-ci est donc laissé de côté.",
         },
         "es": {
             "window_title": "Mods",
@@ -241,6 +245,7 @@ init -901 python:
             "w_swap_taken": "{other} ya cambia una de las mismas imágenes, así que allí se usa la versión de {other}.",
             "w_kit": "necesita SC Mod Kit {spec} (instalado: {have}), así que está desactivado. Actualiza SC Mod Kit.",
             "w_image_taken": "{other} ya cambia una de las mismas imágenes, así que allí se usa la versión de {other}.",
+            "w_status_taken": "{other} ya tiene un estado con el mismo nombre, así que este se omite.",
         },
         "zh-Hans": {
             "window_title": "模组",
@@ -287,6 +292,7 @@ init -901 python:
             "w_swap_taken": "{other} 已经修改了其中一张相同的图片，因此那里使用 {other} 的版本。",
             "w_kit": "需要 SC Mod Kit {spec}（当前为 {have}），因此已关闭。请更新 SC Mod Kit。",
             "w_image_taken": "{other} 已经修改了其中一张相同的图片，因此那里使用 {other} 的版本。",
+            "w_status_taken": "{other} 已经有同名的状态，因此这个状态未被加入。",
         },
     }
 

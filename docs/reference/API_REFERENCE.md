@@ -33,6 +33,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Battles](#battles)
 - [Gallery and the game's texts](#gallery-and-the-games-texts)
 - [Stats](#stats)
+- [Statuses](#statuses)
 - [Pauses](#pauses)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
@@ -623,6 +624,36 @@ Sets it through the game's own setter, so the game's limits apply (stamina never
 ### `scmk.stats.max(who, name) -> number or None`
 
 The most that number can be now: the game's `max_<name>` (which shrinks with fatigue), 100 for momentum and for an enemy's arousal (the game's own limits), None if the game has neither.
+
+## Statuses
+
+_From `SCModKit/scmk_59_status.rpy`._
+
+### `MOD.status(key, icon, duration, stats=None, every_turn=None, group=None, tags=(), infinite=False, skips_turn=False, when="post") -> Status`
+
+Makes a status the game shows and counts like its own (None, with a warning, if the game has changed or another mod already has `key`).
+- `icon`: one of the game's icons by name (`"debuff"`, `"defence"`, `"stun"`, `"arousal"`... in `images/interface/status/`) or your own picture (`MOD.asset("calm.png")`, 50 x 50).
+- `duration`: turns. `infinite=True`: until taken off. `stats`: the game's stat names and amounts, like its own statuses (`{PERK_STAT_EVADE_MODIFIER: 0.1}`).
+- `every_turn(e)`: runs once a turn while it is on (`e.who`, `e.hero` True on the heroine, `e.status`, `e.turns_left` counting this turn). The heroine still acts; `skips_turn=True` makes her (or the enemy) lose the turn, like the game's stun.
+- `group`: a new status of the same group replaces the old one. `tags`: the game's status tags (`STATUS_TAG_BATTLE` takes it off when the battle ends).
+- `when`: the game's tick it counts down on, `"post"` (after an enemy acts; for the heroine both come at the start of her turn) or `"pre"`.
+- Texts: `status.<key>` (its tooltip) and `status.<key>_abbreviation` (optional) in your mod's texts.
+
+### `scmk.status`
+
+Giving, taking and checking statuses, the mods' and the game's own: `give`, `take` and `has` below.
+
+### `scmk.status.give(who, status, refresh=True) -> status or None`
+
+Puts `status` (the object, or a mod status's key) on `who` (`"hero"`, or an enemy). Unlike the game, a status already on gets its full duration back; `refresh=False` leaves it as it is (the game's way). Returns the status on `who`.
+
+### `scmk.status.take(who, key) -> bool`
+
+Takes the status `key` off `who`. False if it wasn't on.
+
+### `scmk.status.has(who, key) -> bool`
+
+True while `who` has the status `key`.
 
 ## Pauses
 

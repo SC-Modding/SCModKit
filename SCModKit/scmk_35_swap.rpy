@@ -62,12 +62,29 @@ init -900 python:
             return prev(name)
         return None
 
+    def _scmk_loadable(name):
+        # a swapped file counts as there even when the game has no file of that name (a mod's status icon)
+        s = SCMK_SWAPS.get(name.replace("\\", "/"))
+        if s is not None:
+            mod, ours, when = s
+            try:
+                if mod.enabled and (when is None or when()):
+                    return True
+            except Exception:
+                pass
+        prev = SCMK_SWAP_STATE.get("prev_loadable")
+        return bool(prev(name)) if prev is not None else False
+
     def _scmk_swap_install():
         if not SCMK_SWAP_STATE["installed"]:
             cur = config.file_open_callback
             if cur is not _scmk_file_open:
                 SCMK_SWAP_STATE["prev"] = cur
             config.file_open_callback = _scmk_file_open
+            cur = getattr(config, "loadable_callback", None)
+            if cur is not _scmk_loadable:
+                SCMK_SWAP_STATE["prev_loadable"] = cur
+            config.loadable_callback = _scmk_loadable
             SCMK_SWAP_STATE["installed"] = True
 
     def _scmk_swap_file(mod, game_path, our_path, when=None, prefix=False):
@@ -151,3 +168,7 @@ init 1000 python:
         SCMK_SWAP_STATE["prev"] = config.file_open_callback
         config.file_open_callback = _scmk_file_open
         scmk.log("swap: another mod set config.file_open_callback, chained it after the kit's")
+    if SCMK_SWAP_STATE["installed"] and config.loadable_callback is not _scmk_loadable:
+        SCMK_SWAP_STATE["prev_loadable"] = config.loadable_callback
+        config.loadable_callback = _scmk_loadable
+        scmk.log("swap: another mod set config.loadable_callback, chained it after the kit's")

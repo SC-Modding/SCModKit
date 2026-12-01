@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.5)
+# SC Mod Kit by topic (0.6.6)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -10,6 +10,7 @@ Common tasks, and where they are below (each assumes `MYMOD = scmk.register(...)
 | change what a game function does | a [hook](#hooks), when no event fits |
 | put a window, a panel or a button on screen | [`scmk.ui.Window`, `Hud`, `Widget`](#screens), `attach_screen` |
 | do something only in a playthrough | [`scmk.game.in_game()`](#the-game-and-other-mods) |
+| give the heroine or an enemy a status of your own | [`MYMOD.status`, `scmk.status`](#statuses) |
 | talk to another mod | your own [event](#events) |
 | let players turn a feature on and off | a [settings](#settings) toggle |
 | add a key | [`MYMOD.key`](#keys) |
@@ -80,6 +81,30 @@ scmk.stats.get(enemy, "arousal", 0)               # any heroine or enemy object
 | `scmk.battle.sex_event()` | None, or `.scene`, `.desire`, `.position` and `.enemy` of the sex event that is on |
 
 With the events `turn_start`, `turn_end`, `lewd_shown`, `cum_shown`, `sex_start` and `sex_end` below (`examples/BattleJournal` uses them).
+
+## Statuses
+
+```python
+def mymod_calm_tick(e):
+    scmk.stats.set(e.who, "stamina", scmk.stats.get(e.who, "stamina", 0) + 5)
+
+MYMOD_CALM = MYMOD.status("mymod_calm", icon=MYMOD.asset("calm.png"), duration=3,
+                          stats={PERK_STAT_EVADE_MODIFIER: 0.1}, every_turn=mymod_calm_tick,
+                          tags=[STATUS_TAG_BATTLE])
+
+scmk.status.give("hero", MYMOD_CALM)              # on her; already on: back to its full 3 turns
+scmk.status.has("hero", "mymod_calm")             # True while it is on
+scmk.status.take("hero", "mymod_calm")            # off
+```
+
+- It is the game's own kind of status: the game shows its icon in the heroine's (or the enemy's) row, counts its turns, applies its `stats` and shows the tooltip. Make it at init, once.
+- Texts in your mod's texts: `status.<key>` is the tooltip, written like the game's (`"{size=+3}Calm{/size}
+{i}What it does.{/i}"`); the game adds the effect lines. `status.<key>_abbreviation` (a letter or two on the icon) is optional.
+- `icon`: your own 50 x 50 picture under `assets/<id>/`, or one of the game's by name (`"debuff"`, `"defence"`, `"stun"`...).
+- `every_turn(e)` runs once a turn while it is on, at the game's own tick (`e.who`, `e.hero`, `e.status`, `e.turns_left`). The heroine still acts. For a status that makes her (or an enemy) lose the turn like the game's stun, use `skips_turn=True`.
+- Give your keys your mod's prefix (`mymod_calm`): a key the game or another mod already has is refused with a plain warning.
+- `scmk.status.give`, `take` and `has` work for the game's statuses too (`scmk.status.has("hero", "stun")`). Unlike the game, `give` puts a status that is already on back to its full duration (`refresh=False`: the game's way).
+- `STATUS_TAG_BATTLE` makes the game take it off when the battle ends. A save with your status loads without your mod: the kit takes the status off as it loads.
 
 ## Events
 
