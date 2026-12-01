@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7.3 (test build, 2026-12-01)
+Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 were tagged without a download).
+
+**For modders without code**
+- The desktop Mod Maker has **Statuses** and **Skills** tabs. Each one is made with a form (name and words,
+  icon, turns, changes each turn; menu, cost, target, up to three changes, a status to give, one that greys it
+  out, cut-in, icon, chat line), and the lists say each one in words ("Calming Word: willpower 30, enemy arousal
+  -15, gives Calm"). Editing one keeps its other languages while its English stays the same.
+- **Choose...** next to a picture copies a picture you made into `assets/<your mod>/`. A file from the game's own
+  folder is refused, so the game's art never goes in a mod.
+- The in-game Mod Maker has a fifth part, **Skills and statuses**: the mod's list with any mistakes, and a short
+  form for a new skill (name, menu, cost, one change to the enemy or to her, a wait of some turns). It writes
+  the same `scmk.json` as the desktop forms. [The Mod Maker](docs/nocode/MOD_MAKER.md).
+
+**For programmers**
+- The forms' functions are in the checker's block of scmk_70_datamods.rpy (`scmk_form_status`,
+  `scmk_form_skill`, their words and values), so the app and the game build entries the same way.
+- Tests: 147.
+
 ## 0.7.2 (2026-12-01, tagged, no download)
 
 **For modders without code**

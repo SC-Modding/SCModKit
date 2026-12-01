@@ -1,7 +1,7 @@
 """SC Mod Maker: make Saintly Corruption mods without code.
 
 Double-click SCModMaker.pyw (Python 3 from python.org), or SCModMaker.exe from the modder download.
-Make a new mod or open one, fill in its settings, rules, numbers, texts and pictures, check it, try it
+Make a new mod or open one, fill in its settings, rules, statuses, skills, numbers, texts and pictures, check it, try it
 in the game and make the zip to share. Everything is saved in the mod's scmk.json, which the kit reads.
 Guide: docs/nocode/MOD_MAKER.md
 """
@@ -101,8 +101,9 @@ KINDS = [("NoCodeRules", "Rules: when something happens, change the heroine's nu
 
 
 def ask_form(parent, title, fields, values=None):
-    """A small form. fields: [(key, label, kind, choices)], kind "text", "int", "num", "check", "combo".
-    Returns {key: value} or None."""
+    """A small form. fields: [(key, label, kind, choices)], kind "text", "int", "num", "check", "combo",
+    "pic" (choices: (names, pick), pick(window) gives a name or None) or "change" (choices: (hows, whats); key N
+    gives howN, whatN and byN in one row). Returns {key: value} or None."""
     values = values or {}
     win = tk.Toplevel(parent)
     win.title(title)
@@ -119,10 +120,31 @@ def ask_form(parent, title, fields, values=None):
         if kind == "check":
             v = tk.BooleanVar(value=bool(values.get(key, False)))
             ttk.Checkbutton(frm, variable=v).grid(row=row, column=1, sticky="w")
+        elif kind == "change":
+            hows, whats = choices
+            line = ttk.Frame(frm)
+            line.grid(row=row, column=1, sticky="we")
+            for part, options, width in (("how", [""] + list(hows), 6), ("what", list(whats), 22), ("by", None, 12)):
+                pv = tk.StringVar(value="" if values.get(part + key) is None else str(values.get(part + key)))
+                w = (ttk.Combobox(line, textvariable=pv, values=options, width=width) if options is not None
+                     else ttk.Entry(line, textvariable=pv, width=width))
+                w.pack(side="left", padx=(0, 6))
+                vars_[part + key] = (pv, "text")
+            continue
         else:
             v = tk.StringVar(value="" if values.get(key) is None else str(values.get(key)))
             if kind == "combo":
                 w = ttk.Combobox(frm, textvariable=v, values=choices or [], width=44)
+            elif kind == "pic":
+                names, pick = choices
+                w = ttk.Frame(frm)
+                ttk.Combobox(w, textvariable=v, values=names, width=33).pack(side="left")
+
+                def choose(v=v, pick=pick):
+                    name = pick(win)
+                    if name:
+                        v.set(name)
+                ttk.Button(w, text="Choose...", command=choose).pack(side="left", padx=(6, 0))
             else:
                 w = ttk.Entry(frm, textvariable=v, width=47)
             w.grid(row=row, column=1, sticky="we")
@@ -546,6 +568,11 @@ class App(object):
                            "Switches and sliders on the mod's page in the game (Modifications > your mod > Options).")
         self.make_list_tab("rules", "Rules", ("rule",), [("+ Rule", self.add_rule)],
                            "When something happens in the game, change the heroine's numbers. A setting's value is written $name.")
+        self.make_list_tab("statuses", "Statuses", ("status",), [("+ Status", self.add_status)],
+                           "Icons in her row that last some turns and can change her numbers each turn. Skills and rules give them.")
+        self.make_list_tab("skills", "Skills", ("skill",), [("+ Skill", self.add_skill)],
+                           "Skills in her Willpower or Attack menu in battle: what they cost and what they do. "
+                           "Guide: docs/nocode/SKILLS_AND_STATUSES.md")
         self.make_list_tab("numbers", "Numbers", ("name", "value"), [("+ Number", self.add_number)],
                            "New values for the game's numbers. They are set when the game starts: changes need a restart.")
         self.make_list_tab("texts", "Texts", ("key", "text"), [("+ Text", self.add_text)],
@@ -716,6 +743,12 @@ class App(object):
         t.delete(*t.get_children())
         for r in m.rules():
             t.insert("", "end", values=(core.rule_words(r),))
+        for part, words in (("statuses", lambda e: core.status_words(e)),
+                            ("skills", lambda e: core.skill_words(e, [x for x in m.statuses() if isinstance(x, dict)]))):
+            t = self.lists[part]["tree"]
+            t.delete(*t.get_children())
+            for e in getattr(m, part)():
+                t.insert("", "end", values=(words(e) if isinstance(e, dict) else str(e),))
         t = self.lists["numbers"]["tree"]
         t.delete(*t.get_children())
         for k, v in m.numbers().items():
@@ -900,6 +933,92 @@ class App(object):
             self.mod.rules().append(r)
             self.changed()
 
+    # ---- statuses and skills ----------------------------------------------------------
+    def pick_picture(self, win):
+        """A picture of the modder's, copied into assets/<id>/; its name there, or None."""
+        path = filedialog.askopenfilename(parent=win, title="A picture you made",
+                                          filetypes=[("Pictures", "*.png *.webp *.jpg *.jpeg"), ("All files", "*.*")])
+        if not path:
+            return None
+        try:
+            return core.take_picture(self.mod, path)
+        except (ValueError, OSError) as e:
+            messagebox.showerror("Picture", str(e), parent=win)
+            return None
+
+    def key_taken(self, part, key, index=None):
+        others = [e.get("key") for i, e in enumerate(getattr(self.mod, part)()) if isinstance(e, dict) and i != index]
+        if key in others:
+            self.say("This mod already has {} \"{}\". Give it another name or key.".format(
+                {"statuses": "a status", "skills": "a skill"}[part], key), bad=True)
+            return True
+        return False
+
+    def status_form(self, st=None, index=None):
+        her, enemy, icons = core.form_lists()
+        vals = core.status_form_values(st) if st else {"icon": "debuff", "turns": 3, "battle_only": True}
+        changes = (core.OPS, core.TARGETS)
+        f = ask_form(self.root, "Status", [
+            ("key", "Key (empty: from the name)", "text", None),
+            ("name", "Name (shown when the player points at it)", "text", None),
+            ("text", "What it does, in words", "text", None),
+            ("icon", "Icon: one of the game's, or yours (50 x 50)", "pic", (icons, self.pick_picture)),
+            ("turns", "Turns", "int", None),
+            ("infinite", "Until something takes it off", "check", None),
+            ("battle_only", "Comes off when the battle ends", "check", None),
+            ("1", "Every turn: how, what, by", "change", changes),
+            ("2", "Every turn: how, what, by", "change", changes),
+            ("stats", "The game's stats while on (name=value; ...)", "text", None),
+            ("group", "Group (a new one replaces the old)", "text", None),
+            ("short", "Letters on the icon", "text", None)], vals)
+        if not f:
+            return None
+        new = core.status_from_form(f, self.mod.id, old=st)
+        return None if self.key_taken("statuses", new["key"], index) else new
+
+    def skill_form(self, sk=None, index=None):
+        her, enemy, icons = core.form_lists()
+        vals = core.skill_form_values(sk) if sk else {"menu": "willpower", "cost": 20, "cost_type": "willpower",
+                                                      "target": "enemy", "how1": "sub", "what1": "enemy.arousal"}
+        changes = (core.OPS, enemy + core.TARGETS)
+        statuses = [""] + [e["key"] for e in self.mod.statuses() if isinstance(e, dict) and "key" in e]
+        f = ask_form(self.root, "Skill", [
+            ("key", "Key (empty: from the name)", "text", None),
+            ("name", "Name in the menu", "text", None),
+            ("text", "What it does, in words", "text", None),
+            ("menu", "Menu (willpower, or stamina: the Attack menu)", "combo", ["willpower", "stamina"]),
+            ("cost", "Cost", "num", None),
+            ("cost_type", "Paid with", "combo", ["willpower", "stamina", "energy", "momentum"]),
+            ("target", "Target (enemy: needs one to face)", "combo", ["enemy", "none"]),
+            ("1", "Change 1: how, what, by", "change", changes),
+            ("2", "Change 2: how, what, by", "change", changes),
+            ("3", "Change 3: how, what, by", "change", changes),
+            ("give", "Gives her a status", "combo", statuses),
+            ("not_while", "Greyed out while she has", "combo", statuses),
+            ("cutin", "Cut-in picture (1920 x 1080, see-through around it)", "pic", ([], self.pick_picture)),
+            ("icon", "Small icon in the menu", "pic", ([], self.pick_picture)),
+            ("message", "Line in the battle chat after it works", "text", None)], vals)
+        if not f:
+            return None
+        new = core.skill_from_form(f, self.mod.id, old=sk)
+        return None if self.key_taken("skills", new["key"], index) else new
+
+    def add_status(self):
+        if not self.need_mod():
+            return
+        st = self.status_form()
+        if st:
+            self.mod.statuses().append(st)
+            self.changed()
+
+    def add_skill(self):
+        if not self.need_mod():
+            return
+        sk = self.skill_form()
+        if sk:
+            self.mod.skills().append(sk)
+            self.changed()
+
     # ---- numbers and texts -------------------------------------------------------------
     def add_number(self, name="", value=""):
         if not self.need_mod():
@@ -961,6 +1080,14 @@ class App(object):
             new = self.rule_form(self.mod.rules()[i])
             if new:
                 self.mod.rules()[i] = new
+        elif key in ("statuses", "skills"):
+            items = getattr(self.mod, key)()
+            if not isinstance(items[i], dict):
+                return self.say("This one isn't { ... }: change it on the scmk.json tab.", bad=True)
+            new = (self.status_form if key == "statuses" else self.skill_form)(items[i], i)
+            if not new:
+                return
+            items[i] = new
         elif key == "numbers":
             name = [k for k in self.mod.numbers() if k != "switch"][i]
             return self.add_number(name, str(self.mod.numbers()[name]))
@@ -975,8 +1102,8 @@ class App(object):
             return
         if key == "settings":
             del self.mod.settings()[i]
-        elif key == "rules":
-            del self.mod.rules()[i]
+        elif key in ("rules", "statuses", "skills"):
+            del getattr(self.mod, key)()[i]
         elif key == "numbers":
             del self.mod.numbers()[[k for k in self.mod.numbers() if k != "switch"][i]]
         elif key == "texts":
@@ -985,9 +1112,9 @@ class App(object):
 
     def move_item(self, key, d):
         i = self.selected(key)
-        if i is None or self.mod is None or key not in ("settings", "rules"):
+        if i is None or self.mod is None or key not in ("settings", "rules", "statuses", "skills"):
             return
-        items = self.mod.settings() if key == "settings" else self.mod.rules()
+        items = getattr(self.mod, key)()
         j = i + d
         if 0 <= j < len(items):
             items[i], items[j] = items[j], items[i]

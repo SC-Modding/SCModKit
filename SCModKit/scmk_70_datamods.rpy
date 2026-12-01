@@ -35,7 +35,7 @@ init -900 python:
     _scmk_bdict = _scmk_builtins.dict
     _scmk_blist = _scmk_builtins.list
 
-    # ---- the checker (no Ren'Py below this line, until "end of the checker") ----------
+    # ---- the checker and the Mod Maker's forms (no Ren'Py below this line, until "end of the checker") ----
     SCMK_DATA_EVENTS = ("game_start", "game_load", "map", "new_day", "battle_start", "battle_end",
                         "status_gained", "orgasm")
     SCMK_DATA_EFFECTS = ("set", "add", "sub", "mult", "give_status", "notify", "start_scene")
@@ -367,6 +367,224 @@ init -900 python:
                     for i, block in enumerate(does, 1):
                         check_effects("{}, does {}".format(where, i), block, need_one=True)
         return data, errors
+    # ---- the Mod Maker's forms ---------------------------------------------------
+    # The desktop app (tools/SCModMaker) and the in-game form make statuses and skills from a form's answers
+    # with these, so both write the same scmk.json. A form is a dict of answers: "name", "text", "turns",
+    # "how1"/"what1"/"by1" (a change: add, stamina, 5)... An answer the form doesn't have keeps the old value.
+    SCMK_FORM_HER = ("stamina", "energy", "willpower", "arousal", "corruption", "fatigue", "momentum")
+    SCMK_FORM_ENEMY = ("enemy.arousal", "enemy.stamina", "enemy.fatigue")
+    SCMK_FORM_GAME_ICONS = ("debuff", "defence", "stun", "arousal")
+    SCMK_FORM_OPS = ("add", "sub", "set", "mult")
+    _SCMK_FORM_NAME_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789_"
+
+    def scmk_form_key(mod_id, name, key=""):
+        # the key as typed, or the mod's name and the entry's name: "mymod_calming_word"
+        key = (key or "").strip()
+        if key:
+            return key
+        prefix = "".join(c if c in _SCMK_FORM_NAME_CHARS else "_" for c in mod_id.lower())
+        slug = "_".join("".join(c if c in _SCMK_FORM_NAME_CHARS else " " for c in (name or "").lower()).split())
+        return prefix + "_" + (slug or "new")
+
+    def _scmk_form_en(v):
+        if isinstance(v, _scmk_bdict):
+            return v.get("en") or next(iter(v.values()), "")
+        return v or ""
+
+    def _scmk_form_keep(old, new):
+        # a text in several languages keeps them while its English stays the same
+        return old if isinstance(old, _scmk_bdict) and old.get("en") == new else new
+
+    def scmk_form_tooltip(name, text):
+        t = "{size=+3}" + name + "{/size}"
+        return t + "\n{i}" + text + "{/i}" if text else t
+
+    def scmk_form_tooltip_parts(tooltip):
+        # (name, text) of a tooltip made by scmk_form_tooltip; any other tooltip is all text
+        t = _scmk_form_en(tooltip)
+        if t.startswith("{size=+3}") and "{/size}" in t:
+            name, text = t[9:].split("{/size}", 1)
+            text = text[1:] if text.startswith("\n") else text
+            if text.startswith("{i}") and text.endswith("{/i}"):
+                text = text[3:-4]
+            if scmk_form_tooltip(name, text) == t:
+                return name, text
+        return "", t
+
+    def scmk_form_name(entry):
+        # a status's or a skill's name in English, for lists: its "name", the name in its tooltip, or its key
+        return (_scmk_form_en(entry.get("name")) or scmk_form_tooltip_parts(entry.get("tooltip"))[0]
+                or entry.get("key", "?"))
+
+    def _scmk_form_number(v):
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("$"):
+                return v
+            try:
+                n = float(v)
+            except ValueError:
+                return v
+            return int(n) if n.is_integer() else n
+        return v
+
+    def _scmk_form_changes(f, n, old):
+        # the form's rows how1/what1/by1 .. howN into a copy of `old`; the changes the form doesn't show are kept
+        if "how1" not in f:
+            return _scmk_bdict(old or {})
+        out = _scmk_bdict((k, v) for k, v in (old or {}).items() if k not in SCMK_FORM_OPS + ("give_status",))
+        for i in range(1, n + 1):
+            how, what, by = f.get("how%d" % i), (f.get("what%d" % i) or "").strip(), f.get("by%d" % i)
+            if how in SCMK_FORM_OPS and what and by not in ("", None):
+                out.setdefault(how, _scmk_bdict())[what] = _scmk_form_number(by)
+        give = [g.strip() for g in (f.get("give") or "").split(",") if g.strip()] if "give" in f else None
+        if give is None and old and "give_status" in old:
+            out["give_status"] = old["give_status"]
+        elif give:
+            out["give_status"] = give[0] if len(give) == 1 else give
+        ordered = _scmk_bdict((k, out[k]) for k in SCMK_FORM_OPS + ("give_status",) if k in out)
+        ordered.update(out)
+        return ordered
+
+    def _scmk_form_change_rows(old, n):
+        # an entry's first change block back into rows: how1/what1/by1 ..
+        rows = [(op, t, v) for op in SCMK_FORM_OPS for t, v in ((old or {}).get(op) or {}).items()][:n]
+        rows += [("", "", "")] * (n - len(rows))
+        out = _scmk_bdict()
+        for i, (op, t, v) in enumerate(rows, 1):
+            out["how%d" % i], out["what%d" % i], out["by%d" % i] = op, t, "" if v == "" else str(v)
+        g = (old or {}).get("give_status")
+        out["give"] = ", ".join(g) if isinstance(g, _scmk_blist) else (g or "")
+        return out
+
+    def _scmk_form_texts(f, old, out, text_key):
+        # "name" and "text" into the entry's tooltip (and "name" for a skill)
+        if "name" not in f and "text" not in f:
+            return
+        name = (f.get("name") or "").strip()
+        text = (f.get("text") or "").strip()
+        if text_key and name:
+            out[text_key] = _scmk_form_keep(old.get(text_key), name)
+        if name or text:
+            out["tooltip"] = _scmk_form_keep(old.get("tooltip"), scmk_form_tooltip(name, text))
+
+    def _scmk_form_entry(fields, values, old):
+        # the entry in the checker's order, with the old one's other parts (notes like "_help") after
+        out = _scmk_bdict((k, values[k]) for k in fields if values.get(k) not in (None, "", {}, []))
+        for k, v in (old or {}).items():
+            if k not in fields:
+                out[k] = v
+        return out
+
+    def scmk_form_status(f, mod_id, old=None):
+        # a status from the form's answers: key, name, text, icon, turns, infinite, battle_only, group, short,
+        # stats ("_evade_modifier=0.1; ..."), how1/what1/by1 and how2.. (what it does every turn)
+        old = old or {}
+        v = _scmk_bdict((k, old.get(k)) for k in SCMK_DATA_STATUS)
+        v["key"] = scmk_form_key(mod_id, f.get("name"), f.get("key", old.get("key")))
+        if "icon" in f:
+            v["icon"] = (f.get("icon") or "").strip() or "debuff"
+        if "turns" in f or "infinite" in f:
+            infinite = bool(f.get("infinite"))
+            turns = _scmk_form_number(f.get("turns", ""))
+            v["infinite"] = True if infinite else None
+            v["turns"] = None if infinite or turns in ("", 0) else turns
+        for k in ("battle_only",):
+            if k in f:
+                v[k] = True if f.get(k) else None
+        for k in ("group", "short"):
+            if k in f:
+                v[k] = _scmk_form_keep(old.get(k), (f.get(k) or "").strip())
+        if "stats" in f:
+            stats = _scmk_bdict()
+            for part in (f.get("stats") or "").split(";"):
+                if "=" in part:
+                    a, b = part.split("=", 1)
+                    stats[a.strip()] = _scmk_form_number(b)
+            v["stats"] = stats
+        v["every_turn"] = _scmk_form_changes(f, 2, old.get("every_turn")) if ("how1" in f or old.get("every_turn")) else None
+        _scmk_form_texts(f, old, v, None)
+        return _scmk_form_entry(SCMK_DATA_STATUS, v, old)
+
+    def scmk_form_skill(f, mod_id, old=None):
+        # a skill from the form's answers: key, name, text, menu, cost, cost_type, target, cutin, icon, not_while,
+        # how1/what1/by1 .. how3 and give (what it does), message
+        old = old or {}
+        v = _scmk_bdict((k, old.get(k)) for k in SCMK_DATA_SKILL)
+        v["key"] = scmk_form_key(mod_id, f.get("name"), f.get("key", old.get("key")))
+        for k in ("menu", "cost_type", "target", "cutin", "icon", "not_while"):
+            if k in f:
+                v[k] = (f.get(k) or "").strip() or None
+        if "cost" in f:
+            v["cost"] = _scmk_form_number(f.get("cost")) if f.get("cost") not in ("", None) else 0
+        v["menu"] = v["menu"] or "willpower"
+        v["cost_type"] = v["cost_type"] or v["menu"]
+        does = old.get("does") if isinstance(old.get("does"), _scmk_blist) else []
+        first = _scmk_form_changes(f, 3, does[0] if does and isinstance(does[0], _scmk_bdict) else None)
+        v["does"] = ([first] if first else []) + list(does[1:])
+        if not v["target"]:
+            v["target"] = "enemy" if any(t.startswith("enemy.") for op in SCMK_FORM_OPS
+                                         for t in (first.get(op) or {})) else "none"
+        if "message" in f:
+            v["message"] = _scmk_form_keep(old.get("message"), (f.get("message") or "").strip())
+        _scmk_form_texts(f, old, v, "name")
+        if v["cost"] is None:
+            v["cost"] = 0
+        return _scmk_form_entry(SCMK_DATA_SKILL, v, old)
+
+    def scmk_form_status_values(st):
+        # a status's answers, to fill the form for editing it
+        name, text = scmk_form_tooltip_parts(st.get("tooltip"))
+        out = _scmk_bdict(key=st.get("key", ""), name=name, text=text, icon=st.get("icon", ""),
+                          turns=st.get("turns", ""), infinite=bool(st.get("infinite")),
+                          battle_only=bool(st.get("battle_only")), group=st.get("group", ""),
+                          short=_scmk_form_en(st.get("short")),
+                          stats="; ".join("{}={}".format(a, b) for a, b in (st.get("stats") or {}).items()))
+        out.update(_scmk_form_change_rows(st.get("every_turn"), 2))
+        return out
+
+    def scmk_form_skill_values(sk):
+        # a skill's answers, to fill the form for editing it
+        name, text = scmk_form_tooltip_parts(sk.get("tooltip"))
+        does = sk.get("does") if isinstance(sk.get("does"), _scmk_blist) else []
+        out = _scmk_bdict(key=sk.get("key", ""), name=_scmk_form_en(sk.get("name")) or name, text=text,
+                          menu=sk.get("menu", "willpower"), cost=sk.get("cost", 0), cost_type=sk.get("cost_type", ""),
+                          target=sk.get("target", ""), cutin=sk.get("cutin", ""), icon=sk.get("icon", ""),
+                          not_while=sk.get("not_while", ""), message=_scmk_form_en(sk.get("message")))
+        out.update(_scmk_form_change_rows(does[0] if does and isinstance(does[0], _scmk_bdict) else None, 3))
+        return out
+
+    def _scmk_form_change_words(block, names):
+        out = []
+        for op, sign in (("add", "+"), ("sub", "-"), ("set", "= "), ("mult", "x")):
+            for t, v in ((block or {}).get(op) or {}).items():
+                out.append("{} {}{}".format(t.replace(".", " "), sign, v))
+        g = (block or {}).get("give_status")
+        for k in ([g] if isinstance(g, str) else (g or [])):
+            out.append("gives " + names.get(k, k))
+        if (block or {}).get("start_scene"):
+            out.append("starts the {} scene".format(block["start_scene"]))
+        if (block or {}).get("notify"):
+            out.append("a notice")
+        return out
+
+    def scmk_form_status_words(st):
+        # one line for the lists: "Calm: 3 turns, stamina +5 each turn, battle only"
+        parts = ["until taken off" if st.get("infinite") else "{} turns".format(st.get("turns", "?"))]
+        parts += [w + " each turn" for w in _scmk_form_change_words(st.get("every_turn"), {})]
+        if st.get("battle_only"):
+            parts.append("battle only")
+        return "{}: {}".format(scmk_form_name(st), ", ".join(parts))
+
+    def scmk_form_skill_words(sk, statuses=()):
+        # one line for the lists: "Calming Word: willpower 30, enemy arousal -15, gives Calm"
+        names = _scmk_bdict((s.get("key"), scmk_form_name(s)) for s in statuses if isinstance(s, _scmk_bdict))
+        parts = ["{} {}".format(sk.get("cost_type", sk.get("menu", "?")), sk.get("cost", 0))]
+        does = sk.get("does") if isinstance(sk.get("does"), _scmk_blist) else []
+        for block in does:
+            parts += _scmk_form_change_words(block if isinstance(block, _scmk_bdict) else {}, names)
+        return "{}: {}".format(scmk_form_name(sk), ", ".join(parts))
+
     # ---- end of the checker ----------------------------------------------------
 
 init -900 python:

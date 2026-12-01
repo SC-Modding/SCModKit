@@ -19,9 +19,14 @@
 #   some of it is paid content.
 # - Text finder: search the game's texts in your language, change one, and it
 #   is saved in your mod's scmk.json (and shown at once).
+# - Skills and statuses: the mod's skills and statuses in one line each, what
+#   the checker says about them, and a short form for a new skill (name, menu,
+#   cost, one change to the enemy or to her, a wait of N turns). Every field is
+#   in the desktop Mod Maker; both make entries with the same functions
+#   (scmk_form_skill, in scmk_70_datamods.rpy).
 # - Check my mods: every scmk.json checked, mistakes in plain words.
 #
-# The four parts are shown one at a time, picked with the buttons at the top
+# The five parts are shown one at a time, picked with the buttons at the top
 # of the tab (F7 opens the picture finder's part).
 #
 # The kinds are the same as the modder download's templates NoCodeRules,
@@ -102,16 +107,22 @@ init -900 python:
     # ---- state of the tab ----------------------------------------------------
     SCMK_MAKER = {"kind": 0, "name": "", "author": "", "target": None, "msg": "", "pics": None,
                   "search": "", "found": None, "pick": None, "newtext": "", "check": None,
-                  "section": "new",         # the part of the tab on show: new, pics, texts, check
+                  "section": "new",         # the part of the tab on show: new, pics, texts, skills, check
+                  "q": {"name": "", "menu": "willpower", "cost": "", "what": "enemy.arousal", "how": "sub", "by": "",
+                        "turns": ""},       # the short skill form
+                  "skill_rows": None, "skill_errors": None,
                   "pic_mode": None,         # None (the list), "link" or "edit"
                   "pic": None,              # the game picture being linked or edited
                   "link_file": "",
                   "ed": {"brightness": 0.0, "saturation": 1.0, "contrast": 1.0, "tint": "", "flip": "", "layer": ""}}
-    SCMK_MAKER_SECTIONS = [("new", "mk_new"), ("pics", "mk_pics"), ("texts", "mk_texts"), ("check", "mk_check")]
+    SCMK_MAKER_SECTIONS = [("new", "mk_new"), ("pics", "mk_pics"), ("texts", "mk_texts"), ("skills", "mk_skills"),
+                           ("check", "mk_check")]
 
     def scmk_maker_section(name):
         SCMK_MAKER["section"] = name
         SCMK_MAKER["msg"] = ""
+        if name == "skills":
+            scmk_maker_skills_load()
         renpy.restart_interaction()
 
     def scmk_maker_on():
@@ -142,6 +153,8 @@ init -900 python:
         if t:
             cur = scmk_maker_target()
             SCMK_MAKER["target"] = t[(t.index(cur) + 1) % len(t)]
+        if SCMK_MAKER["section"] == "skills":
+            scmk_maker_skills_load()
         renpy.restart_interaction()
 
     def scmk_maker_next_kind():
@@ -437,6 +450,75 @@ init -900 python:
             scmk.log("mod maker: saving the text failed: {}".format(e))
             scmk_maker_say(scmk_t("mk_failed"))
 
+    # ---- skills and statuses ---------------------------------------------------------
+    SCMK_MAKER_Q_MENUS = ("willpower", "stamina")
+    SCMK_MAKER_Q_HOWS = ("sub", "add")
+    SCMK_MAKER_Q_WHATS = SCMK_FORM_ENEMY + SCMK_FORM_HER
+
+    def scmk_maker_q_cycle(key, choices):
+        q = SCMK_MAKER["q"]
+        q[key] = choices[(list(choices).index(q[key]) + 1) % len(choices)] if q[key] in choices else choices[0]
+        renpy.restart_interaction()
+
+    def scmk_maker_skills_load():
+        # the target mod's statuses and skills in one line each, and what the checker says about its scmk.json
+        folder, rows, errors = scmk_maker_target(), [], []
+        if folder:
+            path = _scmk_os.path.join(scmk.active_mods()[folder].get("path", ""), "scmk.json")
+            try:
+                with open(path, encoding="utf-8-sig") as f:
+                    data, errors = scmk_json_check(f.read())
+                data = data if isinstance(data, _scmk_bdict) else {}
+                statuses = [s for s in data.get("statuses") or [] if isinstance(s, _scmk_bdict)]
+                rows = [scmk_form_status_words(s) for s in statuses]
+                rows += [scmk_form_skill_words(s, statuses) for s in data.get("skills") or [] if isinstance(s, _scmk_bdict)]
+            except Exception as e:
+                errors = ["the file can't be read: {}".format(e)]
+        SCMK_MAKER["skill_rows"], SCMK_MAKER["skill_errors"] = rows, errors
+
+    def scmk_maker_quick_save():
+        # the short form into the target mod's scmk.json: a skill, and a status for its wait
+        folder = scmk_maker_target()
+        if not folder:
+            return scmk_maker_say(scmk_t("mk_no_target"))
+        q = SCMK_MAKER["q"]
+        name = q["name"].strip()
+        if not name:
+            return scmk_maker_say(scmk_t("mk_q_no_name"))
+        cost, by = _scmk_form_number(q["cost"] or "0"), _scmk_form_number(q["by"])
+        turns = _scmk_form_number(q["turns"] or "0")
+        if not (_scmk_is_num(cost) and cost >= 0 and _scmk_is_num(by) and isinstance(turns, int) and turns >= 0):
+            return scmk_maker_say(scmk_t("mk_q_numbers"))
+        f = {"name": name, "menu": q["menu"], "cost": q["cost"], "cost_type": q["menu"],
+             "target": "enemy" if q["what"].startswith("enemy.") else "none",
+             "how1": q["how"], "what1": q["what"], "by1": q["by"]}
+        st = None
+        if turns:
+            wait = scmk_form_key(folder, name) + "_wait"
+            st = scmk_form_status({"key": wait, "name": name, "icon": "debuff", "turns": turns, "battle_only": True},
+                                  folder)
+            f.update(not_while=wait, give=wait)
+        sk = scmk_form_skill(f, folder)
+
+        def add(j):
+            taken = [e.get("key") for part in ("statuses", "skills") for e in j.get(part) or []
+                     if isinstance(e, _scmk_bdict)]
+            if sk["key"] in taken or (st and st["key"] in taken):
+                raise ValueError(scmk_t("mk_q_taken", name=name))
+            if st:
+                j.setdefault("statuses", []).append(st)
+            j.setdefault("skills", []).append(sk)
+        try:
+            _scmk_maker_json(folder, add)
+        except ValueError as e:
+            return scmk_maker_say(str(e))
+        except Exception as e:
+            scmk.log("mod maker: saving the skill failed: {}".format(e))
+            return scmk_maker_say(scmk_t("mk_failed"))
+        scmk.log("mod maker: skill {} saved in {}".format(sk["key"], folder))
+        scmk_maker_skills_load()
+        scmk_maker_say(scmk_t("mk_q_saved", mod=folder))
+
     # ---- check my mods -------------------------------------------------------------
     def scmk_maker_check_all():
         out = []
@@ -470,6 +552,7 @@ init -900 python:
     SCMK_IN_TEXT = DictInputValue(SCMK_MAKER, "newtext", default=False)
     SCMK_IN_LINK = DictInputValue(SCMK_MAKER, "link_file", default=False)
     SCMK_IN_LAYER = DictInputValue(SCMK_MAKER["ed"], "layer", default=False)
+    SCMK_IN_Q = {k: DictInputValue(SCMK_MAKER["q"], k, default=False) for k in ("name", "cost", "by", "turns")}
 
 init -899 python:
     # F7 only while "I make mods" is on, so it doesn't take the key from other mods for players
@@ -495,6 +578,17 @@ screen scmk_maker_field(label, value, width):
             action value.Toggle()
             input value value size 20 color "#ffc866" xpos 10 yalign 0.5 length 60
 
+screen scmk_maker_cycle(label, value, act, width):
+    style_prefix "scmk"
+    button:
+        xysize (width, 42)
+        padding (0, 0)
+        background scmk_art("row_normal", (width, 42))
+        hover_background scmk_art("row_normal", (width, 42), True)
+        action act
+        text label size 20 color "#e2d6c4" xpos 14 yalign 0.5
+        text value size 20 color "#ffc866" xalign 1.0 xoffset -16 yalign 0.5 substitute False
+
 screen scmk_maker_btn(label, act):
     style_prefix "scmk"
     textbutton label action act text_size 19 text_color "#c9b9a4" text_hover_color "#ffc866"
@@ -517,17 +611,18 @@ screen scmk_maker_page(width):
     style_prefix "scmk"
     vbox:
         spacing 8
-        # the four parts
+        # the five parts
+        $ sec_w = (width - 8 * (len(SCMK_MAKER_SECTIONS) - 1)) // len(SCMK_MAKER_SECTIONS)
         hbox:
             spacing 8
             for sec, sec_text in SCMK_MAKER_SECTIONS:
                 button:
-                    xysize ((width - 24) // 4, 44)
+                    xysize (sec_w, 44)
                     padding (0, 0)
-                    background scmk_art("row_selected" if SCMK_MAKER["section"] == sec else "row_normal", ((width - 24) // 4, 44))
-                    hover_background scmk_art("row_normal", ((width - 24) // 4, 44), True)
+                    background scmk_art("row_selected" if SCMK_MAKER["section"] == sec else "row_normal", (sec_w, 44))
+                    hover_background scmk_art("row_normal", (sec_w, 44), True)
                     action Function(scmk_maker_section, sec)
-                    text scmk_t(sec_text) size 18 color "#e2d6c4" align (0.5, 0.5)
+                    text scmk_t(sec_text) size 17 color "#e2d6c4" align (0.5, 0.5) text_align 0.5 xsize sec_w - 8
         null height 4
         if SCMK_MAKER["msg"]:
             text SCMK_MAKER["msg"] size 18 color "#80d080" xsize width substitute False
@@ -589,6 +684,28 @@ screen scmk_maker_page(width):
                             vbox:
                                 text k size 14 color "#8a7f70" substitute False
                                 text scmk_maker_short(v) size 17 color "#e2d6c4" xsize width - 12 substitute False
+
+        elif SCMK_MAKER["section"] == "skills":
+            text scmk_t("mk_skills_help") size 16 color "#8a7f70" xsize width
+            use scmk_maker_target_row(width)
+            if SCMK_MAKER["skill_rows"]:
+                for r in SCMK_MAKER["skill_rows"]:
+                    text r size 16 color "#e2d6c4" xsize width substitute False
+            elif SCMK_MAKER["skill_rows"] is not None and scmk_maker_target():
+                text scmk_t("mk_skills_none") size 16 color "#8a7f70"
+            for e in SCMK_MAKER["skill_errors"] or []:
+                text e size 15 color "#e0846a" xsize width substitute False
+            if scmk_maker_target():
+                null height 6
+                text scmk_t("mk_q_title") size 20 color "#e2d6c4"
+                use scmk_maker_field(scmk_t("mk_q_name"), SCMK_IN_Q["name"], width)
+                use scmk_maker_cycle(scmk_t("mk_q_menu"), scmk_t("mk_q_menu_" + SCMK_MAKER["q"]["menu"]), Function(scmk_maker_q_cycle, "menu", SCMK_MAKER_Q_MENUS), width)
+                use scmk_maker_field(scmk_t("mk_q_cost"), SCMK_IN_Q["cost"], width)
+                use scmk_maker_cycle(scmk_t("mk_q_what"), SCMK_MAKER["q"]["what"], Function(scmk_maker_q_cycle, "what", SCMK_MAKER_Q_WHATS), width)
+                use scmk_maker_cycle(scmk_t("mk_q_how"), scmk_t("mk_q_how_" + SCMK_MAKER["q"]["how"]), Function(scmk_maker_q_cycle, "how", SCMK_MAKER_Q_HOWS), width)
+                use scmk_maker_field(scmk_t("mk_q_by"), SCMK_IN_Q["by"], width)
+                use scmk_maker_field(scmk_t("mk_q_turns"), SCMK_IN_Q["turns"], width)
+                use scmk_maker_btn(scmk_t("mk_q_save"), Function(scmk_maker_quick_save))
 
         else:
             use scmk_maker_btn(scmk_t("mk_check_go"), Function(scmk_maker_check_all))

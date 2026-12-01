@@ -59,8 +59,12 @@ def checker():
         ns = {}
         exec(compile(textwrap.dedent("\n".join(body)), "scmk_70_datamods.rpy", "exec"), ns)
         _CHECKER.update(check=ns["scmk_json_check"], events=list(ns["SCMK_DATA_EVENTS"]),
-                        effects=list(ns["SCMK_DATA_EFFECTS"]))
+                        effects=list(ns["SCMK_DATA_EFFECTS"]), ns=ns)
     return _CHECKER
+
+
+def _form(name):
+    return checker()["ns"][name]
 
 
 def check_text(text):
@@ -95,6 +99,12 @@ class Mod(object):
 
     def toggles(self):
         return [s["toggle"] for s in self.data.get("settings", []) if "toggle" in s]
+
+    def statuses(self):
+        return self.data.setdefault("statuses", [])
+
+    def skills(self):
+        return self.data.setdefault("skills", [])
 
     def setting_names(self):
         return [s[k] for s in self.data.get("settings", []) for k in ("toggle", "slider", "choice") if k in s]
@@ -176,6 +186,83 @@ def rule_words(r):
     if r.get("notify"):
         changes.append("show a notice")
     return "when {}{}: {}".format(when, " ({})".format(", ".join(extra)) if extra else "", "; ".join(changes) or "nothing")
+
+
+# ---- statuses and skills (the forms are the kit's, so the in-game form writes the same) -------
+def status_from_form(f, mod_id, old=None):
+    return _form("scmk_form_status")(f, mod_id, old)
+
+
+def skill_from_form(f, mod_id, old=None):
+    return _form("scmk_form_skill")(f, mod_id, old)
+
+
+def status_form_values(st):
+    return dict(_form("scmk_form_status_values")(st))
+
+
+def skill_form_values(sk):
+    return dict(_form("scmk_form_skill_values")(sk))
+
+
+def status_words(st):
+    return _form("scmk_form_status_words")(st)
+
+
+def skill_words(sk, statuses=()):
+    return _form("scmk_form_skill_words")(sk, statuses)
+
+
+def form_lists():
+    """(her numbers, the enemy's numbers, the game's status icons) for the forms' lists."""
+    ns = checker()["ns"]
+    return list(ns["SCMK_FORM_HER"]), list(ns["SCMK_FORM_ENEMY"]), list(ns["SCMK_FORM_GAME_ICONS"])
+
+
+def _game_root(path):
+    """The Ren'Py game folder `path` is in (one with game/ and renpy/ in it), or None."""
+    d = os.path.dirname(os.path.abspath(path))
+    while True:
+        if os.path.isdir(os.path.join(d, "game")) and os.path.isdir(os.path.join(d, "renpy")):
+            return d
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
+def _inside(path, folder):
+    path, folder = os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.abspath(folder))
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
+def take_picture(mod, src):
+    """A picture of the modder's for a status icon or a skill's cut-in: copied into assets/<id>/ and its name
+    there returned ("calm.png"). A file of the game's own is refused, so no game art is ever copied
+    (pictures in the game's mods folder are other modders', not the game's)."""
+    assets = os.path.join(mod.folder, "assets", mod.id)
+    if _inside(src, assets):
+        return os.path.relpath(os.path.abspath(src), assets).replace(os.sep, "/")
+    root = _game_root(src)
+    if root and not _inside(src, os.path.join(root, "mods")):
+        raise ValueError("That picture is one of the game's own files ({}). Pick a picture you made: "
+                         "the game's art can't be put in a mod.".format(src))
+    with open(src, "rb") as f:
+        data = f.read()
+    base, ext = os.path.splitext(os.path.basename(src))
+    n = 1
+    while True:
+        name = base + ext if n == 1 else "{}_{}{}".format(base, n, ext)
+        dst = os.path.join(assets, name)
+        if not os.path.exists(dst):
+            os.makedirs(assets, exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(data)
+            return name
+        with open(dst, "rb") as f:
+            if f.read() == data:
+                return name
+        n += 1
 
 
 # ---- the game ------------------------------------------------------------------------

@@ -4,7 +4,8 @@ A skill is something the heroine can do in battle, from her Willpower or Attack 
 row that lasts some turns and can do something every turn. Both go in `scmk.json`, next to
 [numbers, rules and settings](NUMBERS_AND_RULES.md). The game shows, charges and counts them like its own.
 
-The example `examples/CalmingWordNoCode` is the whole thing: a skill with a cut-in that calms the enemy and makes
+The [Mod Maker](MOD_MAKER.md) makes them with forms: every field on your desktop, and a short form for a skill
+in the game. The example `examples/CalmingWordNoCode` is the whole thing: a skill with a cut-in that calms the enemy and makes
 the heroine Calm for 3 turns. `examples/CalmingWord` is the same mod in code.
 
 ## A status

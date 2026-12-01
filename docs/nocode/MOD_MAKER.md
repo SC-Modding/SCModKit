@@ -5,7 +5,7 @@ Two Mod Makers write your mod's files for you: one inside the game, one on your 
 ## In the game
 
 1. Modifications > SC Mod Kit > **Options**, the **Game** page.
-2. At the bottom, switch on **I make mods**. A **Make mods** tab appears on the left, in four parts: the buttons at its top pick **Make a new mod**, **Picture finder**, **Text finder** or **Check my mods**.
+2. At the bottom, switch on **I make mods**. A **Make mods** tab appears on the left, in five parts: the buttons at its top pick **Make a new mod**, **Picture finder**, **Text finder**, **Skills and statuses** or **Check my mods**.
 
 Step by step with pictures: [tutorial 2, a picture pack](../tutorials/02_PICTURE_PACK.md) and [tutorial 3, texts](../tutorials/03_CHANGE_TEXTS.md).
 
@@ -30,6 +30,14 @@ Both are saved in your `scmk.json` as references to the game's picture: the game
 ### Text finder
 Type a word you see in the game (2 letters or more) and press **Search the texts**. Short texts (buttons, names) come first. Click one, write the new text, **Save in my mod**. It shows at once, and your mod applies it from then on. See [Texts](TEXTS.md).
 
+### Skills and statuses
+Lists your mod's skills and statuses, one line each ("Calming Word: willpower 30, enemy arousal -15, gives Calm"), and any mistake in them. Below is **A new skill**, a short form for the common case:
+- **Name**, the **Menu** it is in (Willpower, or Attack: click to change) and its **Cost** (paid in willpower or stamina, like the menu);
+- one change: **Changes** what (the enemy's arousal, stamina or fatigue, or one of her numbers: click to change), **How** (lowers it or raises it) and **By** how much;
+- **Wait (turns)**: after she uses it, how many turns before she can again. The kit makes a status of that name for the wait, which greys the skill out while it's on. 0 or empty: no wait.
+
+**Save the skill in my mod** writes it in your `scmk.json`; restart the game to use it. A cut-in, an icon of yours, a status that does something each turn and more than one change are in the desktop Mod Maker, or in `scmk.json` itself: [Skills and statuses](SKILLS_AND_STATUSES.md).
+
 ### Check my mods
 Reads the `scmk.json` of each of your enabled mods and lists any mistake, in plain words, with its line.
 
@@ -47,6 +55,9 @@ The window:
 - **The mod** (left): name, version, author, the game versions it's made for, its page title.
 - **Settings**: add switches, sliders, choices, headings and notes (**+ Switch**, **+ Slider** ...); double-click a row to edit it, ▲ and ▼ to move it.
 - **Rules**: add a rule with a form: when, only while (a switch), chance, up to three changes, a status to give, a notice. The list says each rule in words.
+- **Statuses**: add a status with a form: its name and what it does in words (shown when the player points at it), its icon (one of the game's, or **Choose...** a picture you made), how many turns, up to two changes it makes every turn, the game's stats while it is on, a group and letters on the icon.
+- **Skills**: add a skill with a form: its name and words, the menu, cost and what pays it, its target, up to three changes (`enemy.arousal` is the enemy she faces), a status it gives her, a status that greys it out, a cut-in and an icon (**Choose...**), and its line in the battle chat. Both lists say each one in words. [Skills and statuses](SKILLS_AND_STATUSES.md) has every field.
+  **Choose...** copies your picture into `assets/<your mod>/`. It refuses a file from the game's own folder: the game's art can't go in a mod.
 - **Numbers**: the game's numbers and their new values. **Load a game index...** (left) offers the game's names in a list and shows the game's own value.
 - **Texts**: per language, a key and its new text.
 - **Pictures**: switch the pack on, pick the switch that turns it on and off, open the pictures folder, and **+ Link** / **+ Edit** the game's pictures (the same links and edits as the in-game finder, crop included).

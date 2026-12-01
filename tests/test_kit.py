@@ -951,6 +951,133 @@ class ModMaker(unittest.TestCase):
         with self.assertRaises(ValueError):
             k["scmk_maker_make"]("NoCodeRules", "Mine", "", "me", tmp)
 
+    # ---- skills and statuses (0.7.3) ----
+    def core(self):
+        sys.path.insert(0, os.path.join(TOOLS, "SCModMaker"))
+        import scmk_maker_core as core
+        sys.path.pop(0)
+        return core
+
+    def test_skill_and_status_rows(self):
+        core = self.core()
+        m = core.Mod(os.path.join(REPO, "examples", "CalmingWordNoCode"))
+        st, sk = m.statuses()[0], m.skills()[0]
+        self.assertEqual(core.status_words(st), "Calm: 3 turns, stamina +5 each turn, battle only")
+        self.assertEqual(core.skill_words(sk, m.statuses()), "Calming Word: willpower 30, enemy arousal -15, gives Calm")
+        self.assertEqual(core.skill_words({"key": "a_b", "menu": "stamina", "cost": 0, "cost_type": "stamina",
+                                           "target": "none", "does": [{"add": {"energy": 5}, "set": {"fatigue": 0}}]}),
+                         "a_b: stamina 0, energy +5, fatigue = 0")
+
+    def test_forms_round_trip(self):
+        core = self.core()
+        out = tempfile.mkdtemp()
+        folder = os.path.join(out, "Soothing")
+        os.makedirs(folder)
+        _write(os.path.join(folder, "mod.json"), b'{"name": "Soothing", "author": "Ann", "version": "0.1.0"}')
+        m = core.Mod(folder)
+        st = core.status_from_form({"key": "", "name": "Soothed", "text": "Stamina back each turn.", "icon": "debuff",
+                                    "turns": 2, "infinite": False, "battle_only": True, "group": "", "short": "",
+                                    "stats": "", "how1": "add", "what1": "stamina", "by1": "5",
+                                    "how2": "", "what2": "", "by2": ""}, m.id)
+        self.assertEqual(st, {"key": "soothing_soothed", "icon": "debuff", "turns": 2, "battle_only": True,
+                              "every_turn": {"add": {"stamina": 5}},
+                              "tooltip": "{size=+3}Soothed{/size}\n{i}Stamina back each turn.{/i}"})
+        sk = core.skill_from_form({"key": "", "name": "Soothe", "text": "", "menu": "willpower", "cost": 20,
+                                   "cost_type": "willpower", "target": "enemy", "cutin": "", "icon": "",
+                                   "not_while": "soothing_soothed", "how1": "sub", "what1": "enemy.arousal", "by1": "10",
+                                   "how2": "", "what2": "", "by2": "", "how3": "", "what3": "", "by3": "",
+                                   "give": "soothing_soothed", "message": "Soothed."}, m.id)
+        self.assertEqual(sk["key"], "soothing_soothe")
+        self.assertEqual(sk["does"], [{"sub": {"enemy.arousal": 10}, "give_status": "soothing_soothed"}])
+        m.statuses().append(st)
+        m.skills().append(sk)
+        self.assertEqual(m.check(), [])
+        m.save()
+        again = core.Mod(folder)
+        self.assertEqual(again.statuses(), [st])
+        self.assertEqual(again.skills(), [sk])
+        # an entry shown in the form and saved unchanged stays the same, other languages and all
+        cw = core.Mod(os.path.join(REPO, "examples", "CalmingWordNoCode"))
+        for e, values, back in ((cw.statuses()[0], core.status_form_values, core.status_from_form),
+                                (cw.skills()[0], core.skill_form_values, core.skill_from_form)):
+            self.assertEqual(back(values(e), cw.id, old=e), e)
+        # a new English text drops the old translations; changes the form doesn't show are kept
+        sk2 = dict(cw.skills()[0], does=cw.skills()[0]["does"] + [{"notify": "x"}])
+        v = core.skill_form_values(sk2)
+        v["name"] = "Calm Word"
+        new = core.skill_from_form(v, cw.id, old=sk2)
+        self.assertEqual(new["name"], "Calm Word")
+        self.assertEqual(new["does"][1], {"notify": "x"})
+        shutil.rmtree(out, ignore_errors=True)
+
+    def test_in_game_short_form(self):
+        core = self.core()
+        k = load_kit(active={"Soothing": {"name": "Soothing"}})
+        root = k["store"].mod_support.active["Soothing"]
+        os.makedirs(root)
+        _write(os.path.join(root, "scmk.json"), b'{"game": ">=0.15"}')
+        q = k["SCMK_MAKER"]["q"]
+        q.update(name="Soothe", menu="willpower", cost="20", what="enemy.arousal", how="sub", by="10", turns="2")
+        k["scmk_maker_quick_save"]()
+        saved = json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))
+        # the desktop forms, given the same answers
+        st = core.status_from_form({"key": "soothing_soothe_wait", "name": "Soothe", "icon": "debuff", "turns": 2,
+                                    "battle_only": True}, "Soothing")
+        sk = core.skill_from_form({"name": "Soothe", "menu": "willpower", "cost": "20", "cost_type": "willpower",
+                                   "target": "enemy", "not_while": "soothing_soothe_wait", "how1": "sub",
+                                   "what1": "enemy.arousal", "by1": "10", "give": "soothing_soothe_wait"}, "Soothing")
+        self.assertEqual(saved["statuses"], [st])
+        self.assertEqual(saved["skills"], [sk])
+        self.assertEqual(k["scmk_json_check"](_read(os.path.join(root, "scmk.json"), "utf-8"))[1], [])
+        self.assertIn("Soothing", k["SCMK_MAKER"]["msg"])
+        rows = k["SCMK_MAKER"]["skill_rows"]
+        self.assertEqual(rows, ["Soothe: 2 turns, battle only", "Soothe: willpower 20, enemy arousal -10, gives Soothe"])
+        # the same name again is refused; no number, no status
+        k["scmk_maker_quick_save"]()
+        self.assertEqual(len(json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["skills"]), 1)
+        q.update(name="Rest", menu="stamina", cost="x", what="stamina", how="add", by="10", turns="")
+        k["scmk_maker_quick_save"]()
+        self.assertEqual(len(json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["skills"]), 1)
+        q["cost"] = "-5"                 # the checker refuses a cost below 0: the mod would stay off
+        k["scmk_maker_quick_save"]()
+        self.assertEqual(len(json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["skills"]), 1)
+        q["cost"] = "0"
+        k["scmk_maker_quick_save"]()
+        saved = json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))
+        self.assertEqual(len(saved["statuses"]), 1)
+        self.assertEqual(saved["skills"][1], {"key": "soothing_rest", "name": "Rest", "tooltip": "{size=+3}Rest{/size}",
+                                              "menu": "stamina", "cost": 0, "cost_type": "stamina", "target": "none",
+                                              "does": [{"add": {"stamina": 10}}]})
+
+    def test_picture_picker_never_takes_the_games_files(self):
+        core = self.core()
+        out = tempfile.mkdtemp()
+        game = os.path.join(out, "Game")
+        for d in ("game/images/interface", "renpy", "mods/Other/assets/Other"):
+            os.makedirs(os.path.join(game, *d.split("/")))
+        _write(os.path.join(game, "game", "images", "interface", "icon.png"), b"THE GAME'S ART")
+        _write(os.path.join(game, "mods", "Other", "assets", "Other", "theirs.png"), b"a modder's")
+        mine = os.path.join(out, "drawn")
+        os.makedirs(mine)
+        _write(os.path.join(mine, "calm.png"), b"mine")
+        folder = os.path.join(out, "Soothing")
+        os.makedirs(folder)
+        m = core.Mod(folder)
+        with self.assertRaises(ValueError) as e:
+            core.take_picture(m, os.path.join(game, "game", "images", "interface", "icon.png"))
+        self.assertIn("game", str(e.exception))
+        self.assertEqual(core.take_picture(m, os.path.join(mine, "calm.png")), "calm.png")
+        self.assertEqual(_read(os.path.join(folder, "assets", "Soothing", "calm.png"), "utf-8"), "mine")
+        self.assertEqual(core.take_picture(m, os.path.join(mine, "calm.png")), "calm.png")     # the same file: no copy
+        _write(os.path.join(mine, "calm.png"), b"mine, redrawn")
+        self.assertEqual(core.take_picture(m, os.path.join(mine, "calm.png")), "calm_2.png")
+        self.assertEqual(core.take_picture(m, os.path.join(folder, "assets", "Soothing", "calm.png")), "calm.png")
+        self.assertEqual(core.take_picture(m, os.path.join(game, "mods", "Other", "assets", "Other", "theirs.png")),
+                         "theirs.png")
+        made = sorted(os.listdir(os.path.join(folder, "assets", "Soothing")))
+        self.assertEqual(made, ["calm.png", "calm_2.png", "theirs.png"])
+        shutil.rmtree(out, ignore_errors=True)
+
 
 class DesktopApp(unittest.TestCase):
     """The Mod Maker app's logic (its window is checked by hand)."""
