@@ -18,6 +18,8 @@
 ## Motion for pictures: `Clock`, `frames`, `once_done` and `slide` below. General: a mod says which pictures move.
 ## api: scmk.motion.Clock(period=0.8, mode="smooth", time=None) -> clock
 ## One clock for a scene's moving parts. `period`: seconds for a whole stroke (in and out). `mode`: "smooth" (eased) or "step" (snaps). It counts real time from when it's made, so a screen the game rebuilds doesn't restart it. `time`: where it reads the time (for tests).
+## api: clock.set_speed(speed)
+## From now on the clock runs `speed` times as fast (1 = as made, 2 = twice), with no jump: every part on it stays in step. `clock.speed` is the speed now; `clock.t()` the clock's own seconds.
 ## api: clock.phase(t=None) -> float
 ## Where in the stroke it is, 0 to 1 (`t`: seconds since the clock started; now if not given).
 ## api: clock.stroke(t=None) -> int
@@ -45,9 +47,17 @@ init -880 python:
             self.period, self.mode = float(period), mode
             self._time = time or _scmk_motion_time.time
             self.t0 = self._time()
+            # time runs at `speed` since `_base_now`, when the clock read `_base_t`
+            self.speed, self._base_now, self._base_t = 1.0, self.t0, 0.0
 
         def t(self):
-            return self._time() - self.t0
+            return self._base_t + (self._time() - self._base_now) * self.speed
+
+        def set_speed(self, speed):
+            if isinstance(speed, bool) or not isinstance(speed, (int, float)) or speed <= 0:
+                raise ValueError("a clock's speed is a number above 0 (1 = as made)")
+            self._base_t, self._base_now = self.t(), self._time()
+            self.speed = float(speed)
 
         def phase(self, t=None):
             t = self.t() if t is None else t

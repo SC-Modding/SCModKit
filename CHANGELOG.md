@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.4 (2026-12-02, no download)
+What SC Motion's bandit scene on a rig needed from the kit. The kit's version now goes up only when the kit
+itself changes, so it follows 0.8.3 (the motion mods' own steps in between didn't touch it).
+
+**For players**
+- A mod's motion can run faster or slower without jumping: SC Motion's speed option uses this.
+
+**For programmers**
+- `clock.set_speed(speed)`: the clock runs faster or slower from now on, with no jump, so every part on it stays in
+  step; `clock.speed` is the speed now. [Motion](docs/code/API.md#motion).
+- `RIG.pose(t, amount=)` and `RIG.displayable(..., amount=)`: the animation's moves scaled (0 none, 1 as made), for
+  a force setting; `amount` may be a function, asked each frame.
+- The skin's `"pin": {"right": 140}` (also `left`, `top`, `bottom`): for a picture cut off by the screen's edge, the
+  bending fades out over that many pixels, so the edge never moves and no background shows there.
+- Fixed: a rig drawn inside the game's screens could crash the game (`OverflowError` in `GL2Model`, a texture too
+  large). The rig kept its size in fractions of a pixel, and Ren'Py reads a size with a fraction as a part of the
+  space it's given, so a layer grew to thousands of times the screen. The rig's size is whole pixels now.
+- Tests: 181.
+
 ## 0.8.3 (2026-12-01, no download)
 
 **For programmers**

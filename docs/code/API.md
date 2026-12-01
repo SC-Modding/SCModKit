@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.8.3)
+# SC Mod Kit by topic (0.8.4)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -154,6 +154,7 @@ scmk.motion.once_done(cum)                         # True once it's on its last 
 ```
 
 - One clock per scene, and every moving part of the scene on it: they stay in step, and the clock runs on real time, so a screen the game rebuilds between turns doesn't make the loop start again.
+- `CLOCK.set_speed(1.5)` for a speed option: from now on everything on the clock runs half as fast again, with no jump. Your own timing reads `CLOCK.t()` (the clock's seconds), not the wall clock, so it follows too.
 - `frames` without a clock counts from when it's shown (`fps`). A `"once"` counts each frame from when it's first drawn: a pause in the game delays a frame, it never skips one.
 - These are displayables: show them, or put them in for one of the game's pictures with `MOD.replace_image`. The frames are your mod's own pictures, never copies of the game's.
 
@@ -169,6 +170,7 @@ if RIG:
 - `skin.json`: `{"size": [1920, 1080], "skin": {"root": [640, 500, 330], "hips": [1580, 580, 220]}, "root_floor": 0.02}`: each bone's centre and radius in the picture's pixels. A point of the picture follows the bones near it, more the nearer it is; the first bone holds what no other reaches. The skeleton's origin is the picture's centre, y up as in Spine.
 - `parts` ride one bone without bending (a face, a hand); a function is asked each frame, so when the game changes the face, the new one rides on. `overlays` bend with the skin (a layer drawn on the body). `hold` keeps the deepest moment while it gives True; set `"deep"` (seconds) in the skin if the moment where the skin moves furthest isn't the one you mean.
 - On the clock, the animation takes one stroke. `RIG.pose(t)` and `RIG.at(pose, x, y)` give the numbers, to put more on top with `extra`.
+- `amount=` on `pose` and `displayable` scales the moves (0 still, 1 as made, a function for a force option). A picture cut off by the screen's edge: `"pin": {"right": 140}` in the skin fades the bending out over the last 140 pixels, so the edge stays put.
 - `rig()` gives None, with one line in your log, when a file is missing or wrong or the game can't draw shaders; `fallback` is shown if the renderer turns out to have none. Either way, show your old pictures: the game goes on.
 - Spine-style, not Spine: no meshes, slots, scale, shear, constraints or curves (curved keys play straight); up to 24 bones in a skin.
 

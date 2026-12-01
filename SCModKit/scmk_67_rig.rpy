@@ -17,13 +17,13 @@
 
 ## api-section: Motion
 ## api: scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None
-## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
-## api: Rig.pose(t, anim=None) -> dict
-## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping: {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down.
+## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
+## api: Rig.pose(t, anim=None, amount=1.0) -> dict
+## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down.
 ## api: Rig.at(pose, x, y) -> (x, y)
 ## Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
-## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None) -> displayable
-## The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. Every picture is the rig's size.
+## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0) -> displayable
+## The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. Every picture is the rig's size.
 ## api: Rig.skinned(picture, pose) -> displayable
 ## One picture bent by the skin in `pose` (for layers you put together yourself in `extra`).
 ## api: Rig.rigid(picture, matrix) -> displayable
@@ -85,7 +85,7 @@ init -880 python:
     # ---- the shaders -----------------------------------------------------------------------------------------
     def _scmk_rig_skin_shader(n):
         # the skin's weights for n bones; the same sums as Rig.at
-        var = "attribute vec4 a_position;\nuniform float u_floor;\n"
+        var = "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\n"
         code = "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\n"
         for i in range(n):
             var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\nuniform vec3 u_c{0};\n".format(i)
@@ -93,8 +93,21 @@ init -880 python:
             if i == 0:
                 code += "w = max(w, u_floor);\n"
             code += "acc += w * (mat2(u_m{0}.xy, u_m{0}.zw) * p + u_t{0});\ntot += w;\n".format(i)
-        code += "gl_Position = vec4(acc / tot, gl_Position.z, gl_Position.w);\n"
+        # pinned edges (left, right, top, bottom; 0 = not pinned): the bending fades out toward them, as Rig.at
+        code += ("float k = 1.0;\n"
+                 "if (u_pin.x > 0.0) k *= smoothstep(0.0, u_pin.x, p.x);\n"
+                 "if (u_pin.y > 0.0) k *= smoothstep(0.0, u_pin.y, u_size.x - p.x);\n"
+                 "if (u_pin.z > 0.0) k *= smoothstep(0.0, u_pin.z, p.y);\n"
+                 "if (u_pin.w > 0.0) k *= smoothstep(0.0, u_pin.w, u_size.y - p.y);\n"
+                 "gl_Position = vec4(mix(p, acc / tot, k), gl_Position.z, gl_Position.w);\n")
         return var, code
+
+    def _scmk_rig_smooth(width, d):
+        # GLSL's smoothstep(0, width, d)
+        if width <= 0:
+            return 1.0
+        t = min(max(d / width, 0.0), 1.0)
+        return t * t * (3.0 - 2.0 * t)
 
     def _scmk_rig_shaders(n):
         # register what a rig of n skin bones needs; False if this Ren'Py can't
@@ -144,7 +157,8 @@ init -880 python:
             size = skin.get("size")
             if not isinstance(size, _SCMK_RIG_LIST) or len(size) != 2:
                 raise ValueError('the skin needs "size": [width, height]')
-            self.size = (_scmk_rig_num(size[0], "size"), _scmk_rig_num(size[1], "size"))
+            # whole pixels: Ren'Py reads a float size as a fraction of the space given
+            self.size = (int(round(_scmk_rig_num(size[0], "size"))), int(round(_scmk_rig_num(size[1], "size"))))
             if self.size[0] <= 0 or self.size[1] <= 0:
                 raise ValueError("the skin's size is not above 0")
             w, h = self.size
@@ -211,6 +225,15 @@ init -880 python:
             self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
             if self.floor <= 0:
                 raise ValueError("root_floor is not above 0")
+            pin = skin.get("pin", {})
+            if not isinstance(pin, _SCMK_RIG_DICT):
+                raise ValueError('"pin" is not {"left"/"right"/"top"/"bottom": pixels}')
+            for side in pin:
+                if side not in ("left", "right", "top", "bottom"):
+                    raise ValueError('"pin" has {}, not left, right, top or bottom'.format(side))
+            self.pin = tuple(_scmk_rig_num(pin.get(s, 0), "pin " + s) for s in ("left", "right", "top", "bottom"))
+            if min(self.pin) < 0:
+                raise ValueError('a "pin" width is below 0')
             self.data = skin
             self.shader = None
             deep = skin.get("deep")
@@ -235,7 +258,8 @@ init -880 python:
                     best, best_t = far, t
             return best_t
 
-        def pose(self, t, anim=None):
+        def pose(self, t, anim=None, amount=1.0):
+            # amount: the animation's moves scaled (0 none, 1 as made), the setup pose untouched
             anim = anim or self.anim
             if anim not in self.anims:
                 raise ValueError("the rig has no animation {}".format(anim))
@@ -247,9 +271,9 @@ init -880 python:
                 kinds = tl.get(n, {})
                 if kinds.get("translate"):
                     dx, dy = _scmk_rig_sample(kinds["translate"], t, ("x", "y"))
-                    x, y = x + dx, y + dy
+                    x, y = x + dx * amount, y + dy * amount
                 if kinds.get("rotate"):
-                    rot += _scmk_rig_sample(kinds["rotate"], t, ("value",))[0]
+                    rot += _scmk_rig_sample(kinds["rotate"], t, ("value",))[0] * amount
                 local = _scmk_rig_local(x, y, rot)
                 p = self.parent[n]
                 world[n] = _scmk_rig_mul(world[p], local) if p else local
@@ -266,13 +290,17 @@ init -880 python:
                 ax += w * px
                 ay += w * py
                 tot += w
-            return ax / tot, ay / tot
+            (left, right, top, bottom), (sw, sh) = self.pin, self.size
+            k = _scmk_rig_smooth(left, x) * _scmk_rig_smooth(right, sw - x) * \
+                _scmk_rig_smooth(top, y) * _scmk_rig_smooth(bottom, sh - y)
+            return x + (ax / tot - x) * k, y + (ay / tot - y) * k
 
         # ---- drawing -----------------------------------------------------------------------------------------
         def skinned(self, picture, pose, grid=(65, 37)):
             m = Model(self.size).texture(picture).grid_mesh(*grid)
             m.shader("renpy.texture").shader(self.shader)
-            m.uniform("u_floor", self.floor)
+            m.uniform("u_floor", self.floor).uniform("u_pin", self.pin)
+            m.uniform("u_size", (float(self.size[0]), float(self.size[1])))
             for i, (bone, cx, cy, r) in enumerate(self.skin):
                 a, b, c, d, tx, ty = pose[bone]
                 m.uniform("u_m{}".format(i), (a, c, b, d)).uniform("u_t{}".format(i), (tx, ty))
@@ -285,7 +313,7 @@ init -880 python:
                 .uniform("u_m", (a, c, b, d)).uniform("u_t", (tx, ty))
 
         def displayable(self, picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None,
-                        fallback=None):
+                        fallback=None, amount=1.0):
             anim = anim or self.anim
             end = self.durations.get(anim)
             if end is None:
@@ -306,7 +334,7 @@ init -880 python:
                     t = clock.phase() * end
                 else:
                     t = st
-                pose = rig.pose(t, anim)
+                pose = rig.pose(t, anim, _scmk_rig_call(amount))
                 shown = [rig.skinned(_scmk_rig_call(picture), pose)]
                 for bone, p in parts.items():
                     d = _scmk_rig_call(p)

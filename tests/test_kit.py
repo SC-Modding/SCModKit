@@ -2889,6 +2889,25 @@ class Motion(unittest.TestCase):
         step = motion.Clock(1.2, mode="step", time=lambda: now[0])
         self.assertEqual((step.depth(0.1), step.depth(0.7)), (0.0, 1.0))
 
+    def test_clock_speed_keeps_the_stroke_going(self):
+        # a player's speed setting: the clock's time runs faster or slower from now on, without a jump (no frame
+        # skipped, every part on the clock still in step)
+        k, motion, now = self.kit()
+        c = motion.Clock(1.0, time=lambda: now[0])
+        self.assertEqual(c.speed, 1.0)
+        now[0] += 0.3
+        c.set_speed(2.0)
+        self.assertAlmostEqual(c.t(), 0.3)                # the same moment of the stroke when it changes
+        self.assertAlmostEqual(c.phase(), 0.3)
+        now[0] += 0.1
+        self.assertAlmostEqual(c.t(), 0.5)                # then twice as fast
+        c.set_speed(0.5)
+        now[0] += 0.2
+        self.assertAlmostEqual(c.t(), 0.6)
+        for bad in (0, -1, None):
+            with self.assertRaises(ValueError):
+                c.set_speed(bad)
+
     def test_clock_survives_a_rebuild(self):
         # the clock counts from its own start, not from when a screen was shown: a rebuilt screen (its st back
         # at 0) shows the same frame
@@ -3073,6 +3092,53 @@ class Rig(unittest.TestCase):
         # one shader per bone count, made once
         k["scmk"].motion.rig("rig/skeleton.json", "rig/skin.json")
         self.assertEqual(len(self.registered), 2)
+
+    def test_size_in_whole_pixels(self):
+        # Ren'Py reads a float size as a fraction of the space given: (400.0, 200.0) in a Fixed's xysize made it
+        # 400 times wider at each level, until the graphics card's texture overflowed
+        k, rig = self.rig(skin=dict(self.SKIN, size=[400.0, 200.4]))
+        self.assertEqual(rig.size, (400, 200))
+        self.assertTrue(all(type(v) is int for v in rig.size))
+        shown = rig.displayable("body.png").fn(0, 0)[0]
+        self.assertTrue(all(type(v) is int for v in shown.xysize))
+
+    def test_amount_scales_the_motion(self):
+        # a player's force setting: the animation's moves scaled, the setup pose untouched
+        k, rig = self.rig()
+        self.assertEqual(rig.pose(1, amount=1.0), rig.pose(1))
+        for m in rig.pose(1, amount=0).values():
+            for got, want in zip(m, (1, 0, 0, 1, 0, 0)):
+                self.assertAlmostEqual(got, want)                              # no motion at all
+        self.assertPoint(self.apply(rig.pose(1, amount=0.5)["root"], 200, 100), (205, 100))
+        # the arm's 90 degrees become 45: the hand, 50 right of the arm's pivot, goes up and left by 50 * sin 45
+        half = self.apply(rig.pose(1, amount=0.5)["hand"], 350, 100)
+        self.assertPoint(half, (305 + 50 * 0.7071, 100 - 50 * 0.7071))
+        shown = rig.displayable("body.png", amount=lambda: 0)
+        drawn = shown.fn(0.5, 0.5)[0].children[0]
+        self.assertEqual(drawn.u["u_t1"], (0.0, 0.0))                          # a function, asked each frame
+
+    def test_pinned_edge_stays(self):
+        # a picture cut by the screen's edge: within "pin" pixels of that edge the bending fades out, so the edge
+        # itself never moves (no strip of background where the picture was)
+        skin = dict(self.SKIN, skin={"root": [200, 100, 30], "hand": [350, 100, 200]}, pin={"right": 100})
+        k, rig = self.rig(skin=skin)
+        free_k, free = self.rig(skin=dict(skin, pin={}))
+        pose = rig.pose(1)
+        for y in (0, 100, 200):
+            self.assertPoint(rig.at(pose, 400, y), (400, y))                       # the edge: still
+        self.assertPoint(rig.at(pose, 300, 100), free.at(pose, 300, 100))           # 100 in: bent in full
+        half = rig.at(pose, 350, 100)
+        self.assertNotEqual(half, (350.0, 100.0))                                   # between: part of it
+        self.assertNotEqual(half, free.at(pose, 350, 100))
+        drawn = rig.skinned("body.png", pose)
+        self.assertEqual(drawn.u["u_pin"], (0.0, 100.0, 0.0, 0.0))                # left, right, top, bottom
+        self.assertEqual(drawn.u["u_size"], (400.0, 200.0))
+        code = self.registered[-1][1]["vertex_50"]
+        self.assertIn("u_pin", code)
+        # left out: nothing pinned; a side the kit doesn't know, or a width below 0: not a rig
+        self.assertEqual(free.skinned("body.png", pose).u["u_pin"], (0.0, 0.0, 0.0, 0.0))
+        for bad in ({"middle": 10}, {"right": -5}, [100]):
+            self.assertIsNone(self.rig(skin=dict(skin, pin=bad))[1])
 
     def test_parts_and_overlays(self):
         k, rig = self.rig()
