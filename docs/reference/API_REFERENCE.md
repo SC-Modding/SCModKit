@@ -33,6 +33,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Battles](#battles)
 - [Gallery and the game's texts](#gallery-and-the-games-texts)
 - [Stats](#stats)
+- [Scenes](#scenes)
 - [Skills](#skills)
 - [Statuses](#statuses)
 - [Pauses](#pauses)
@@ -625,6 +626,38 @@ Sets it through the game's own setter, so the game's limits apply (stamina never
 ### `scmk.stats.max(who, name) -> number or None`
 
 The most that number can be now: the game's `max_<name>` (which shrinks with fatigue), 100 for momentum and for an enemy's arousal (the game's own limits), None if the game has neither.
+
+## Scenes
+
+_From `SCModKit/scmk_59_scene.rpy`._
+
+### `scmk.scene`
+
+The game's sex events: `profiles`, `can_start`, `start` and `parts` below; `MOD.scene_pool` and `MOD.scene_picture` change them.
+
+### `scmk.scene.profiles() -> list`
+
+The game's sex events, each a dict: `key` (like `"vaginal"`), `label` (the game's label that sets it up), `scene` (its folder, like `"sex_event_type_bandit"`), `desire` (the desire it needs) and `limit` (how high that desire must be).
+
+### `scmk.scene.can_start() -> bool`
+
+True where the game itself could start a sex event now: the heroine is down and none is on.
+
+### `scmk.scene.start(key, enemy=None) -> bool`
+
+Starts the sex event `key` with `enemy` (the one she faces if not given), the game's way. False, with a line in the kit's log, when it can't start now (`can_start()` is False) or `key` isn't one of the game's.
+
+### `scmk.scene.parts(scene) -> list`
+
+What can be shown differently in `scene` with `MOD.scene_picture`: the parts of the game's image names and the file names under `images/scenes/<scene>/`.
+
+### `MOD.scene_pool(enemy_type, add=(), remove=(), weight=None) -> bool`
+
+Changes which sex events enemies of `enemy_type` (like `"bandit"`) can pick, and how likely each is: `add` and `remove` profile keys, `weight` a dict of key to a number (1 is the game's, 2 twice as likely, 0 never). The game's desire limits still decide which can be picked at all. Several mods' changes add up; a key the game doesn't have gives a plain warning and the rest still applies.
+
+### `MOD.scene_picture(scene, part, our_path, when=None) -> bool`
+
+Shows `our_path` (your picture, or a game path) for `part` of `scene` (a part from `scmk.scene.parts`): a file name like `"body_25.png"`, or the part of an image name like `"head"`. `when` as in `MOD.replace_image`. False for a part the scene doesn't have.
 
 ## Skills
 

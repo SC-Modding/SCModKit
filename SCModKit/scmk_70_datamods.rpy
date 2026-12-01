@@ -36,7 +36,7 @@ init -900 python:
     # ---- the checker (no Ren'Py below this line, until "end of the checker") ----------
     SCMK_DATA_EVENTS = ("game_start", "game_load", "map", "new_day", "battle_start", "battle_end",
                         "status_gained", "orgasm")
-    SCMK_DATA_EFFECTS = ("set", "add", "sub", "mult", "give_status", "notify")
+    SCMK_DATA_EFFECTS = ("set", "add", "sub", "mult", "give_status", "notify", "start_scene")
     SCMK_DATA_TOP = ("kit", "game", "needs", "title", "settings", "pictures", "texts", "numbers", "rules")
     SCMK_DATA_KINDS = ("toggle", "slider", "choice", "section", "note")
 
@@ -286,6 +286,8 @@ init -900 python:
                     err(where, "\"give_status\" is a status key like \"orgasm\", or a list of them")
             if "notify" in r and not _scmk_is_text(r["notify"]):
                 err(where, "\"notify\" is a text, or a text per language")
+            if "start_scene" in r and not isinstance(r["start_scene"], str):
+                err(where, "\"start_scene\" is one of the game's sex events, like \"vaginal\" (it starts only when the heroine is down)")
         return data, errors
     # ---- end of the checker ----------------------------------------------------
 
@@ -373,6 +375,8 @@ init -900 python:
                     hero.apply_status(_scmk_data_status(key))
             if "notify" in r:
                 renpy.notify(_scmk_data_text(r["notify"]))
+            if "start_scene" in r:
+                scmk.scene.start(r["start_scene"])
         run.__name__ = "rule_{}".format(n)
         return run
 

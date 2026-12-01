@@ -53,6 +53,8 @@ init -900 python:
             "Skill.bind_action": "MOD.skill",
             "get_basic_willpower_skills": "mods' skills in the Willpower menu",
             "get_basic_stamina_skills": "mods' skills in the Attack menu",
+            "choose_enemy_sex_event": "MOD.scene_pool",
+            "EventManager.request_event_scene_transition": "scmk.scene.start",
         },
         # values the game defines when it starts
         "store": {
@@ -73,6 +75,8 @@ init -900 python:
             "STAMINA_LABEL": "MOD.skill cost_type='stamina'",
             "ENERGY_LABEL": "MOD.skill cost_type='energy'",
             "MOMENTUM_LABEL": "MOD.skill cost_type='momentum'",
+            "SEX_EVENT_PROFILES": "scmk.scene: the game's sex events",
+            "EVENT_SOURCE_DOWN": "scmk.scene.start: only when the heroine is down",
         },
         # values that only exist in a running game: listed, not checked at start
         "runtime": {
@@ -115,6 +119,10 @@ init -900 python:
     SCMK_STATUS_ICONS = "images/interface/status/"     # the status_icon screen shows <here><icon>.png
     SCMK_SKILL_CLASS = "Skill"                         # MOD.skill makes one of these
     SCMK_SKILL_ICONS = "images/interface/skills/"      # a skill's icon is <here><key>.png, when there is one
+    SCMK_SCENE_PROFILES = "SEX_EVENT_PROFILES"         # key -> {"label", "desire_key", "desire_limit"}
+    SCMK_SCENE_CHOOSE = "choose_enemy_sex_event"       # (enemy, hero, difficulty, is_down, rng): picks from enemy.sex_event_pool
+    SCMK_SCENE_DOWN = "EVENT_SOURCE_DOWN"              # event_manager.source while the heroine is down
+    SCMK_SCENE_FILES = "images/scenes/"                # a scene's files: <here><scene>/<file>
     SCMK_STATUS_TEXTS = "ui.statuses."                 # a status's name/tooltip is <here><key>, short name <key>_abbreviation
 
     # scmk.stats: when the game renames one of the heroine's or the enemies' numbers, add

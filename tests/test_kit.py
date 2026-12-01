@@ -1729,11 +1729,12 @@ class GameNames(unittest.TestCase):
                   "start_battle_encounter", "star_move", "Translate", "Hero", "EventManager", "Status", "StatusInterface",
                   "PRE_ACTION_CALC", "POST_ACTION_CALC", "Skill", "get_basic_willpower_skills", "get_basic_stamina_skills",
                   "BATTLE_ANIMATION_DURATION", "BATTLE_LABEL", "MAIN_MENU_ID", "SKILL_TARGET_NONE",
-                  "SKILL_TARGET_CURRENT_ENEMY", "WILLPOWER_LABEL", "STAMINA_LABEL", "ENERGY_LABEL", "MOMENTUM_LABEL"):
+                  "SKILL_TARGET_CURRENT_ENEMY", "WILLPOWER_LABEL", "STAMINA_LABEL", "ENERGY_LABEL", "MOMENTUM_LABEL",
+                  "SEX_EVENT_PROFILES", "EVENT_SOURCE_DOWN", "choose_enemy_sex_event"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
                                                   "configure_event_scene": 1, "clean_scene_setup": 1,
                                                   "check_status": 1, "get_value": 1, "check_available": 1,
-                                                  "bind_action": 1}))
+                                                  "bind_action": 1, "request_event_scene_transition": 1}))
         store.Game = Game                                   # no is_normal_difficulty
         missing = k["scmk_game_check"]()
         self.assertEqual(sorted((a, b) for a, b, _ in missing),
@@ -2543,6 +2544,152 @@ class CalmingWord(unittest.TestCase):
         self.assertEqual(sorted(texts[0]), sorted(texts[1]))
         for key in ("skill.calmingword_text", "skill.calmingword_tooltip", "status.calmingword_calm", "spoken"):
             self.assertIn(key, texts[0])
+
+
+class Scenes(unittest.TestCase):
+    # the game's sex events (core/sex_event.rpy): a profile key -> its prepare label, desire and desire limit
+    PROFILES = {
+        "vaginal": {"label": "prepare_sex_event_type_bandit_event", "desire_key": "pussy", "desire_limit": 80},
+        "mouth": {"label": "prepare_sex_event_type_robber_event", "desire_key": "mouth", "desire_limit": 75},
+        "ass_1": {"label": "prepare_sex_event_ass_1_event", "desire_key": "ass", "desire_limit": 90},
+    }
+
+    def kit(self):
+        k = load_kit()
+        store = k["store"]
+        store.SEX_EVENT_PROFILES = dict(self.PROFILES)
+        store.EVENT_SOURCE_DOWN, store.main_menu, store.game = "down", False, types.SimpleNamespace(day=1)
+        asked = []
+        enemy = types.SimpleNamespace(enemy_type="bandit", sex_event_pool=["vaginal"])
+        em = types.SimpleNamespace(source="battle", is_sex_event=False, enemies={1: enemy},
+                                   get_current_enemy=lambda: enemy,
+                                   request_event_scene_transition=lambda label, e, desire=None: asked.append((label, e, desire)))
+        store.event_manager = em
+
+        def choose_enemy_sex_event(enemy, hero_state, difficulty, is_down=False, rng=None):
+            # the game's choice without its desire limits
+            choices = [(store.SEX_EVENT_PROFILES[p]["label"], store.SEX_EVENT_PROFILES[p]["desire_key"])
+                       for p in enemy.sex_event_pool]
+            if not choices:
+                return None
+            return (rng or types.SimpleNamespace(choice=lambda c: c[0])).choice(choices)
+        store.choose_enemy_sex_event = choose_enemy_sex_event
+        k["SCMK_SCENE_STATE"]["finished"] = False                     # as at the mods' init, before the game's images
+        return k, store, enemy, asked
+
+    def test_profiles(self):
+        k, store, enemy, asked = self.kit()
+        p = {x["key"]: x for x in k["scmk"].scene.profiles()}
+        self.assertEqual(p["vaginal"], {"key": "vaginal", "label": "prepare_sex_event_type_bandit_event",
+                                        "scene": "sex_event_type_bandit", "desire": "pussy", "limit": 80})
+        self.assertEqual(p["ass_1"]["scene"], "sex_event_ass_1")
+
+    def test_start_only_when_down(self):
+        k, store, enemy, asked = self.kit()
+        scene = k["scmk"].scene
+        self.assertFalse(scene.can_start())
+        self.assertFalse(scene.start("vaginal"))
+        self.assertEqual(asked, [])
+        store.event_manager.source = "down"
+        self.assertTrue(scene.can_start())
+        self.assertTrue(scene.start("vaginal"))
+        self.assertEqual(asked, [("prepare_sex_event_type_bandit_event", enemy, "pussy")])
+        store.event_manager.is_sex_event = True                      # one is on already
+        self.assertFalse(scene.start("mouth"))
+        store.event_manager.is_sex_event = False
+        lines = []
+        k["scmk"].me.log = lines.append
+        self.assertFalse(scene.start("nope"))
+        self.assertEqual(len([l for l in lines if "nope" in l]), 1)
+        self.assertEqual(len(asked), 1)
+
+    def test_pool_add_remove_weight(self):
+        k, store, enemy, asked = self.kit()
+        a, b = k["scmk"].register("A"), k["scmk"].register("B")
+        self.assertTrue(a.scene_pool("bandit", add=["mouth"], remove=["vaginal"]))
+        pick = lambda e: store.choose_enemy_sex_event(e, None, 1, is_down=True)
+        self.assertEqual(pick(enemy), ("prepare_sex_event_type_robber_event", "mouth"))
+        self.assertEqual(enemy.sex_event_pool, ["vaginal"])            # the enemy's own list is left as it was
+        other = types.SimpleNamespace(enemy_type="cultist", sex_event_pool=["vaginal"])
+        self.assertEqual(pick(other), ("prepare_sex_event_type_bandit_event", "pussy"))
+        self.assertTrue(b.scene_pool("bandit", weight={"mouth": 0}))
+        self.assertIsNone(pick(enemy))                                 # every choice weighed out
+        b.fail("test")                                                 # switched off: its weight goes
+        self.assertEqual(pick(enemy), ("prepare_sex_event_type_robber_event", "mouth"))
+
+    def test_pool_weights_pick_more_often(self):
+        k, store, enemy, asked = self.kit()
+        a = k["scmk"].register("A")
+        a.scene_pool("bandit", add=["mouth"], weight={"mouth": 3})
+        k["renpy"].random = types.SimpleNamespace(random=lambda: 0.5)  # 0.5 of (1 + 3): past vaginal's 1
+        pick = store.choose_enemy_sex_event(enemy, None, 1, is_down=True)
+        self.assertEqual(pick, ("prepare_sex_event_type_robber_event", "mouth"))
+        k["renpy"].random = types.SimpleNamespace(random=lambda: 0.1)  # 0.4 of 4: vaginal
+        pick = store.choose_enemy_sex_event(enemy, None, 1, is_down=True)
+        self.assertEqual(pick[1], "pussy")
+
+    def test_pool_unknown_key(self):
+        k, store, enemy, asked = self.kit()
+        a = k["scmk"].register("A")
+        a.scene_pool("bandit", add=["nope", "mouth"], remove=["vaginal"])
+        self.assertEqual(len(a.warnings), 1)
+        self.assertEqual(store.choose_enemy_sex_event(enemy, None, 1)[1], "mouth")
+
+    def test_picture_by_role_and_file(self):
+        k, store, enemy, asked = self.kit()
+        images = with_images(k)
+        images[("sex_event_ass_1_head",)] = "game head"
+        files = {"images/scenes/sex_event_ass_1/body_25.png", "assets/A/head.png"}
+        k["renpy"].loadable = lambda p: p in files
+        k["renpy"].list_files = lambda: sorted(files)
+        a = k["scmk"].register("A")
+        self.assertTrue(a.scene_picture("sex_event_ass_1", "head", "assets/A/head.png"))
+        self.assertTrue(a.scene_picture("sex_event_ass_1", "body_25.png", "assets/A/head.png"))
+        self.assertFalse(a.scene_picture("sex_event_ass_1", "tail", "assets/A/head.png"))
+        k["_scmk_scene_pictures_finish"]()                            # after the game's images are defined
+        self.assertEqual(images[("sex_event_ass_1_head",)], ("D", "assets/A/head.png"))
+        self.assertIn("images/scenes/sex_event_ass_1/body_25.png", k["SCMK_SWAPS"])
+        self.assertEqual(sorted(k["scmk"].scene.parts("sex_event_ass_1")), ["body_25.png", "head"])
+
+    def test_picture_role_defined_later(self):
+        # the game defines its images after the mods' init code: the role is settled at the end of start-up
+        k, store, enemy, asked = self.kit()
+        images = with_images(k)
+        k["renpy"].loadable = lambda p: p == "assets/A/head.png"
+        k["renpy"].list_files = lambda: []
+        a = k["scmk"].register("A")
+        self.assertTrue(a.scene_picture("sex_event_type_bandit", "head_sex", "assets/A/head.png"))
+        images[("image_sex_event_type_bandit_head_sex",)] = "game head"
+        k["_scmk_scene_pictures_finish"]()
+        self.assertEqual(images[("image_sex_event_type_bandit_head_sex",)], ("D", "assets/A/head.png"))
+
+    def test_scene_tweaks_example(self):
+        # examples/SceneTweaks: a weight for bandits and the anal event's head behind a switch
+        k, store, enemy, asked = self.kit()
+        images = with_images(k)
+        k["renpy"].list_files = lambda: []
+        folder = os.path.join(REPO, "examples", "SceneTweaks")
+        for p, code in sorted(python_blocks(os.path.join(folder, "scenetweaks_10.rpy"))):
+            exec(compile(code, "scenetweaks_10.rpy", "exec"), k)
+        m = k["SCENETWEAKS"]
+        self.assertEqual(m.warnings, [])
+        images[("sex_event_ass_1_head",)] = "game blink"                # the game defines its images later
+        k["_scmk_scene_pictures_finish"]()
+        self.assertEqual(images[("sex_event_ass_1_head",)][0], "CS")     # behind the switch
+        enemy.sex_event_pool = ["vaginal", "ass_1"]
+        k["renpy"].random = types.SimpleNamespace(random=lambda: 0.5)   # 1.5 of 3: past vaginal's 1
+        self.assertEqual(store.choose_enemy_sex_event(enemy, None, 1)[1], "ass")
+
+    def test_start_scene_rule(self):
+        k, store, enemy, asked = self.kit()
+        _, errors = k["scmk_json_check"](json.dumps({"rules": [{"on": "battle_start", "start_scene": "vaginal"}]}))
+        self.assertEqual(errors, [])
+        _, errors = k["scmk_json_check"](json.dumps({"rules": [{"on": "battle_start", "start_scene": 3}]}))
+        self.assertTrue(any("start_scene" in e for e in errors))
+        m = k["scmk"].register("Data")
+        store.event_manager.source = "down"
+        k["_scmk_data_rule"](m, 1, {"on": "battle_start", "start_scene": "vaginal"})(types.SimpleNamespace())
+        self.assertEqual(asked, [("prepare_sex_event_type_bandit_event", enemy, "pussy")])
 
 
 if __name__ == "__main__":

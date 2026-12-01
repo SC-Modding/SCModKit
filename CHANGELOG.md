@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.1 (2026-12-01, tagged, no download)
+
+**For programmers**
+- The game's sex events from a mod, through the game's own choice and start, so its rules stay (an event starts
+  only when the heroine is down; only events her desires reach can be picked). [Scenes](docs/code/API.md#scenes).
+  - `scmk.scene.profiles()` lists them (key, label, scene folder, desire, limit); `scmk.scene.start(key)` starts
+    one with the enemy she faces; `scmk.scene.can_start()` says whether it can start now.
+  - `MOD.scene_pool(enemy_type, add=, remove=, weight=)`: which events an enemy type picks, and how likely each
+    is. Several mods' changes add up; the enemy's own list is left as it was.
+  - `MOD.scene_picture(scene, part, our_path, when=)`: another picture for a part of a scene (an image part like
+    `"head"` or a file like `"body_25.png"`), yours or one of the game's by its path. `scmk.scene.parts(scene)`
+    lists the parts.
+- Data mods: the rule effect `"start_scene"`.
+- New example `examples/SceneTweaks`: bandits pick the anal event twice as often, and a switch for closed eyes in
+  it (one of the game's own pictures, by its path).
+- The game names they rely on are in scmk_10_gamemap.rpy and the start-up check (54 names).
+- Tests: 137.
+
 ## 0.6.8 (test build, 2026-12-01)
 The end of 0.6: battle helpers, mods talking to each other, statuses and skills of your own, and an example that
 uses them. `main` moves here.

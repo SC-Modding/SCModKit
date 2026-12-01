@@ -142,6 +142,7 @@ Every row can also have:
 | `"mult"` | multiplies | `"mult": {"energy": 0.5}` (halves it) |
 | `"give_status"` | gives her a status, by its key | `"give_status": "orgasm"` |
 | `"notify"` | shows a short notice | `"notify": "Second wind!"` |
+| `"start_scene"` | starts one of the game's sex events with the enemy she faces; only while she is down, and only if none is on (otherwise nothing happens). The events: `cock`, `mouth`, `titjob`, `vaginal`, `ass_1`, `breast_suck` | `"start_scene": "mouth"` |
 
 A value can be a number, or `"$name"` for the value of one of your settings: `"add": {"stamina": "$mymod_power"}`.
 

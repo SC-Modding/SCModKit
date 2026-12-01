@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.6.8)
+# SC Mod Kit by topic (0.7.1)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -12,6 +12,7 @@ Common tasks, and where they are below (each assumes `MYMOD = scmk.register(...)
 | do something only in a playthrough | [`scmk.game.in_game()`](#the-game-and-other-mods) |
 | give the heroine or an enemy a status of your own | [`MYMOD.status`, `scmk.status`](#statuses) |
 | add a skill to the heroine's battle menu | [`MYMOD.skill`](#skills) |
+| change which sex events enemies pick, or a picture in one | [`MYMOD.scene_pool`, `MYMOD.scene_picture`](#scenes) |
 | talk to another mod | your own [event](#events) |
 | let players turn a feature on and off | a [settings](#settings) toggle |
 | add a key | [`MYMOD.key`](#keys) |
@@ -126,6 +127,21 @@ MYMOD.skill("mymod_calming_word", menu="willpower", cost=30, cost_type="willpowe
 - Battles only for now: not in the down menu or in sex events.
 
 The example `examples/CalmingWord` has a skill with a cut-in and a condition, a status with its own icon and `every_turn`, and `scmk.stats` and `scmk.status` around them.
+
+## Scenes
+
+```python
+scmk.scene.profiles()                     # the game's sex events: key, label, scene, desire, limit
+scmk.scene.start("mouth")                 # with the enemy she faces; only while she is down and none is on
+MYMOD.scene_pool("bandit", add=["mouth"], remove=["titjob"], weight={"vaginal": 2})
+MYMOD.scene_picture("sex_event_ass_1", "head", MYMOD.asset("head.png"), when=lambda: MYMOD.get("mymod_on"))
+scmk.scene.parts("sex_event_ass_1")       # what scene_picture can change in that scene
+```
+
+- These go through the game's own choice and start, so its rules stay: an event starts only when the heroine is down, and only events her desires reach can be picked. `start` returns False otherwise.
+- `scene_pool` is per enemy type (`"bandit"`, `"robber"`, `"beggar"`, `"cultist"`...). Weights: 1 is the game's, 2 twice as likely, 0 never. Several mods' changes add up.
+- `scene_picture` takes a part of the scene: an image part (`"head"`) or a file of its folder (`"body_25.png"`). Your picture, or one of the game's by its path; nothing is copied. A part the scene doesn't have gives a plain warning once the game has started.
+- Data mods: the rule effect `"start_scene"` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md)). The example `examples/SceneTweaks` has a weight and a picture behind a switch.
 
 ## Events
 
