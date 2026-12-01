@@ -2,11 +2,12 @@
 
     python -I scmk_test.py --game <clean game folder> --work <work folder> --mod <your mod folder>
                            [--mod <another>] [--kit <SCModKit folder>] [--steps "shot:menu||open:MyMod||shot:page"]
-                           [--timeout 120] [--fresh] [--keep-saves]
+                           [--timeout 120] [--fresh] [--keep-saves] [--sound]
 
 - The game is copied once to <work>/g (again with --fresh). Your game and its saves are never touched.
 - Each run: the game's mods folder gets only the kit, your mods and the test driver, enabled in that order.
   Saves and persistent data start empty (own --savedir), unless --keep-saves.
+  The game runs muted (its sound goes to a silent device, so sound code still runs), unless --sound.
 - The driver waits for the main menu, writes report.txt (every mod's version, warnings, settings, keys,
   shared hooks, hooks switched off), runs the steps (see zz_scmk_test.rpy) and quits.
 - Results in <work>/out: report.txt, screenshots, and the run prints traceback.txt / errors.txt if the
@@ -63,6 +64,7 @@ def main():
     p.add_argument("--fresh", action="store_true")
     p.add_argument("--keep-saves", action="store_true")
     p.add_argument("--no-kit", action="store_true", help="run without the kit (to test a mod's no-kit fallback)")
+    p.add_argument("--sound", action="store_true", help="play the game's sound (muted by default)")
     a = p.parse_args()
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # reports can hold any language
@@ -109,6 +111,8 @@ def main():
 
     py, launcher = find_launcher(g)
     env = dict(os.environ, SCMKT_OUT=out, SCMKT_STEPS=a.steps)
+    if not a.sound:
+        env["SDL_AUDIODRIVER"] = "dummy"          # muted: the game's sound runs, into a silent device
     print("running", ", ".join(enabled), "steps:", a.steps)
     try:
         rc = subprocess.call([py, launcher, ".", "run", "--savedir", sv], cwd=g, env=env, timeout=a.timeout)

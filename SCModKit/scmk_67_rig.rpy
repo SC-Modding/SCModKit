@@ -204,6 +204,12 @@ init -880 python:
                         if not isinstance(keys, _SCMK_RIG_LIST) or not keys or not all(isinstance(k, _SCMK_RIG_DICT) for k in keys):
                             raise ValueError("{} {} of {} is not a list of keys".format(name, kind, bone))
                         end = max(end, max(_scmk_rig_num(k.get("time", 0), "a key's time") for k in keys))
+                        # every number a key holds, checked now: a wrong one would fail on each frame drawn
+                        fields = ("x", "y") if kind == "translate" else ("value", "angle")
+                        for k in keys:
+                            for f in fields:
+                                if k.get(f) is not None:
+                                    _scmk_rig_num(k[f], "{} {} of {}: {}".format(name, kind, bone, f))
                 self.anims[name], self.durations[name] = tl, end
             self.anim = next(iter(anims))
 

@@ -749,9 +749,9 @@ Plays pictures (paths or displayables): `mode` "loop" (0,1,2,0,1,2), "pingpong" 
 
 True when a "once" player has reached its last frame.
 
-### `scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None) -> displayable`
+### `scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable`
 
-A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock.
+A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
 
 ## Motion
 

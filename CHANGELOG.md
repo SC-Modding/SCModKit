@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.5 (2026-12-02, test build)
+The end of 0.8: the kit's motion and rig players, with SC Motion (a new mod holding the scenes' motion), Gallery
+Motion 1.4.0 and Battle Motion 0.3.0 on them.
+
+**For players**
+- Install SC Mod Kit, then SC Motion, then Gallery Motion (the gallery) and/or Battle Motion (fights). Battle Motion
+  doesn't need Gallery Motion any more.
+- Battle: Vaginal Sex moves on a skeleton now (SC Motion's "New motion (bandit)"), with speed and force options.
+
+**For programmers**
+- A rig file whose keys hold words or lists where numbers belong is refused when it loads (None, one log line), not
+  on every frame it's drawn.
+- `scmk.motion.slide(..., size=)`: the layers' size, the game's screen size if not given (it was 1920 x 1080
+  written in).
+- The issue forms: a **Shared format** form for files more than one tool reads; the first is mod.json (issue #1).
+- `tools/scmk_test`: the game runs muted (its sound still runs, into a silent device); `--sound` to hear it.
+- Tests: 182.
+
 ## 0.8.4 (2026-12-02, no download)
 What SC Motion's bandit scene on a rig needed from the kit. The kit's version now goes up only when the kit
 itself changes, so it follows 0.8.3 (the motion mods' own steps in between didn't touch it).

@@ -100,7 +100,7 @@ def make_renpy(tmp, files=None):
         label_callbacks=[], label_overrides={}, basedir=tmp, gamedir=os.path.join(tmp, "game"),
         file_open_callback=None, version="0.15", developer=False, exception_handler=None, has_autosave=False,
         autosave_slots=10, image_cache_size_mb=400, predict_statements=32, save=True,
-        save_json_callbacks=[])
+        save_json_callbacks=[], screen_width=1920, screen_height=1080)
     store = types.SimpleNamespace(persistent=Persistent(), NOT_FOUND_TRANSLATE="Translation not found",
                                   main_menu=True, _in_replay=None)
 
@@ -2945,6 +2945,16 @@ class Motion(unittest.TestCase):
         with self.assertRaises(ValueError):
             motion.frames([], fps=10)
 
+    def test_slide_is_the_screens_size(self):
+        # the slide's layers are the game's screen size (1920 x 1080 in this game), or the size given
+        k, motion, now = self.kit()
+        k["config"].screen_width, k["config"].screen_height = 1280, 720
+        c = motion.Clock(1.0, time=lambda: now[0])
+        self.assertEqual(motion.slide("m", "s", dx=10, clock=c).xysize, (1280, 720))
+        masked = motion.slide("m", "s", dx=10, clock=c, mask="mask.png", size=(800, 600))
+        self.assertEqual(masked.xysize, (800, 600))
+        self.assertEqual(masked.children[0].child.xysize, (800, 600))        # the Fixed inside the mask too
+
     def test_slide_offset_follows_the_clock(self):
         k, motion, now = self.kit()
         c = motion.Clock(1.0, time=lambda: now[0])
@@ -3175,6 +3185,14 @@ class Rig(unittest.TestCase):
             ("bad json", dict(raw={"rig/broken.json": b"{not json"}), "rig/broken.json"),
             ("unknown bone", dict(skin=bad_skin), "rig/skeleton.json"),
         ]
+        # keys whose numbers aren't numbers: found when the rig loads, not on every frame it's drawn
+        for what, kind, key in (("a word for x", "translate", {"time": 0, "x": "far"}),
+                                ("a list for an angle", "rotate", {"time": 0, "value": [1]}),
+                                ("a word for y", "translate", {"time": 1, "y": "up"})):
+            skeleton = json.loads(json.dumps(self.SKELETON))
+            skeleton["animations"]["move"]["bones"]["arm"][kind] = [key]
+            # with "deep" set, as a real skin has it, nothing samples the keys while loading
+            cases.append((what, dict(skeleton=skeleton, skin=dict(self.SKIN, deep=0.5)), "rig/skeleton.json"))
         for what, kw, path in cases:
             with self.subTest(what):
                 k, motion = self.kit(**kw)

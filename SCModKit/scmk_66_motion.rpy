@@ -30,8 +30,8 @@
 ## Plays pictures (paths or displayables): `mode` "loop" (0,1,2,0,1,2), "pingpong" (0,1,2,1,0) or "once" (to the last, which stays). Timing: `clock` (the whole sequence takes one stroke and stays in step with the clock's other parts), or `fps` (counted from when it's shown). A "once" counts each frame from when it's first drawn, so a pause in the game delays a frame, never skips it.
 ## api: scmk.motion.once_done(d) -> bool
 ## True when a "once" player has reached its last frame.
-## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None) -> displayable
-## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock.
+## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable
+## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
 
 init -880 python:
 
@@ -118,8 +118,11 @@ init -880 python:
     def _scmk_motion_player(d):
         return getattr(d, "scmk_frames", None)
 
-    def _scmk_motion_slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None):
+    def _scmk_motion_slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None):
         dy0, dy1 = dy
+        if size is None:
+            size = (int(renpy.config.screen_width), int(renpy.config.screen_height))
+        size = (int(size[0]), int(size[1]))                      # whole pixels: a float size is a fraction
 
         def follow(trans, st, at):
             depth = hold() if hold is not None else None
@@ -131,8 +134,8 @@ init -880 python:
         mover = Transform(moving, function=follow)
         if mask is not None:
             # AlphaMask draws its child at 0, 0 and ignores the child's own offset: the slide goes in a Fixed first
-            mover = AlphaMask(Fixed(mover, xysize=(1920, 1080)), mask)
-        return Fixed(mover, static, xysize=(1920, 1080))
+            mover = AlphaMask(Fixed(mover, xysize=size), mask)
+        return Fixed(mover, static, xysize=size)
 
     class SCMKMotion(object):
         Clock = SCMKClock
@@ -144,7 +147,7 @@ init -880 python:
             p = _scmk_motion_player(d)
             return bool(p is not None and p.done)
 
-        def slide(self, moving, static, dx, clock, mask=None, dy=(0, 0), hold=None):
-            return _scmk_motion_slide(moving, static, dx, clock, mask, dy, hold)
+        def slide(self, moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None):
+            return _scmk_motion_slide(moving, static, dx, clock, mask, dy, hold, size)
 
     SCMKKit.motion = SCMKMotion()
