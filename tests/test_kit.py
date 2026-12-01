@@ -2946,6 +2946,200 @@ class Motion(unittest.TestCase):
         self.assertEqual(masked.children[0].mask, "mask")
 
 
+class FakeModel(object):
+    """Ren'Py's Model, reduced to recording what is drawn and with which numbers."""
+
+    def __init__(self, size):
+        self.size, self.tex, self.shaders, self.u, self.grid = size, None, [], {}, None
+
+    def texture(self, d):
+        self.tex = d
+        return self
+
+    def grid_mesh(self, w, h):
+        self.grid = (w, h)
+        return self
+
+    def shader(self, name):
+        self.shaders.append(name)
+        return self
+
+    def uniform(self, name, value):
+        self.u[name] = value
+        return self
+
+
+class Rig(unittest.TestCase):
+    # scmk.motion.rig: a Spine-style skeleton and its skin, bent on the graphics card (synthetic rigs only)
+    # three bones in a 400 x 200 picture, origin at its centre, y up as in Spine: root at (200, 100) in the
+    # picture, arm 100 to its right (300, 100), hand 50 further (350, 100)
+    SKELETON = {
+        "skeleton": {"spine": "4.1.00"},
+        "bones": [{"name": "root"}, {"name": "arm", "parent": "root", "x": 100},
+                  {"name": "hand", "parent": "arm", "x": 50}],
+        "animations": {"move": {"bones": {
+            "root": {"translate": [{"time": 0, "x": 0}, {"time": 1, "x": 10}, {"time": 2, "x": 0}]},
+            "arm": {"rotate": [{"time": 0, "value": 0}, {"time": 1, "value": 90}, {"time": 2, "value": 0}]},
+            "hand": {"rotate": [{"value": 0, "curve": "stepped"}, {"time": 1, "value": 20}, {"time": 2}]},
+        }}},
+    }
+    SKIN = {"size": [400, 200], "root_floor": 0.001,
+            "skin": {"root": [200, 100, 30], "hand": [350, 100, 30]}}
+
+    def kit(self, skeleton=None, skin=None, shaders=True, raw=None):
+        files = {"rig/skeleton.json": json.dumps(skeleton or self.SKELETON).encode("utf-8"),
+                 "rig/skin.json": json.dumps(skin or self.SKIN).encode("utf-8")}
+        files.update(raw or {})
+        k = load_kit(files=files)
+        self.registered = []
+        if shaders:
+            k["renpy"].register_shader = lambda name, **kw: self.registered.append((name, kw))
+        k["Model"] = FakeModel
+        k["DynamicDisplayable"] = lambda fn: types.SimpleNamespace(fn=fn)
+        k["Fixed"] = lambda *children, **kw: types.SimpleNamespace(children=children, **kw)
+        # as in the game's store: list and dict are Ren'Py's revertable kinds, and JSON gives the plain ones
+
+        class RevertableList(list):
+            pass
+
+        class RevertableDict(dict):
+            pass
+        k["list"], k["dict"] = RevertableList, RevertableDict
+        return k, k["scmk"].motion
+
+    def rig(self, **kw):
+        k, motion = self.kit(**kw)
+        return k, motion.rig("rig/skeleton.json", "rig/skin.json")
+
+    @staticmethod
+    def apply(m, x, y):
+        a, b, c, d, tx, ty = m
+        return (a * x + b * y + tx, c * x + d * y + ty)
+
+    def assertPoint(self, got, want, delta=0.01):
+        self.assertAlmostEqual(got[0], want[0], delta=delta)
+        self.assertAlmostEqual(got[1], want[1], delta=delta)
+
+    def test_setup_pose_at_zero(self):
+        k, rig = self.rig()
+        self.assertIsNotNone(rig)
+        pose = rig.pose(0)
+        self.assertEqual(sorted(pose), ["arm", "hand", "root"])
+        for m in pose.values():
+            for got, want in zip(m, (1, 0, 0, 1, 0, 0)):
+                self.assertAlmostEqual(got, want)
+        self.assertEqual(rig.duration, 2.0)
+        self.assertEqual(rig.anim, "move")               # no name given: the skeleton's first animation
+
+    def test_parent_moves_child(self):
+        k, rig = self.rig()
+        pose = rig.pose(1)
+        # root 10 right; the arm turned 90 degrees (counter-clockwise in Spine, y up): the hand, 50 right of the
+        # arm's pivot, is now 50 above it
+        self.assertPoint(self.apply(pose["root"], 200, 100), (210, 100))
+        self.assertPoint(self.apply(pose["arm"], 300, 100), (310, 100))
+        self.assertPoint(self.apply(pose["hand"], 350, 100), (310, 50))
+        self.assertPoint(self.apply(pose["arm"], 350, 100), (310, 50))
+
+    def test_interpolation_and_loop(self):
+        k, rig = self.rig()
+        self.assertPoint(self.apply(rig.pose(0.5)["root"], 200, 100), (205, 100))
+        self.assertEqual(rig.pose(2.5), rig.pose(0.5))                     # loops at the end
+        # a stepped key holds its value until the next key: the hand hasn't turned yet at 0.9
+        arm, hand = rig.pose(0.9)["arm"], rig.pose(0.9)["hand"]
+        for got, want in zip(hand, arm):
+            self.assertAlmostEqual(got, want)
+
+    def test_weights_follow_the_nearest_bone(self):
+        k, rig = self.rig()
+        pose = rig.pose(1)
+        # a point at a bone's centre moves with that bone only
+        self.assertPoint(rig.at(pose, 350, 100), self.apply(pose["hand"], 350, 100), delta=0.5)
+        self.assertPoint(rig.at(pose, 200, 100), self.apply(pose["root"], 200, 100), delta=0.5)
+        # far from every bone, the root holds it (the floor)
+        self.assertPoint(rig.at(pose, 0, 0), self.apply(pose["root"], 0, 0), delta=0.5)
+
+    def test_shader_matches_the_python_math(self):
+        k, rig = self.rig()
+        self.assertEqual([n for n, kw in self.registered], ["scmk.rig.rigid", "scmk.rig.skin2"])
+        code = self.registered[1][1]["vertex_50"]
+        self.assertIn("u_floor", code)
+        d = rig.displayable("body.png")
+        drawn = d.fn(0, 0)[0].children[0]
+        self.assertEqual(drawn.tex, "body.png")
+        self.assertEqual(drawn.shaders, ["renpy.texture", "scmk.rig.skin2"])
+        self.assertEqual(drawn.u["u_c1"], (350.0, 100.0, 30.0))            # the skin's bones, in order
+        self.assertEqual(drawn.u["u_floor"], 0.001)
+        # one shader per bone count, made once
+        k["scmk"].motion.rig("rig/skeleton.json", "rig/skin.json")
+        self.assertEqual(len(self.registered), 2)
+
+    def test_parts_and_overlays(self):
+        k, rig = self.rig()
+        faces = iter(["face_a.png", "face_b.png"])
+        d = rig.displayable("body.png", parts={"hand": lambda: next(faces)},
+                            overlays=["drops.png", lambda: None])
+        first = d.fn(0, 0)[0].children
+        self.assertEqual([m.tex for m in first], ["body.png", "face_a.png", "drops.png"])
+        self.assertEqual(first[1].shaders[-1], "scmk.rig.rigid")
+        self.assertEqual(first[2].shaders[-1], "scmk.rig.skin2")         # bent by the same skin
+        second = d.fn(0.1, 0.1)[0].children
+        self.assertEqual(second[1].tex, "face_b.png")                     # re-read each frame
+
+    def test_hold_keeps_the_deepest_pose(self):
+        k, rig = self.rig()
+        self.assertEqual(rig.deep, 1.0)                                   # where the bones are furthest out
+        now = [50.0]
+        c = k["scmk"].motion.Clock(2.0, time=lambda: now[0])
+        held = [False]
+        d = rig.displayable("body.png", clock=c, hold=lambda: held[0])
+        now[0] += 0.5                                                     # a quarter of the stroke: t 0.5
+        self.assertEqual(d.fn(0, 0)[0].children[0].u["u_t0"], (5.0, 0.0))
+        held[0] = True
+        self.assertEqual(d.fn(0, 0)[0].children[0].u["u_t0"], (10.0, 0.0))
+        now[0] += 0.7
+        self.assertEqual(d.fn(0, 0)[0].children[0].u["u_t0"], (10.0, 0.0))
+        held[0] = False
+        self.assertNotEqual(d.fn(0, 0)[0].children[0].u["u_t0"], (10.0, 0.0))
+
+    def test_bad_files_give_none(self):
+        bad_skin = dict(self.SKIN, skin={"root": [200, 100, 30], "tail": [10, 10, 5]})
+        cases = [
+            ("missing", dict(raw=None), "rig/none.json"),
+            ("bad json", dict(raw={"rig/broken.json": b"{not json"}), "rig/broken.json"),
+            ("unknown bone", dict(skin=bad_skin), "rig/skeleton.json"),
+        ]
+        for what, kw, path in cases:
+            with self.subTest(what):
+                k, motion = self.kit(**kw)
+                m = k["scmk"].register("RigTest")
+                self.assertIsNone(motion.rig(path, "rig/skin.json", mod=m))
+                log = _read(os.path.join(k["_tmp"], "mod_logs", "RigTest.txt"), "utf-8")
+                self.assertIn("rig", log)
+                self.assertEqual(log.count("rig not used"), 1)
+        k, motion = self.kit(skin=bad_skin)
+        m = k["scmk"].register("RigTest")
+        motion.rig("rig/skeleton.json", "rig/skin.json", mod=m)
+        self.assertIn("tail", _read(os.path.join(k["_tmp"], "mod_logs", "RigTest.txt"), "utf-8"))
+
+    def test_no_shaders_gives_none(self):
+        k, motion = self.kit(shaders=False)                               # a Ren'Py without register_shader
+        self.assertIsNone(motion.rig("rig/skeleton.json", "rig/skin.json"))
+        k, motion = self.kit()
+        k["config"].gl2 = False
+        self.assertIsNone(motion.rig("rig/skeleton.json", "rig/skin.json"))
+
+        def refuse(name, **kw):
+            raise RuntimeError("no")
+        k, motion = self.kit()
+        k["renpy"].register_shader = refuse
+        self.assertIsNone(motion.rig("rig/skeleton.json", "rig/skin.json"))
+        # a renderer without models (found when drawn): the fallback is shown
+        k, rig = self.rig()
+        k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
+        self.assertEqual(rig.displayable("body.png", fallback="baked").fn(0, 0)[0], "baked")
+
+
 class Scenes(unittest.TestCase):
     # the game's sex events (core/sex_event.rpy): a profile key -> its prepare label, desire and desire limit
     PROFILES = {

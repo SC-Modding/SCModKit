@@ -38,6 +38,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Statuses](#statuses)
 - [Pauses](#pauses)
 - [Motion](#motion)
+- [Motion](#motion)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
 ## Mods and the game
@@ -747,6 +748,34 @@ True when a "once" player has reached its last frame.
 ### `scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None) -> displayable`
 
 A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock.
+
+## Motion
+
+_From `SCModKit/scmk_67_rig.rpy`._
+
+### `scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None`
+
+A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
+
+### `Rig.pose(t, anim=None) -> dict`
+
+Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping: {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down.
+
+### `Rig.at(pose, x, y) -> (x, y)`
+
+Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
+
+### `Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None) -> displayable`
+
+The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. Every picture is the rig's size.
+
+### `Rig.skinned(picture, pose) -> displayable`
+
+One picture bent by the skin in `pose` (for layers you put together yourself in `extra`).
+
+### `Rig.rigid(picture, matrix) -> displayable`
+
+One picture moved by one bone's matrix from a pose.
 
 ## Data mods (scmk.json)
 

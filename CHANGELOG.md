@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.8.3 (2026-12-01, no download)
+
+**For programmers**
+- `scmk.motion.rig(skeleton, skin, mod=)`: a picture bent by its bones on the graphics card:
+  [Motion](docs/code/API.md#motion).
+  - The skeleton is Spine-style JSON (bones, parents, translate and rotate keys, straight or stepped); the skin
+    gives each bone's centre and radius, and each point of the picture follows the bones near it.
+  - `RIG.displayable(picture, parts=, overlays=, clock=, hold=, extra=, fallback=)`: parts ride one bone (a
+    function is asked each frame, so a face the game changes rides on), overlays bend with the skin, `hold` keeps
+    the deepest moment, and on a clock the animation takes one stroke.
+  - `RIG.pose(t)`, `RIG.at(pose, x, y)`, `RIG.skinned`, `RIG.rigid`: the numbers and the pieces, to build more on it.
+  - None with one line in the mod's log when a file is missing or wrong or the game can't draw shaders; `fallback`
+    when the renderer turns out to have none. The game goes on.
+- Tests: 177.
+
 ## 0.8.2 (2026-12-01, no download)
 
 **For programmers**
