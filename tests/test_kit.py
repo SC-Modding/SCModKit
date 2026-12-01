@@ -2862,6 +2862,90 @@ class CalmingWord(unittest.TestCase):
             self.assertIn(key, texts[0])
 
 
+class Motion(unittest.TestCase):
+    # scmk.motion: one clock per scene, frame players, a sliding layer (general, no scene names)
+    def kit(self):
+        k = load_kit()
+        k["DynamicDisplayable"] = lambda fn: types.SimpleNamespace(fn=fn)
+        k["Transform"] = lambda child=None, **kw: types.SimpleNamespace(child=child, **kw)
+        k["Fixed"] = lambda *children, **kw: types.SimpleNamespace(children=children, **kw)
+        k["AlphaMask"] = lambda child, mask: types.SimpleNamespace(child=child, mask=mask)
+        now = [100.0]
+        return k, k["scmk"].motion, now
+
+    def test_clock_phase_and_stroke(self):
+        k, motion, now = self.kit()
+        c = motion.Clock(1.2, time=lambda: now[0])
+        now[0] += 0.3
+        self.assertAlmostEqual(c.phase(), 0.25)
+        self.assertEqual(c.stroke(), 0)
+        now[0] += 1.2
+        self.assertAlmostEqual(c.phase(), 0.25)
+        self.assertEqual(c.stroke(), 1)
+        # depth: Gallery Motion's eased stroke, 0 out at a quarter, 1 deepest at three quarters
+        self.assertAlmostEqual(c.depth(0.3), 0.0)
+        self.assertAlmostEqual(c.depth(0.9), 1.0)
+        self.assertAlmostEqual(c.depth(0.0), 0.5)
+        step = motion.Clock(1.2, mode="step", time=lambda: now[0])
+        self.assertEqual((step.depth(0.1), step.depth(0.7)), (0.0, 1.0))
+
+    def test_clock_survives_a_rebuild(self):
+        # the clock counts from its own start, not from when a screen was shown: a rebuilt screen (its st back
+        # at 0) shows the same frame
+        k, motion, now = self.kit()
+        c = motion.Clock(0.8, time=lambda: now[0])
+        d1 = motion.frames(["a", "b"], mode="pingpong", clock=c)
+        now[0] += 0.5
+        first = d1.fn(0.5, 0.5)[0]
+        d2 = motion.frames(["a", "b"], mode="pingpong", clock=c)
+        self.assertEqual(d2.fn(0.0, 0.0)[0], first)
+
+    def test_pingpong_index(self):
+        k, motion, now = self.kit()
+        d = motion.frames(["a", "b", "c"], fps=10, mode="pingpong")      # no clock: from when it's shown
+        self.assertEqual([d.fn(t, t)[0] for t in (0.0, 0.1, 0.2, 0.3, 0.4)], ["a", "b", "c", "b", "a"])
+        self.assertAlmostEqual(d.fn(0.05, 0.05)[1], 0.05)                 # how long until the next frame
+
+    def test_loop_and_once(self):
+        k, motion, now = self.kit()
+        loop = motion.frames(["a", "b", "c"], fps=10, mode="loop")
+        self.assertEqual([loop.fn(t, t)[0] for t in (0.0, 0.1, 0.2, 0.3)], ["a", "b", "c", "a"])
+        once = motion.frames(["a", "b", "c"], fps=10, mode="once", time=lambda: now[0])
+        seen = []
+        for _ in range(6):
+            seen.append(once.fn(0, 0)[0])
+            now[0] += 0.1
+        self.assertEqual(seen, ["a", "b", "c", "c", "c", "c"])            # holds its last frame
+        self.assertTrue(motion.once_done(once))
+        # a pause in the game delays a frame, never skips one
+        once2 = motion.frames(["a", "b", "c"], fps=10, mode="once", time=lambda: now[0])
+        once2.fn(0, 0)
+        now[0] += 0.35
+        self.assertEqual(once2.fn(0, 0)[0], "b")
+        self.assertFalse(motion.once_done(once2))
+        with self.assertRaises(ValueError):
+            motion.frames([], fps=10)
+
+    def test_slide_offset_follows_the_clock(self):
+        k, motion, now = self.kit()
+        c = motion.Clock(1.0, time=lambda: now[0])
+        held = [None]
+        d = motion.slide("moving", "static", dx=100, clock=c, dy=(10, 4), hold=lambda: held[0])
+        mover = d.children[0]
+        trans = types.SimpleNamespace(xoffset=0, yoffset=0)
+        now[0] += 0.75                                                    # deepest
+        mover.function(trans, 0, 0)
+        self.assertEqual((round(trans.xoffset), round(trans.yoffset)), (-100, 4))
+        now[0] += 0.5                                                     # out
+        mover.function(trans, 0, 0)
+        self.assertEqual((round(trans.xoffset), round(trans.yoffset)), (0, 10))
+        held[0] = 0.5                                                     # held where it stopped
+        mover.function(trans, 0, 0)
+        self.assertEqual((round(trans.xoffset), round(trans.yoffset)), (-50, 7))
+        masked = motion.slide("moving", "static", dx=100, clock=c, mask="mask")
+        self.assertEqual(masked.children[0].mask, "mask")
+
+
 class Scenes(unittest.TestCase):
     # the game's sex events (core/sex_event.rpy): a profile key -> its prepare label, desire and desire limit
     PROFILES = {

@@ -37,6 +37,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Skills](#skills)
 - [Statuses](#statuses)
 - [Pauses](#pauses)
+- [Motion](#motion)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
 ## Mods and the game
@@ -710,6 +711,42 @@ _From `SCModKit/scmk_63_speed.rpy`._
 ### `scmk.pause(delay=None, hard=False, ...)`
 
 The same as `renpy.pause`, but never made shorter by the player's "long pauses" setting on the Game page. Use it where your pictures are timed to the pause. (Pauses in gallery replays are never shortened.)
+
+## Motion
+
+_From `SCModKit/scmk_66_motion.rpy`._
+
+### `scmk.motion`
+
+Motion for pictures: `Clock`, `frames`, `once_done` and `slide` below. General: a mod says which pictures move.
+
+### `scmk.motion.Clock(period=0.8, mode="smooth", time=None) -> clock`
+
+One clock for a scene's moving parts. `period`: seconds for a whole stroke (in and out). `mode`: "smooth" (eased) or "step" (snaps). It counts real time from when it's made, so a screen the game rebuilds doesn't restart it. `time`: where it reads the time (for tests).
+
+### `clock.phase(t=None) -> float`
+
+Where in the stroke it is, 0 to 1 (`t`: seconds since the clock started; now if not given).
+
+### `clock.stroke(t=None) -> int`
+
+How many whole strokes have gone by.
+
+### `clock.depth(t=None) -> float`
+
+How far in, 0 (out) to 1 (deepest), eased in "smooth" mode: 0 at a quarter of the stroke, 1 at three quarters.
+
+### `scmk.motion.frames(paths, fps=None, mode="loop", clock=None, time=None) -> displayable`
+
+Plays pictures (paths or displayables): `mode` "loop" (0,1,2,0,1,2), "pingpong" (0,1,2,1,0) or "once" (to the last, which stays). Timing: `clock` (the whole sequence takes one stroke and stays in step with the clock's other parts), or `fps` (counted from when it's shown). A "once" counts each frame from when it's first drawn, so a pause in the game delays a frame, never skips it.
+
+### `scmk.motion.once_done(d) -> bool`
+
+True when a "once" player has reached its last frame.
+
+### `scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None) -> displayable`
+
+A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock.
 
 ## Data mods (scmk.json)
 

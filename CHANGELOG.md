@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.8.2 (2026-12-01, no download)
+
+**For programmers**
+- `scmk.motion`, motion for pictures, general (it names no scene): [Motion](docs/code/API.md#motion).
+  - `scmk.motion.Clock(period, mode)`: one clock per scene on real time, so a screen the game rebuilds doesn't
+    restart its loops; `phase`, `stroke`, and `depth` (the eased in-and-out Gallery Motion's slide uses).
+  - `scmk.motion.frames(paths, fps=, mode=, clock=)`: "loop", "pingpong" or "once"; on a clock the sequence takes
+    one stroke and stays in step. A "once" counts each frame from when it's drawn, so a pause delays a frame
+    instead of skipping it; `scmk.motion.once_done(d)` says when it's over.
+  - `scmk.motion.slide(moving, static, dx, clock, mask=, dy=, hold=)`: a layer that slides with the clock's depth,
+    under a layer that stays, behind a mask; `hold` keeps it where it stopped.
+- These are Gallery Motion's own players made general; Gallery Motion and Battle Motion move onto them in 0.8.4.
+- Tests: 168.
+
 ## 0.8.1 (2026-12-01, no download)
 The first step of 0.8 (the animation player): what the 0.7 review left for later.
 

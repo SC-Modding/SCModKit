@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.8.1)
+# SC Mod Kit by topic (0.8.2)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -142,6 +142,21 @@ scmk.scene.parts("sex_event_ass_1")       # what scene_picture can change in tha
 - `scene_pool` is per enemy type (`"bandit"`, `"robber"`, `"beggar"`, `"cultist"`...). Weights: 1 is the game's, 2 twice as likely, 0 never. Several mods' adds and removes add up; for one key's weight, the mod that loads last wins.
 - `scene_picture` takes a part of the scene: an image part (`"head"`) or a file of its folder (`"body_25.png"`). Your picture, or one of the game's by its path; nothing is copied. A part the scene doesn't have gives a plain warning once the game has started.
 - Data mods: the rule effect `"start_scene"` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md)). The example `examples/SceneTweaks` has a weight and a picture behind a switch.
+
+## Motion
+
+```python
+CLOCK = scmk.motion.Clock(0.8)                     # one stroke (in and out) every 0.8 s
+loop = scmk.motion.frames([MYMOD.asset("f0.png"), MYMOD.asset("f1.png")], mode="pingpong", clock=CLOCK)
+shaft = scmk.motion.slide(moving, static, dx=120, clock=CLOCK, mask=MYMOD.asset("mask.png"))
+cum = scmk.motion.frames(frames, fps=12, mode="once")
+scmk.motion.once_done(cum)                         # True once it's on its last frame
+```
+
+- One clock per scene, and every moving part of the scene on it: they stay in step, and the clock runs on real time, so a screen the game rebuilds between turns doesn't make the loop start again.
+- `frames` without a clock counts from when it's shown (`fps`). A `"once"` counts each frame from when it's first drawn: a pause in the game delays a frame, it never skips one.
+- These are displayables: show them, or put them in for one of the game's pictures with `MOD.replace_image`. The frames are your mod's own pictures, never copies of the game's.
+- A skeletal rig player comes next (0.8.3), on the same clock.
 
 ## Events
 
