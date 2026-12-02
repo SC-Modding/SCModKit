@@ -3100,6 +3100,31 @@ class Motion(unittest.TestCase):
         self.frames(k, 1 / 40.0, 2)                                         # the slow time starts again: still Medium
         self.assertEqual(motion.quality(), "medium")
 
+    def test_watchdog_drops_once(self):
+        # the game stays slow: one tier lower for the session, not one more every 5 s
+        k, motion = self.auto_kit(saved={"GPU A|1920x1080|60": "high"})
+        motion.quality()
+        self.frames(k, 1 / 40.0, 6)
+        self.assertEqual(motion.quality(), "medium")
+        self.frames(k, 1 / 40.0, 12)
+        self.assertEqual(motion.quality(), "medium")
+
+    def test_cap_change_measures_again(self):
+        # the player sets a 30 fps cap while Auto watches at 60: frames at a steady 30 are not "slow"; the new rate is
+        # its own key, measured afresh, and the 60 Hz pick is kept
+        k, motion = self.auto_kit(saved={"GPU A|1920x1080|60": "ultra"})
+        self.assertEqual(motion.quality(), "ultra")
+        self.frames(k, 1 / 60.0, 2)
+        k["renpy"].game.preferences.gl_framerate = 30
+        seen = set()
+        for _ in range(30):
+            self.frames(k, 1 / 30.0, 1)
+            seen.add(motion.quality())
+        self.assertNotIn("light", seen)
+        self.assertEqual(motion.quality(), "extreme")
+        self.assertEqual(k["persistent"].scmk_g_quality_auto,
+                         {"GPU A|1920x1080|60": "ultra", "GPU A|1920x1080|30": "extreme"})
+
     def test_refresh_rate_odd_values(self):
         # Review Focus 3: a driver giving 0, None or an error: 60; a frame cap set lower than the screen: the cap
         k, motion = self.auto_kit(hz=144)
@@ -3602,6 +3627,18 @@ class Rig(unittest.TestCase):
         k["persistent"].scmk_g_quality = "medium"
         self.assertEqual(len(rig.drawn_skin()), 7)
 
+    def test_detail_bones_go_in_their_listed_order(self):
+        # over a tier's bone count, the "detail" bones are left out in the order the skin lists them
+        names = ["b{}".format(i) for i in range(1, 10)]
+        skeleton = json.loads(json.dumps(self.SKELETON))
+        skeleton["bones"] += [{"name": n, "parent": "root"} for n in names]
+        sk = {"root": [200, 100, 30]}
+        sk.update({n: [10 * i, 10, 5] for i, n in enumerate(names, 1)})
+        k, rig = self.rig(skeleton=skeleton, skin=dict(self.SKIN, skin=sk, detail=["b2", "b5"]))
+        k["persistent"].scmk_g_quality = "medium"                          # 10 bones, 9 drawn
+        self.assertNotIn("b2", [b[0] for b in rig.drawn_skin()])
+        self.assertIn("b5", [b[0] for b in rig.drawn_skin()])
+
     def test_quality_change_rebuilds_mesh(self):
         # Review Focus 2: the tier changed mid-scene: the next frame's mesh is the new tier's grid, no error
         k, rig = self.rig()
@@ -3776,9 +3813,11 @@ class Rig(unittest.TestCase):
         layer = rig.skinned("body.png", rig.pose(0.5))
         self.assertEqual(layer.fallback_model.u["u_floor"], 0.001)
         self.assertEqual(layer.fallback_model.grid, (65, 37))
+        del self.invalidated[:]
         layer.set_pose(rig.pose(1.0))
         self.assertEqual(layer.fallback_model.u["u_t0"], (10.0, 0.0))
         self.assertEqual(layer.u, layer.fallback_model.u)
+        self.assertIn(layer.fallback_model, self.invalidated)              # Ren'Py would keep its old render
 
     def test_held_pose_never_redraws(self):
         # Review Focus 1: while the pose is held, the rig asks for no redraws; let go, it moves again at its rate

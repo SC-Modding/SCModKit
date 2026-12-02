@@ -265,13 +265,20 @@ init -880 python:
         saved.pop(_scmk_auto_key(), None)
         persistent.scmk_g_quality_auto = saved
         SCMK_MOTION_AUTO["tier"] = None
-        SCMK_AUTO.update(m=None, w=None, last=None)
+        SCMK_AUTO.update(m=None, w=None, last=None, dropped=False)
         scmk.log("animation quality: measured again from the next scene on a rig")
 
     def scmk_auto_frame(frame_time):
         # a rig drawn in the frame Ren'Py started at frame_time (each layer calls this; one frame counts once)
         if scmk_get("scmk_g_quality", "auto") in SCMK_TIER_KNOBS:
             return
+        target = scmk_auto_target()
+        if SCMK_AUTO.get("target") != target:
+            # the rate to reach changed (the player's frame cap, another screen): its own pick, measured afresh
+            if SCMK_AUTO.get("target") is not None:
+                scmk.log("animation quality: the frame rate to reach is {} now".format(target))
+            SCMK_AUTO.update(target=target, key=None, m=None, w=None, dropped=False)
+            SCMK_MOTION_AUTO["tier"] = None
         last, SCMK_AUTO["last"] = SCMK_AUTO["last"], frame_time
         if last is None or frame_time <= last:
             return
@@ -281,12 +288,15 @@ init -880 python:
         key = _scmk_auto_key()
         saved = _scmk_auto_saved()
         if SCMK_AUTO["m"] is None and saved.get(key) in SCMK_TIER_KNOBS:
+            if SCMK_AUTO.get("dropped"):              # one tier lower for the session, once
+                return
             w = SCMK_AUTO["w"]
             if w is None:
                 w = SCMK_AUTO["w"] = SCMKAutoQuality(scmk_auto_target())
             if w.watch(dt):
                 now = _scmk_motion_quality()
                 i = SCMK_TIERS.index(now)
+                SCMK_AUTO["dropped"] = True
                 if i > 0:
                     SCMK_MOTION_AUTO["tier"] = SCMK_TIERS[i - 1]
                     scmk.log("animation quality: too slow on {} for 5 s, {} for this session".format(

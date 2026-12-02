@@ -455,7 +455,7 @@ init -880 python:
                         if i == 0 or row["detail_bones"] or b[0] not in self.detail]
                 extra = len(skin) - row["max_bones"]
                 if extra > 0:
-                    drop = [b for b in skin[1:] if b[0] in self.detail][::-1][:extra]
+                    drop = [b for name in self.detail for b in skin[1:] if b[0] == name][:extra]   # as listed
                     drop += [b for b in skin[1:] if b not in drop][::-1][:extra - len(drop)]
                     skin = [b for b in skin if b not in drop]
                 skin = self._skins[key] = tuple(skin)
@@ -628,6 +628,7 @@ init -880 python:
                 if self.fallback_model is not None:
                     for k, v in self.u.items():
                         self.fallback_model.uniform(k, v)
+                    _scmk_rig_redraw(self.fallback_model)    # kept too: Ren'Py would show its old render
                 _scmk_rig_redraw(self)
 
         def set_picture(self, picture):

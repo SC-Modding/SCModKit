@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.3 (2026-12-02, no download)
+The fixes from phase A's review.
+
+**For players**
+- **Auto** lowers the animation quality at most once a session when the game stays slow (it went on lowering it
+  every 5 seconds), and a new frame rate cap (Game page) is measured afresh instead of reading as slow: a 30 cap no
+  longer sends a fast PC down to Light.
+
+**For programmers**
+- A skin's `"detail"` bones are left out in the order they're listed (first listed, first out).
+- A Ren'Py whose mesh internals differ: the rig's fallback Model now moves with every pose (it showed the first one).
+- Tests: 215.
+
 ## 0.9.2 (2026-12-02, no download)
 Extreme's live springs and smooth keys, and a way to keep a part from parting from the body.
 
