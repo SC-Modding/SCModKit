@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.4 (2026-12-02, no download)
+Scenes on a rig as data.
+
+**For players**
+- At Extreme, a looping animation's smooth curve runs on where each stroke starts again (it had a small kink
+  there), and the live springs start again cleanly when a scene restarts or jumps.
+
+**For programmers**
+- `scmk.motion.rig_scene(path, mod, active, clock, amount)`: a scene on a rig from a `scene.json` descriptor:
+  which of the game's pictures the rig draws (registered images by name, files the screens add by path), and how,
+  as `skin`, `ride`, `mask`, `cut` or a `group` of them, with quality-tier choices (`"tier"`, `"else"`), the scene's
+  phase (`when`, or `when_fn`), its hold and what it needs. Everything is checked when it loads: a wrong descriptor
+  gives None and one log line, and the game's pictures show as they are. The kit wraps the pictures, works out one
+  pose a frame for all of them and keeps every layer; a held pose redraws 10 times a second. API.md, "Rig scenes".
+- The rig registers `scmk.rig.slide` (a picture moved, less and less toward an edge) with its other shaders.
+- Smooth keys wrap round a loop's seam (a key list whose last key is its first); the springs' clock is
+  `time.perf_counter`.
+- Tests: 236.
+
 ## 0.9.3 (2026-12-02, no download)
 The fixes from phase A's review.
 

@@ -3477,8 +3477,8 @@ class Rig(unittest.TestCase):
 
     def test_shader_matches_the_python_math(self):
         k, rig = self.rig()
-        self.assertEqual([n for n, kw in self.registered], ["scmk.rig.rigid", "scmk.rig.skin2"])
-        code = self.registered[1][1]["vertex_50"]
+        self.assertEqual([n for n, kw in self.registered], ["scmk.rig.rigid", "scmk.rig.slide", "scmk.rig.skin2"])
+        code = self.registered[2][1]["vertex_50"]
         self.assertIn("u_floor", code)
         d = rig.displayable("body.png")
         drawn = d.fn(0, 0)[0].children[0]
@@ -3488,7 +3488,7 @@ class Rig(unittest.TestCase):
         self.assertEqual(drawn.u["u_floor"], 0.001)
         # one shader per bone count, made once
         k["scmk"].motion.rig("rig/skeleton.json", "rig/skin.json")
-        self.assertEqual(len(self.registered), 2)
+        self.assertEqual(len(self.registered), 3)
 
     def test_size_in_whole_pixels(self):
         # Ren'Py reads a float size as a fraction of the space given: (400.0, 200.0) in a Fixed's xysize made it
@@ -3743,6 +3743,41 @@ class Rig(unittest.TestCase):
         baked = self.apply(rig.pose(t + 0.3, samples=None, springs=False, smooth=False)["breast"], 350, 100)
         self.assertPoint(live, baked, delta=0.5)
 
+    def test_spring_resets_on_a_clock_jump(self):
+        # the animation's clock jumping (a new scene, a restart) while real time runs on: the spring starts again
+        # from the keys, as after a real-time gap; the springs' clock is perf_counter (wall-clock changes don't
+        # reset them)
+        k, rig, now, times = self.spring_rig()
+        k["persistent"].scmk_g_quality = "extreme"
+        t = 0.0
+        for _ in range(3 * 48):
+            now[0] += 1 / 60.0
+            t += 1 / 60.0
+            rig.pose(t, samples=None)
+        now[0] += 1 / 60.0
+        t += 0.3                                                          # 3/8 of a stroke in one frame
+        live = self.apply(rig.pose(t, samples=None)["breast"], 350, 100)
+        baked = self.apply(rig.pose(t, samples=None, springs=False, smooth=False)["breast"], 350, 100)
+        self.assertPoint(live, baked, delta=0.5)
+        import time as _time
+        k2, plain = self.rig()
+        self.assertIs(plain.spring_time, _time.perf_counter)
+
+    def test_catmull_rom_wraps_a_loop(self):
+        # smooth keys of a loop (the last key as the first): the curve's slope is the same on both sides of the
+        # seam, no kink where the stroke starts again
+        k, rig = self.rig()
+        keys = [{"time": 0, "x": 0}, {"time": 0.5, "x": 10}, {"time": 1.5, "x": -4}, {"time": 2, "x": 0}]
+        sample, h = k["_scmk_rig_sample"], 1e-4
+        left = (sample(keys, 2.0 - 1e-9, ("x",), True)[0] - sample(keys, 2.0 - h, ("x",), True)[0]) / h
+        right = (sample(keys, h, ("x",), True)[0] - sample(keys, 0.0, ("x",), True)[0]) / h
+        self.assertAlmostEqual(left, right, delta=0.01 * max(abs(left), abs(right), 1.0))
+        self.assertNotAlmostEqual(right, 0.0, delta=1.0)                  # a real slope, not a flat end
+        open_keys = keys[:3]                                              # not a loop: the end keys as before
+        self.assertAlmostEqual(sample(open_keys, 0.25, ("x",), True)[0],
+                               0.5 * (2 * 0 + (10 - 0) * 0.5 + (2 * 0 - 5 * 0 + 4 * 10 - (-4)) * 0.25 +
+                                      (3 * 0 - 0 - 3 * 10 + (-4)) * 0.125))
+
     def test_spring_lag_follows_later(self):
         # a spring with a lag chases the chest as it was a moment ago; its offset is from where the chest is now
         k, rig, now, times = self.spring_rig(lag=0.05)
@@ -3800,12 +3835,14 @@ class Rig(unittest.TestCase):
             for bone in ("root", "arm", "hand"):
                 for got, want in zip(rig.pose(t, samples=None)[bone], exact[t][bone]):
                     self.assertAlmostEqual(got, want, places=6)
-        linear = self.apply(rig.pose(0.5, samples=None, smooth=False)["root"], 200, 100)
-        curved = self.apply(rig.pose(0.5, samples=None)["root"], 200, 100)
-        self.assertPoint(linear, (205, 100))
+        # (at 0.25: the root's keys are a symmetric loop, whose wrapped curve meets the straight line half way)
+        linear = self.apply(rig.pose(0.25, samples=None, smooth=False)["root"], 200, 100)
+        curved = self.apply(rig.pose(0.25, samples=None)["root"], 200, 100)
+        self.assertPoint(linear, (202.5, 100))
         self.assertGreater(abs(curved[0] - linear[0]), 0.3)
         # a stepped key stays stepped
-        self.assertEqual(rig.pose(0.9, samples=None)["hand"], rig.pose(0.9, samples=None)["arm"])
+        for got, want in zip(rig.pose(0.9, samples=None)["hand"], rig.pose(0.9, samples=None)["arm"]):
+            self.assertAlmostEqual(got, want, places=9)
 
     def test_layer_falls_back_without_mesh_api(self):
         # a Ren'Py whose mesh internals differ: the layer draws through a Model, as 0.8 did, with the same numbers
@@ -3901,6 +3938,349 @@ class Rig(unittest.TestCase):
         k, rig = self.rig()
         k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
         self.assertEqual(rig.displayable("body.png", fallback="baked").fn(0, 0)[0], "baked")
+
+
+class RigScene(unittest.TestCase):
+    # scmk.motion.rig_scene: a scene on a rig as data (rigs/<scene>/scene.json), on the synthetic rig of class Rig
+    SKELETON, SKIN = Rig.SKELETON, dict(Rig.SKIN, lips=[350, 100])
+    kit, apply, assertPoint = Rig.kit, Rig.apply, Rig.assertPoint
+    SCENE = {
+        "format": 1, "skeleton": "skeleton.json", "skin": "skin.json", "anim": "move",
+        "images": "image_x_", "files": "images/scenes/x/",
+        "when": {"store": "current_scene.mode", "is": "in"},
+        "clock": {"offset": 0.25},
+        "hold": {"run": "X_RUN", "freeze": "X_FREEZE"},
+        "needs": {"bones": ["root", "arm"], "points": ["lips"], "files": ["img/x/his.webp"]},
+        "pictures": {"body": {"file": "images/scenes/x/body.png"}, "his": {"file": "img/x/his.webp"},
+                     "clip": {"file": "img/x/clip.webp", "crop": "rig"}, "fold": {"file": "fold.png"},
+                     "pink": {"file": "img/x/static.webp", "cut": [300, 80, 40, 40]}},
+        "layers": [
+            {"for": {"file": "body.png"}, "draw": {"skin": "body"}},
+            {"for": {"file_prefix": "cum_"}, "draw": {"skin": "self", "tier": "cum_skinned", "else": {"ride": "arm"}}},
+            {"for": {"image_prefix": "head_"}, "draw": {"ride": "hand", "bend": True}},
+            {"for": {"image_prefix": "hand_"}, "draw": {"ride": "arm"}},
+            {"for": {"image": "penis_in"}, "draw": {"group": [
+                {"mask": {"ride": "arm", "picture": "his", "move": "translate", "follow": "lips", "edge": [380, 400],
+                          "grid": "shaft_grid"}, "shape": {"skin": "clip"}},
+                {"mask": {"skin": "body"}, "shape": {"skin": "fold"}},
+                {"mask": {"skin": "fold"}, "shape": {"ref": 0}, "tier": "outline"},
+                {"skin": "pink"}]}},
+        ],
+    }
+    PICTURES = ("images/scenes/x/body.png", "img/x/his.webp", "img/x/clip.webp", "rig/fold.png",
+                "img/x/static.webp")
+
+    def scene_kit(self, scene=None, drop=(), raw_scene=None, **kw):
+        raw = {p: b"" for p in self.PICTURES if p not in drop}
+        raw["rig/scene.json"] = raw_scene if raw_scene is not None else json.dumps(scene or self.SCENE).encode("utf-8")
+        k, motion = self.kit(raw=raw, skin=kw.pop("skin", self.SKIN), **kw)
+        return k, motion, k["scmk"].register("SceneTest")
+
+    def load_scene(self, scene=None, drop=(), raw_scene=None, skin=None, **kw):
+        k, motion, m = self.scene_kit(scene, drop, raw_scene, skin=skin or self.SKIN)
+        return k, m, motion.rig_scene("rig/scene.json", mod=m, apply=False, **kw)
+
+    def ready(self, quality="high", **kw):
+        # a loaded scene in its rigged phase, drawn at a quality tier, with Ren'Py's frame time
+        k, m, s = self.load_scene(**kw)
+        k["AlphaMask"] = lambda child, mask, **kw: types.SimpleNamespace(kind="mask", child=child, mask=mask)
+        k["renpy"].display.interface = types.SimpleNamespace(frame_time=1.0)
+        k["store"].current_scene = types.SimpleNamespace(mode="in")
+        k["persistent"].scmk_g_quality = quality
+        return k, m, s
+
+    @staticmethod
+    def next_frame(k):
+        k["renpy"].display.interface.frame_time += 1.0 / 60
+
+    @staticmethod
+    def log(k):
+        path = os.path.join(k["_tmp"], "mod_logs", "SceneTest.txt")
+        return _read(path, "utf-8") if os.path.exists(path) else ""
+
+    def scene(self, change):
+        s = json.loads(json.dumps(self.SCENE))
+        change(s)
+        return s
+
+    # ---- reading and checking the descriptor (Task 11) --------------------------------------------------------
+    def test_scene_loads(self):
+        k, m, s = self.load_scene()
+        self.assertIsNotNone(s)
+        self.assertIsNone(s.why)
+        self.assertEqual(s.folder, "rig/")
+        self.assertEqual(s.rig.size, (400, 200))
+        self.assertEqual([l["draw"]["type"] for l in s.layers], ["skin", "skin", "ride", "ride", "group"])
+        self.assertEqual([d["type"] for d in s.layers[4]["draw"]["items"]], ["mask", "mask", "mask", "skin"])
+        self.assertEqual(s.layers[1]["draw"]["else"]["type"], "ride")
+        self.assertEqual(s.layers[2]["for"], {"image_prefix": "head_"})
+        self.assertEqual(self.log(k).count("rig scene not used"), 0)
+
+    def test_broken_scene_says_why(self):
+        # Review Focus 1: whatever is wrong, the scene isn't used, and the log says what, once
+        def layer3(draw):
+            return lambda s: s["layers"][3].__setitem__("draw", draw)
+        cases = [
+            ("bad json", dict(raw_scene=b"{nope"), "JSON"),
+            ("format", dict(scene=self.scene(lambda s: s.__setitem__("format", 2))), "format"),
+            ("unknown type", dict(scene=self.scene(layer3({"spin": "arm"}))), "spin"),
+            ("no such bone", dict(scene=self.scene(layer3({"ride": "tail"}))), "tail"),
+            ("no such picture", dict(scene=self.scene(layer3({"skin": "nope"}))), "nope"),
+            ("no such knob", dict(scene=self.scene(layer3({"ride": "arm", "tier": "sparkle"}))), "sparkle"),
+            ("needs a file", dict(drop=("img/x/his.webp",)), "his.webp"),
+            ("needs a point", dict(scene=self.scene(lambda s: s["needs"].__setitem__("points", ["nose"]))), "nose"),
+            ("ref ahead", dict(scene=self.scene(lambda s: s["layers"][4]["draw"]["group"][2].__setitem__(
+                "shape", {"ref": 3}))), "ref"),
+            ("for what", dict(scene=self.scene(lambda s: s["layers"][3].__setitem__("for", {"who": "x"}))), "for"),
+            ("no skeleton", dict(scene=self.scene(lambda s: s.__setitem__("skeleton", "none.json"))), "none.json"),
+            ("no animation", dict(scene=self.scene(lambda s: s.__setitem__("anim", "dance"))), "dance"),
+            ("freeze a name", dict(scene=self.scene(lambda s: s["hold"].__setitem__("freeze", 5))), "freeze"),
+            ("a misspelt key", dict(scene=self.scene(layer3({"ride": "arm", "pciture": "pink"}))), "pciture"),
+            ("edge backwards", dict(scene=self.scene(lambda s: s["layers"][4]["draw"]["group"][0]["mask"].__setitem__(
+                "edge", [400, 380]))), "edge"),
+        ]
+        for what, kw, word in cases:
+            with self.subTest(what):
+                k, m, s = self.load_scene(**kw)
+                self.assertIsNone(s)
+                log = self.log(k)
+                self.assertEqual(log.count("rig scene not used"), 1, log)
+                self.assertEqual(log.count("rig not used"), 0, log)
+                line = [l for l in log.splitlines() if "rig scene not used" in l][0]
+                self.assertIn(word, line)
+                self.assertIn("rig/scene.json", line)
+
+    # ---- layers, frames and holds (Task 12) --------------------------------------------------------------------
+    def test_layer_types_draw(self):
+        k, m, s = self.ready()
+        layer = k["SCMKRigLayer"]
+        d, delay = s.wrap(0, "game body").fn(0, 0)
+        self.assertIsInstance(d, layer)                                      # skin
+        self.assertEqual(delay, 0)                                           # high: every frame the screen draws
+        hand = s.wrap(3, "the hand").fn(0, 0)[0]                             # ride
+        self.assertIsInstance(hand, FakeTransform)
+        self.assertEqual((hand.child, hand.matrixanchor, hand.xysize), ("the hand", (0, 0), (400, 200)))
+        self.assertEqual(hand.function(hand, 0, 0), 0)                       # its matrix set each time it's drawn
+        self.assertEqual(hand.matrixtransform[0], "Matrix")
+        shaft = s.wrap(4, "game shaft")
+        g = shaft.fn(0, 0)[0]                                                # group
+        self.assertEqual(len(g.children), 4)
+        self.assertEqual(g.xysize, (400, 200))
+        first = g.children[0]                                                # mask: a sliding ride through a skin
+        self.assertEqual(first.kind, "mask")
+        self.assertIsInstance(first.child, FakeModel)
+        self.assertEqual(first.child.shaders, ["renpy.texture", "scmk.rig.slide"])
+        self.assertEqual(first.child.grid, (33, 9))                         # the "shaft_grid" knob at high
+        self.assertEqual(first.child.u["u_edge"], (380.0, 400.0))
+        self.assertIsInstance(first.mask, layer)
+        self.assertEqual(first.mask.picture.kwargs["crop"], (0, 0, 400, 200))   # "crop": "rig"
+        self.assertIs(g.children[2].mask, first)                             # {"ref": 0}
+        pink = g.children[3]
+        self.assertIsInstance(pink, layer)
+        cut = pink.picture.children[0]                                       # a cut picture, where it was
+        self.assertEqual((cut.kwargs["crop"], cut.kwargs["xpos"], cut.kwargs["ypos"]), ((300, 80, 40, 40), 300, 80))
+        self.assertIn("scmk.rig.slide", [n for n, kw in self.registered])
+        self.next_frame(k)
+        self.assertIs(shaft.fn(0, 0)[0], g)                                  # kept from frame to frame
+
+    def test_cut_draw(self):
+        k, m, s = self.ready(scene=self.scene(lambda s: s["layers"][3].__setitem__("draw", {"cut": "pink"})))
+        d = s.wrap(3, "the hand").fn(0, 0)[0]
+        self.assertEqual(d.children[0].kwargs["crop"], (300, 80, 40, 40))
+
+    def test_shared_picture_bent_once(self):
+        k, m, s = self.ready()
+        body = s.wrap(0, "game body").fn(0, 0)[0]
+        g = s.wrap(4, "game shaft").fn(0, 0)[0]
+        self.assertIs(g.children[1].child, body)                             # "body": one layer for both
+
+    def test_one_pose_per_frame_across_layers(self):
+        k, m, s = self.ready()
+        calls, pose = [], s.rig.pose
+        s.rig.pose = lambda *a, **kw: calls.append(1) or pose(*a, **kw)
+        wraps = [s.wrap(i, "pic {}".format(i)) for i in range(5)]
+        for w in wraps:
+            w.fn(0, 0)
+        self.assertEqual(len(calls), 1)
+        self.next_frame(k)
+        for w in wraps:
+            w.fn(0, 0)
+        self.assertEqual(len(calls), 2)
+
+    def test_held_pose_redraws_slowly(self):
+        # Review Focus 4: held, the frames come 10 a second, the pose at rest or (frozen) at the deepest moment
+        k, m, s = self.ready()
+        k["store"].X_RUN, k["store"].X_FREEZE = False, None
+        hand = s.wrap(3, "the hand")
+        for i in range(5):
+            self.assertEqual(s.wrap(i, "p").fn(0, 0)[1], 0.1)
+        rider = hand.fn(0, 0)[0]
+        self.assertEqual(rider.function(rider, 0, 0), 0.1)
+        self.assertEqual(s.pose_now(), s.rig.pose(0.0, "move", 1.0, samples=240))
+        k["store"].X_FREEZE = 0.7
+        self.next_frame(k)
+        hand.fn(0, 0)
+        self.assertEqual(s.pose_now(), s.rig.pose(s.deep, "move", 1.0, samples=240))
+
+    def test_release_resumes(self):
+        k, m, s = self.ready(quality="medium")
+        k["store"].X_RUN = False
+        body = s.wrap(0, "game body")
+        self.assertEqual(body.fn(0, 0)[1], 0.1)
+        k["store"].X_RUN = True
+        self.next_frame(k)
+        self.assertAlmostEqual(body.fn(0, 0)[1], 1.0 / 30)                   # medium's rate, at once
+
+    def test_scene_tier_change(self):
+        # Review Focus 5: high, light, high in one scene: the cum bent, riding, bent; the outline gone and back;
+        # the sliding picture's grid from the knob; nothing fails
+        k, m, s = self.ready()
+        cum, shaft = s.wrap(1, "cum pic"), s.wrap(4, "s")
+        bent = cum.fn(0, 0)[0]
+        self.assertIsInstance(bent, k["SCMKRigLayer"])
+        self.assertEqual(len(shaft.fn(0, 0)[0].children), 4)
+        k["persistent"].scmk_g_quality = "light"
+        self.next_frame(k)
+        rides = cum.fn(0, 0)[0]
+        self.assertIsInstance(rides, FakeTransform)
+        self.assertEqual(rides.child, "cum pic")
+        g = shaft.fn(0, 0)[0]
+        self.assertEqual(len(g.children), 3)
+        self.assertEqual(g.children[0].child.grid, (9, 3))
+        k["persistent"].scmk_g_quality = "high"
+        self.next_frame(k)
+        self.assertIs(cum.fn(0, 0)[0], bent)
+        self.assertEqual(len(shaft.fn(0, 0)[0].children), 4)
+        self.assertEqual(self.log(k).count("rig frame failed"), 0)
+
+    def test_bend_when_skinned(self):
+        k, m, s = self.ready(skin=dict(self.SKIN, detail=["hand"]))
+        head = s.wrap(2, "the head")
+        self.assertIsInstance(head.fn(0, 0)[0], k["SCMKRigLayer"])           # the hand bone in the skin: bent
+        k["persistent"].scmk_g_quality = "light"                             # light leaves "detail" bones out
+        self.next_frame(k)
+        self.assertIsInstance(head.fn(0, 0)[0], FakeTransform)               # rides it
+
+    def test_off_draws_the_picture_from_before(self):
+        flag = [True]
+        k, m, s = self.ready(active=lambda: flag[0])
+        body = s.wrap(0, "game body")
+        self.assertIsInstance(body.fn(0, 0)[0], k["SCMKRigLayer"])
+        flag[0] = False                                                      # the mod says no
+        self.assertEqual(body.fn(0, 0), ("game body", None))
+        flag[0] = True
+        k["store"].current_scene.mode = "out"                                # not the rigged phase
+        self.assertEqual(body.fn(0, 0), ("game body", None))
+        k["store"].current_scene.mode = "in"
+        k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
+        self.assertEqual(body.fn(0, 0), ("game body", None))
+
+    def test_frame_error_once_in_the_log(self):
+        k, m, s = self.ready()
+
+        def broken(*a, **kw):
+            raise RuntimeError("no pose")
+        s.rig.pose = broken
+        body = s.wrap(0, "game body")
+        for i in range(3):
+            self.next_frame(k)
+            self.assertEqual(body.fn(0, 0), ("game body", None))
+        log = self.log(k)
+        self.assertEqual(log.count("rig frame failed"), 1)
+        self.assertIn("no pose", log)
+
+    def test_gate_errors_show_the_picture_from_before(self):
+        # Review Focus 1: a mod's own gate or phase function that raises (current_scene gone...) never reaches the
+        # player: the game's picture, the reason once in the log; a "when_fn" that names no function is logged once
+        def change(s):
+            del s["when"]
+            s["when_fn"] = "x_phase"
+        k, m, s = self.ready(scene=self.scene(change))
+        body = s.wrap(0, "game body")
+
+        def broken():
+            raise AttributeError("'NoneType' object has no attribute 'penis'")
+        k["store"].x_phase = broken
+        for i in range(3):
+            self.assertEqual(body.fn(0, 0), ("game body", None))
+            self.assertFalse(s.on())
+        self.assertEqual(self.log(k).count("'penis'"), 1)
+        del k["store"].x_phase
+        for i in range(3):
+            self.assertEqual(body.fn(0, 0), ("game body", None))
+        self.assertEqual(self.log(k).count("x_phase"), 1)
+        k2, m2, s2 = self.ready(active=broken)
+        self.assertEqual(s2.wrap(0, "game body").fn(0, 0), ("game body", None))
+
+    def test_slide_default_edge(self):
+        # without "edge" the slide never fades: an edge the graphics card keeps apart in float32
+        def change(s):
+            del s["layers"][4]["draw"]["group"][0]["mask"]["edge"]
+        k, m, s = self.ready(scene=self.scene(change))
+        edge = s.wrap(4, "s").fn(0, 0)[0].children[0].child.u["u_edge"]
+        self.assertLess(edge[0] * 1.001, edge[1])
+
+    def test_when_fn(self):
+        def change(s):
+            del s["when"]
+            s["when_fn"] = "x_phase"
+        k, m, s = self.ready(scene=self.scene(change))
+        body = s.wrap(0, "game body")
+        k["store"].x_phase = lambda: False
+        self.assertEqual(body.fn(0, 0), ("game body", None))
+        k["store"].x_phase = lambda: True
+        self.assertIsInstance(body.fn(0, 0)[0], k["SCMKRigLayer"])
+
+    # ---- hooking a scene into the game (Task 13) ---------------------------------------------------------------
+    def hooked(self):
+        k, m, s = self.ready()
+        images = k["renpy"].display.image.images
+        images.update({("image_x_head_a",): "game head", ("image_x_hand_1",): "game hand",
+                       ("image_x_penis_in",): "game shaft", ("image_y_head_a",): "other", ("image_x_feet",): "feet"})
+        s.apply()
+        return k, m, s, images
+
+    def test_scene_wraps_images_and_files(self):
+        k, m, s, images = self.hooked()
+        layer = k["SCMKRigLayer"]
+        head, hand, shaft = (images[(n,)] for n in ("image_x_head_a", "image_x_hand_1", "image_x_penis_in"))
+        self.assertIsInstance(head.fn(0, 0)[0], layer)                       # layer 2: bent (its bone is skinned)
+        self.assertEqual(hand.fn(0, 0)[0].child, "game hand")                # layer 3: riding
+        self.assertEqual(len(shaft.fn(0, 0)[0].children), 4)                 # layer 4: the group
+        k["store"].current_scene.mode = "out"
+        self.assertEqual(hand.fn(0, 0), ("game hand", None))
+        k["store"].current_scene.mode = "in"
+        self.assertEqual(images[("image_y_head_a",)], "other")               # another scene's
+        self.assertEqual(images[("image_x_feet",)], "feet")                  # no layer for it
+        easy = k["renpy"].easy.displayable
+        self.assertIsInstance(easy("images/scenes/x/body.png").fn(0, 0)[0], layer)
+        self.assertIsInstance(easy("images\\scenes\\x\\cum_face.png"), FakeDD)
+        self.assertEqual(easy("images/scenes/y/body.png"), "images/scenes/y/body.png")
+        self.assertEqual(easy("images/scenes/x/bg.png"), "images/scenes/x/bg.png")
+
+    def test_images_added_later_are_wrapped(self):
+        k, m, s, images = self.hooked()
+        images[("image_x_hand_2",)] = "new hand"
+        s.apply()                                                            # the game's next interaction
+        first = images[("image_x_hand_2",)]
+        self.assertEqual(first.fn(0, 0)[0].child, "new hand")
+        s.apply()
+        self.assertIs(images[("image_x_hand_2",)], first)                    # once
+        self.assertEqual(len([e for e in k["SCMK_EVERY"] if e[0] is m]), 1)
+
+    def test_two_scenes_one_hook(self):
+        k, motion, m = self.scene_kit()
+        for i in range(2):
+            self.assertIsNotNone(motion.rig_scene("rig/scene.json", mod=m))
+        hooks = [h for h in k["SCMK_HOOKS"] if h.mod_obj is m and h.attr == "displayable"]
+        self.assertEqual(len(hooks), 1)
+
+    def test_kit_names_no_scene(self):
+        # the kit stays generic: its motion, rig and rig scene files name no scene of the game
+        for fn in ("scmk_66_motion.rpy", "scmk_67_rig.rpy", "scmk_68_rigscene.rpy"):
+            text = _read(os.path.join(KIT, fn), "utf-8").lower()
+            for word in ("bandit", "sex_event", "penis", "robber", "beggar", "cultist", "lose_event"):
+                self.assertNotIn(word, text, fn)
 
 
 class Scenes(unittest.TestCase):

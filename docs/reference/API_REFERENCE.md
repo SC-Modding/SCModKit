@@ -39,6 +39,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Pauses](#pauses)
 - [Motion](#motion)
 - [Motion](#motion)
+- [Motion](#motion)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
 ## Mods and the game
@@ -796,6 +797,18 @@ One picture moved by one bone's matrix from a pose (a Transform with that matrix
 ### `Rig.matrix(m) -> Matrix`
 
 A bone's matrix from a pose as Ren'Py's `Matrix`, for a `matrixtransform` (with `matrixanchor=(0, 0)`): to move a Transform you keep, from its `function`, instead of making a new one each frame.
+
+## Motion
+
+_From `SCModKit/scmk_68_rigscene.rpy`._
+
+### `scmk.motion.rig_scene(path, mod=None, active=None, clock=None, amount=None, apply=True) -> RigScene or None`
+
+A scene on a rig from its descriptor, `path` (a `scene.json`; its rig files are named in it, next to it). The descriptor: `"format": 1`; `"skeleton"`, `"skin"` (file names); `"anim"` (the skeleton's animation, its first if left out); `"images"` (the prefix of the game's image names it replaces) and `"files"` (the folder of the files the game's screen adds by path); `"when"` {"store": "dotted.name", "is": value} (the scene's phase where the rig draws; or `"when_fn"`, the name of a function in the store); `"clock"` {"offset": strokes}; `"hold"` {"run": name, "freeze": name} (store names: while `run` is False the pose stays, at the deepest moment if `freeze` isn't None, at rest otherwise); `"needs"` {"bones": [...], "points": [...], "files": [...]} (checked when it loads); `"pictures"` {name: {"file": path, "crop": "rig", "cut": [x, y, w, h]}} (a path without a folder is the rig's folder); `"layers"` [{"for": {"image" | "image_prefix" | "file" | "file_prefix": name}, "draw": draw}]. A draw is one of `{"skin": picture}`, `{"ride": bone, "picture": picture, "bend": true, "move": "translate", "follow": point, "edge": [x0, x1], "grid": knob}`, `{"mask": draw, "shape": draw or {"ref": n}}`, `{"cut": picture}`, `{"group": [draw, ...]}`, each with an optional `"tier": knob` (drawn only where that quality knob is true, `"else": draw` otherwise). The picture `"self"` is the game's own. `active`: a function, the mod's own gate (its switches, where it may run). `clock`: a `scmk.motion.Clock` (one stroke = the animation). `amount`: a function, the moves' force (1 = as made). None, with one line in `mod`'s log naming the problem, when anything in it is wrong: the game's pictures then show as they are.
+
+### `RigScene.on() -> bool`
+
+True while the rig draws the scene: `active()`, the descriptor's `when`, and a renderer with shaders.
 
 ## Data mods (scmk.json)
 

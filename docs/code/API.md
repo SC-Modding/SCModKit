@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.9.3)
+# SC Mod Kit by topic (0.9.4)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -172,14 +172,14 @@ if RIG:
 - On the clock, the animation takes one stroke. `RIG.pose(t)` and `RIG.at(pose, x, y)` give the numbers, to put more on top with `extra`.
 - `amount=` on `pose` and `displayable` scales the moves (0 still, 1 as made, a function for a force option). A picture cut off by the screen's edge: `"pin": {"right": 140}` in the skin fades the bending out over the last 140 pixels, so the edge stays put.
 - `rig()` gives None, with one line in your log, when a file is missing or wrong or the game can't draw shaders; `fallback` is shown if the renderer turns out to have none. Either way, show your old pictures: the game goes on.
-- Spine-style, not Spine: no meshes, slots, scale, shear, constraints or curves (curved keys play straight); up to 24 bones in a skin.
+- Spine-style, not Spine: no meshes, slots, scale, shear or constraints, and Spine's bezier curves play straight (at Extreme the keys play on smooth curves through them, round the seam of a loop); up to 24 bones in a skin.
 
 **Keeping a rig cheap.** A frame of a rig costs little when nothing new is made in it:
 
 - `RIG.pose(t)` reads tables made once (`samples=240` a stroke; `samples=None` for the keys themselves, exact) and keeps its last pose, so every layer of one frame shares it.
 - `RIG.skinned(picture, pose)` gives a layer that keeps its mesh: make it once, then `layer.set_pose(pose)` each frame (and `layer.set_picture(p)` when the picture changes). It tells Ren'Py to draw it again when its numbers change; a new one each frame costs a new mesh.
 - A part riding a bone: keep one `Transform(child, function=f, matrixanchor=(0, 0), xysize=RIG.size)` whose function sets `trans.matrixtransform = RIG.matrix(pose[bone])` and returns 0 (`RIG.rigid` makes a new one, for one-off use).
-- Give the rig plain pictures: `scmk.motion.plain(d)` looks through a ConditionSwitch, a DynamicDisplayable and a Transform that only moves its picture, down to the image. Anything else would be drawn into an off-screen copy each frame first.
+- Give the rig plain pictures: `scmk.motion.plain(d)` looks through a ConditionSwitch, a DynamicDisplayable and a Transform whose function only moves its picture (a push: the rig moves it instead), down to the image. Don't hand it a Transform whose function does more (a zoom, a fade): that would be left out. Anything else would be drawn into an off-screen copy each frame first.
 - `RIG.displayable(..., redraw=1 / 30.0)` draws at most 30 times a second; it never redraws while `hold` gives True.
 
 **Quality tiers.** The player picks Light, Medium, High, Ultra or Extreme on the Game page (Performance), or Auto, the default: Auto measures the PC the first time a rig is drawn and keeps the best tier that stays smooth, per graphics card and screen.
@@ -194,6 +194,33 @@ if RIG:
 - `RIG.pose(t, smooth=..., springs=...)` to choose yourself; left out, the tier decides.
 
 **A part that must not part from the body.** A picture riding a bone drifts from the body where they overlap (a head over a collar), since the body is bent by the skin's other bones there. Put the bone in the skin with a strength (`"neck": [x, y, radius, 40]`, centred on the face) and draw the part with `RIG.skinned` like the body: where they overlap they move as one, and the face still moves almost as its bone.
+
+**Rig scenes: a scene on a rig as data.** Instead of wiring each picture yourself, a `scene.json` next to the rig's files says which of the game's pictures the rig draws and how, and the kit does the rest: it puts itself in for those pictures, works out one pose a frame for all of them, keeps every layer, follows the quality tier, and shows the game's own picture whenever the rig doesn't draw.
+
+```python
+SCENE = scmk.motion.rig_scene("rigs/myscene/scene.json", mod=MYMOD, active=lambda: mymod_rig_switch(),
+                              clock=CLOCK, amount=lambda: mymod_force())     # at init, after the game's images
+```
+
+```json
+{"format": 1, "skeleton": "skeleton.json", "skin": "skin.json",
+ "images": "image_myscene_", "files": "images/scenes/myscene/",
+ "when": {"store": "current_scene.penis", "is": "image_myscene_penis_in"},
+ "hold": {"run": "MY_RUN", "freeze": "MY_FREEZE"}, "clock": {"offset": 0.25},
+ "needs": {"bones": ["root", "neck"], "points": ["lips"], "files": ["img/my/shaft.webp"]},
+ "pictures": {"body": {"file": "images/scenes/myscene/body.png"}, "shaft": {"file": "img/my/shaft.webp"}},
+ "layers": [
+   {"for": {"file": "body.png"}, "draw": {"skin": "body"}},
+   {"for": {"image_prefix": "head_"}, "draw": {"ride": "neck", "bend": true}},
+   {"for": {"file_prefix": "cum_"}, "draw": {"skin": "self", "tier": "cum_skinned", "else": {"ride": "chest"}}}]}
+```
+
+- `for` picks one of the game's pictures: a registered image by name (`image`, `image_prefix`, after `images`) or a file its screen adds by path (`file`, `file_prefix`, under `files`). The first layer that fits draws it.
+- `draw` is one of four kinds, or a `group` of them stacked: `skin` (bent by the skin; `"self"` is the game's picture, a name is one of `pictures`, bent once a frame however many layers use it), `ride` (on one bone; `"bend": true` bends it with the skin while the tier draws that bone, as a head must; `"move": "translate"` only moves it, `"follow"` adds a point's up and down move, `"edge"` moves it less toward the right edge, `"grid"` names the knob for its mesh), `mask` (a picture seen through a shape; `{"ref": n}` reuses the group's n-th item) and `cut` (a picture with `"cut": [x, y, w, h]`: that rectangle, where it was).
+- `"tier": "outline"` on any draw keeps it only where that quality knob is true; `"else"` is drawn otherwise.
+- `when` is the scene's phase where the rig draws (or `"when_fn"`, a function's name in the store, when one value can't say it). `hold`: while the store's `run` is False the pose stays (at the deepest moment if `freeze` isn't None, at rest otherwise), drawn again 10 times a second until it moves.
+- `active` is yours: your switches and where your mod lets it run. `SCENE.on()` says whether it draws now.
+- Everything is checked when it loads: a wrong descriptor gives None and one line in your log (`rig scene not used`), and the game's pictures show as they are.
 
 ## Events
 

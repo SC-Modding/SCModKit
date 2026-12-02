@@ -87,7 +87,13 @@ init -880 python:
                 u = (t - ta) / (tb - ta)
                 if not smooth:
                     return [val(a, f) + (val(b, f) - val(a, f)) * u for f in fields]
-                k0, k3 = keys[max(j - 1, 0)], keys[min(j + 2, len(keys) - 1)]
+                # a loop (the last key the same as the first) wraps round its seam: no kink where it starts again
+                loop = len(keys) > 2 and all(val(keys[0], f) == val(keys[-1], f) for f in fields)
+                if loop:
+                    k0 = keys[j - 1] if j > 0 else keys[-2]
+                    k3 = keys[j + 2] if j + 2 < len(keys) else keys[1]
+                else:
+                    k0, k3 = keys[max(j - 1, 0)], keys[min(j + 2, len(keys) - 1)]
                 out = []
                 for f in fields:
                     p0, p1, p2, p3 = val(k0, f), val(a, f), val(b, f), val(k3, f)
@@ -134,6 +140,13 @@ init -880 python:
             reg("scmk.rig.rigid", variables="attribute vec4 a_position;\nuniform vec4 u_m;\nuniform vec2 u_t;\n",
                 vertex_50="gl_Position = vec4(mat2(u_m.xy, u_m.zw) * a_position.xy + u_t, gl_Position.z, gl_Position.w);\n")
             _SCMK_RIG_SHADERS.add("scmk.rig.rigid")
+        if "scmk.rig.slide" not in _SCMK_RIG_SHADERS:
+            # a rig scene's sliding picture: moved by u_t, less and less toward the right edge (u_edge: from x0 it
+            # moves less, from x1 not at all), so a picture running off the screen's edge keeps its edge there
+            reg("scmk.rig.slide", variables="attribute vec4 a_position;\nuniform vec2 u_t;\nuniform vec2 u_edge;\n",
+                vertex_50="float k = 1.0 - smoothstep(u_edge.x, u_edge.y, a_position.x);\n"
+                          "gl_Position = vec4(a_position.xy + u_t * k, gl_Position.z, gl_Position.w);\n")
+            _SCMK_RIG_SHADERS.add("scmk.rig.slide")
         name = "scmk.rig.skin{}".format(n)
         if name not in _SCMK_RIG_SHADERS:
             var, code = _scmk_rig_skin_shader(n)
@@ -278,7 +291,7 @@ init -880 python:
                 self.springs[bone] = (sp["follow"], k, c, tuple(_scmk_rig_num(v, "springs scale") for v in scale), lag)
             self._setup_world = world
             self._spring_state = {}          # anim -> {"now": real time, "S", "V", "X": {bone: ...}}
-            self.spring_time = _scmk_rig_time.time
+            self.spring_time = _scmk_rig_time.perf_counter      # steady: a change of the PC's clock moves nothing
             self._skins = {}                 # (max_bones, detail_bones) -> the skin drawn at that tier
             self.data = skin
             self.shader = None
@@ -373,8 +386,9 @@ init -880 python:
         def _spring_offsets(self, t, anim, amount, samples, smooth, locs):
             # Extreme's live secondary motion: each spring bone chases what it follows on a damped spring, stepped
             # in real seconds (so the speed and force of the stroke change how it swings), in steps of 1/240 of a
-            # stroke as the baked keys were made. A clock jump of over half a stroke (a load, a new scene) starts
-            # it again from the baked keys.
+            # stroke as the baked keys were made. A real-time gap of over half a stroke (a load, a pause), or the
+            # animation's clock jumping (a new scene, a restart: more than a quarter stroke, or six times what the
+            # real time since could move it at the fastest speed), starts it again from the baked keys.
             end = self.durations[anim]
             targets, here = {}, {}
             worlds = {0.0: self._worlds(locs)}
@@ -385,8 +399,13 @@ init -880 python:
                 here[bone] = self._follow_x(follow, worlds[0.0])          # where it is now: the offset is from here
             now = self.spring_time()
             st = self._spring_state.get(anim)
-            if st is None or not 0 <= now - st["now"] <= end / 2.0:
-                st = self._spring_state[anim] = {"now": now, "S": {}, "V": {}, "X": dict(targets)}
+            jumped = False
+            if st is not None:
+                moved = (t - st["t"]) % end
+                moved = min(moved, end - moved)
+                jumped = moved > max(end / 4.0, 6.0 * 2.0 * max(0.0, now - st["now"]))
+            if st is None or jumped or not 0 <= now - st["now"] <= end / 2.0:
+                st = self._spring_state[anim] = {"now": now, "t": t, "S": {}, "V": {}, "X": dict(targets)}
                 tl = self.anims[anim]
                 for bone, (follow, k, c, scale, lag) in self.springs.items():
                     keys = tl.get(bone, {}).get("translate")
@@ -405,7 +424,7 @@ init -880 python:
                             v += (k * (x0 + (x1 - x0) * j / float(steps) - s) - c * v) * h
                             s += v * h
                         st["S"][bone], st["V"][bone] = s, v
-                st["now"], st["X"] = now, dict(targets)
+                st["now"], st["t"], st["X"] = now, t, dict(targets)
             out = {}
             for bone, (follow, k, c, scale, lag) in self.springs.items():
                 d = st["S"][bone] - here[bone]
@@ -677,27 +696,31 @@ init -880 python:
                 rv.add_uniform(k, v)
             return rv
 
+    def _scmk_rig_load(skeleton_path, skin_path, mod):
+        # the rig, or an exception saying why not (a rig scene says it in its own line)
+        texts = []
+        for path in (skeleton_path, skin_path):
+            if not mod.loadable(path):
+                raise ValueError("{} is not there".format(path))
+            try:
+                texts.append(_scmk_rig_json.loads(mod.read(path).decode("utf-8-sig")))
+            except ValueError as e:
+                raise ValueError("{} is not valid JSON: {}".format(path, e))
+        rig = SCMKRig(texts[0], texts[1])
+        try:
+            rig.shader = _scmk_rig_shaders(len(rig.skin))
+            for tier in SCMK_TIERS:              # a smaller skin at a lower tier: its shader made now too
+                _scmk_rig_shaders(len(rig.drawn_skin(tier)))
+        except ValueError:
+            raise
+        except Exception as e:
+            raise ValueError("the shaders couldn't be made: {}".format(e))
+        return rig
+
     def _scmk_motion_rig(skeleton_path, skin_path, mod=None):
         mod = mod or scmk.me
         try:
-            texts = []
-            for path in (skeleton_path, skin_path):
-                if not mod.loadable(path):
-                    raise ValueError("{} is not there".format(path))
-                try:
-                    texts.append(_scmk_rig_json.loads(mod.read(path).decode("utf-8-sig")))
-                except ValueError as e:
-                    raise ValueError("{} is not valid JSON: {}".format(path, e))
-            rig = SCMKRig(texts[0], texts[1])
-            try:
-                rig.shader = _scmk_rig_shaders(len(rig.skin))
-                for tier in SCMK_TIERS:              # a smaller skin at a lower tier: its shader made now too
-                    _scmk_rig_shaders(len(rig.drawn_skin(tier)))
-            except ValueError:
-                raise
-            except Exception as e:
-                raise ValueError("the shaders couldn't be made: {}".format(e))
-            return rig
+            return _scmk_rig_load(skeleton_path, skin_path, mod)
         except Exception as e:
             mod.log("rig not used ({}): {}; the pictures show without it".format(skeleton_path, e))
             return None
