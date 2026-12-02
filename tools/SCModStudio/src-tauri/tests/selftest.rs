@@ -1,0 +1,16 @@
+//! sc-mod-studio.exe --selftest: no window; the sidecar, the three templates, opening a mod, a game folder refused.
+use std::process::Command;
+
+#[test]
+fn selftest_passes() {
+    let out = Command::new(env!("CARGO_BIN_EXE_sc-mod-studio")).arg("--selftest").output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert!(lines.len() >= 6, "{}", text);
+    for l in &lines {
+        assert!(l.ends_with(": ok"), "{}", text);
+    }
+    assert!(out.status.success(), "{}", text);
+    let file = std::env::temp_dir().join("scmk_studio_selftest.txt");
+    assert_eq!(std::fs::read_to_string(file).unwrap().trim(), text.trim());
+}

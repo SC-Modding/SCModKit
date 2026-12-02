@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.8 (2026-12-03, no download)
+SC Mod Studio 0.1.0, a preview: the app that will replace the Mod Maker, its frame and its layers.
+
+**For modders**
+- `tools/SCModStudio` (Tauri 2): a window with the sections the Mod Maker has and Rigs, light and dark; the Mod
+  section works (make a mod from a template, open one, edit its name, version, author and game, check it with or
+  without saving, save it, recent mods); game folders it never writes into (also one not added yet, and through a
+  link or a junction); it asks before throwing unsaved changes away (New, Open, closing the window). The other
+  sections say which step brings them. Build and run: its README. The Mod Maker is unchanged and stays until the
+  Studio does all it does.
+
+**For programmers**
+- The Mod Maker's core (`scmk_maker_core.py`) moved to `tools/SCModStudio/sidecar/` with its logic unchanged (only
+  the line that finds the repo); the Mod Maker, its build and the tests use it from there.
+- `sidecar/scmk_sidecar.py`: the core behind JSON over stdio (`ping`, `templates`, `mod.new`, `mod.open`,
+  `mod.check`, `mod.save`); `build_sidecar.ps1` makes `scmk-sidecar.exe`.
+- `core/` (Rust, `studio_core`): the game's `.rpa` archives read in memory with a pickle reader for plain data only
+  (the same files and bytes as `tools/scmk_pack.py` on the game's own archives; a hostile archive is an error,
+  with limits on its index's size, depth and lengths), game profiles, the sidecar process (restarted after a crash
+  or a 10 s hang; its stderr read in any code page), the mod being worked on.
+- `src-tauri/` (the app, its commands off the window's thread, `--selftest`) and `ui/` (Svelte 5, TypeScript, Vite).
+- Tests: kit 249; Studio: sidecar 12, core 30, app 2 (`--selftest`), interface 12.
+
 ## 0.9.7 (2026-12-03, no download)
 What rig scenes needed for Battle: Blowjob and Battle: Footjob, and saves that never fail on a rig.
 

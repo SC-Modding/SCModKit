@@ -1,0 +1,137 @@
+<script lang="ts">
+  import Icon from "./Icon.svelte";
+  import type { Profile } from "./api";
+
+  let { dirty, hasMod, games, onnew, onopen, onsave, oncheck, onaddgame }: {
+    dirty: boolean;
+    hasMod: boolean;
+    games: Profile[];
+    onnew: () => void;
+    onopen: () => void;
+    onsave: () => void;
+    oncheck: () => void;
+    onaddgame: () => void;
+  } = $props();
+
+  let game = $state("");
+  $effect(() => {
+    if (!game && games.length) game = games[0].id;
+  });
+</script>
+
+<header class="toolbar">
+  <div class="brand">
+    <span class="logo"><Icon name="bone" size={18} /></span>
+    <span class="name">SC Mod Studio</span>
+  </div>
+
+  <div class="group">
+    <button class="tool" onclick={onnew}><Icon name="file-plus" /><span>New</span></button>
+    <button class="tool" onclick={onopen}><Icon name="folder-open" /><span>Open</span></button>
+  </div>
+  <div class="group">
+    <button class="tool" onclick={onsave} disabled={!dirty}><Icon name="save" /><span>Save</span></button>
+    <button class="tool" onclick={oncheck} disabled={!hasMod}><Icon name="check-circle" /><span>Check</span></button>
+  </div>
+  <div class="group">
+    <button class="tool" disabled title="Comes in 0.9.9"><Icon name="play" /><span>Try it in the game</span></button>
+    <button class="tool" disabled title="Comes in 0.9.9"><Icon name="package" /><span>Make the zip</span></button>
+  </div>
+
+  <div class="right">
+    <label class="game" title="The game the Studio tries mods in (it never writes there)">
+      <Icon name="gamepad" />
+      {#if games.length}
+        <select bind:value={game}>
+          {#each games as g (g.id)}<option value={g.id}>{g.name}</option>{/each}
+        </select>
+      {:else}
+        <span class="none">No game yet</span>
+      {/if}
+    </label>
+    <button class="add" onclick={onaddgame} title="Add a game folder"><Icon name="plus" size={14} /></button>
+    <button class="primary" onclick={onsave} disabled={!dirty}>Save</button>
+  </div>
+</header>
+
+<style>
+  .toolbar {
+    grid-area: toolbar;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-4);
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    min-width: 0;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: calc(var(--sidebar) - var(--space-4));
+    flex: none;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 2px solid var(--accent);
+    color: var(--accent);
+  }
+  .name {
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .group {
+    display: flex;
+    background: var(--sunken);
+    border-radius: var(--radius);
+    padding: 2px;
+    gap: 2px;
+  }
+  .tool {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: transparent;
+    padding: 5px 10px;
+    font-size: var(--size-label);
+    color: var(--muted);
+    min-width: 56px;
+  }
+  .tool:hover:not(:disabled) {
+    background: var(--surface);
+    color: var(--text);
+  }
+  .tool span {
+    white-space: nowrap;
+  }
+  .right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .game {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--muted);
+  }
+  .game select {
+    min-width: 140px;
+  }
+  .none {
+    font-size: var(--size-small);
+    color: var(--faint);
+  }
+  .add {
+    padding: 7px;
+    background: var(--sunken);
+  }
+</style>

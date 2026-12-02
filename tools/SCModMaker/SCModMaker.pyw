@@ -11,7 +11,8 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# the core lives with SC Mod Studio's sidecar since 0.9.8 (the same file, moved); in the .exe it is bundled
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SCModStudio", "sidecar"))
 import scmk_maker_core as core  # noqa: E402
 
 # ---- dark and light ------------------------------------------------------------------

@@ -1,0 +1,171 @@
+/* SC Mod Studio's design tokens: every colour once for light and once for dark (the test checks both name the same
+   tokens); sizes and type are the same in both. The app sets data-theme to "light" or "dark" (system: the PC's).
+   The look: slate panels, compact cards, small uppercase teal labels, coloured tiles, a magenta main button. */
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --size: 13px;
+  --size-small: 12px;
+  --size-label: 10px;
+  --size-title: 15px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --radius: 6px;
+  --radius-big: 10px;
+  --toolbar: 60px;
+  --sidebar: 232px;
+  --inspector: 296px;
+}
+
+/* light */
+:root, :root[data-theme="light"] {
+  --bg: #eceef2;
+  --panel: #f8f9fb;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --sunken: #e2e5ea;
+  --text: #1d2127;
+  --muted: #5b626d;
+  --faint: #8a919b;
+  --border: #d7dbe1;
+  --accent: #0e9c76;
+  --accent-text: #ffffff;
+  --primary: #d42bbb;
+  --primary-text: #ffffff;
+  --ok: #0e9c76;
+  --warn: #c47a08;
+  --error: #d6336c;
+  --info: #1b8db6;
+  --tile-1: #3f7cf0;
+  --tile-2: #13b89d;
+  --tile-3: #8f6cf0;
+  --tile-4: #e89b23;
+  --tile-5: #e8568f;
+  --focus: rgba(14, 156, 118, 0.35);
+  --shadow: rgba(30, 35, 45, 0.10);
+}
+
+/* dark */
+:root[data-theme="dark"] {
+  --bg: #2f3136;
+  --panel: #383a3f;
+  --surface: #44474d;
+  --surface-2: #4f5258;
+  --sunken: #26282c;
+  --text: #f1f1f2;
+  --muted: #aab0b7;
+  --faint: #80868e;
+  --border: #4b4e55;
+  --accent: #23dca8;
+  --accent-text: #0f2a22;
+  --primary: #f23fd8;
+  --primary-text: #ffffff;
+  --ok: #23dca8;
+  --warn: #ffb547;
+  --error: #ff5c8a;
+  --info: #3fd4f5;
+  --tile-1: #4f8cff;
+  --tile-2: #22cdb3;
+  --tile-3: #a98bff;
+  --tile-4: #ffb547;
+  --tile-5: #ff6fae;
+  --focus: rgba(35, 220, 168, 0.45);
+  --shadow: rgba(0, 0, 0, 0.35);
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--size)/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: var(--text);
+}
+
+input, select, textarea {
+  background: var(--sunken);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 6px var(--space-2);
+  outline: none;
+}
+
+input:hover, select:hover {
+  border-color: var(--border);
+}
+
+input:focus, select:focus, textarea:focus {
+  border-color: var(--accent);
+}
+
+input::placeholder {
+  color: var(--faint);
+}
+
+button {
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  padding: 6px var(--space-4);
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+button.primary {
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 600;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* the small uppercase labels of panels and fields */
+.label {
+  font-size: var(--size-label);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.field-label {
+  font-size: var(--size-label);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-2);
+  border-radius: 5px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}

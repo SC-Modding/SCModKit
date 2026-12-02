@@ -1006,7 +1006,7 @@ class ModMaker(unittest.TestCase):
 
     # ---- skills and statuses (0.7.3) ----
     def core(self):
-        sys.path.insert(0, os.path.join(TOOLS, "SCModMaker"))
+        sys.path.insert(0, os.path.join(TOOLS, "SCModStudio", "sidecar"))
         import scmk_maker_core as core
         sys.path.pop(0)
         return core
@@ -1236,7 +1236,7 @@ class DesktopApp(unittest.TestCase):
     """The Mod Maker app's logic (its window is checked by hand)."""
 
     def test_make_edit_check_zip_install(self):
-        sys.path.insert(0, os.path.join(TOOLS, "SCModMaker"))
+        sys.path.insert(0, os.path.join(TOOLS, "SCModStudio", "sidecar"))
         import scmk_maker_core as core
         sys.path.pop(0)
         out = tempfile.mkdtemp()
@@ -1324,7 +1324,8 @@ class Reference(unittest.TestCase):
     def test_every_doc_link_works(self):
         bad = []
         for root, dirs, files in os.walk(REPO):
-            dirs[:] = [d for d in dirs if d != ".git"]
+            # the repo's own docs: not .git, nor the git-ignored folders packages and builds go in (SC Mod Studio's)
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "target", "dist", "build")]
             for f in files:
                 if f.endswith(".md"):
                     p = os.path.join(root, f)

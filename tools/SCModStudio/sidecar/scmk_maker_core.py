@@ -13,7 +13,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # in the .exe the kit's files are next to the program (PyInstaller unpacks them to sys._MEIPASS)
-BASE = getattr(sys, "_MEIPASS", os.path.normpath(os.path.join(HERE, "..", "..")))
+BASE = getattr(sys, "_MEIPASS", os.path.normpath(os.path.join(HERE, "..", "..", "..")))
 KIT_DIR = os.path.join(BASE, "SCModKit")
 TOOLS_DIR = os.path.join(BASE, "tools")
 TEMPLATE_DIR = os.path.join(BASE, "template")

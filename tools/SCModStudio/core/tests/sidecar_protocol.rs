@@ -1,0 +1,75 @@
+//! The sidecar as a process: requests and answers, a crash, a hang. Runs the real Python sidecar.
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use studio_core::sidecar::{Sidecar, SidecarCmd, SidecarError};
+
+pub fn script() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("sidecar").join("scmk_sidecar.py")
+}
+
+fn sidecar() -> Sidecar {
+    Sidecar::new(SidecarCmd::python(&script()).with_env("SCMK_SIDECAR_TEST", "1"))
+}
+
+#[test]
+fn ping_answers() {
+    let mut s = sidecar();
+    let r = s.call("ping", json!({}), Duration::from_secs(10)).unwrap();
+    assert_eq!(r["studio_sidecar"], "0.1.0");
+}
+
+#[test]
+fn an_error_answer_is_a_remote_error() {
+    let mut s = sidecar();
+    match s.call("nope", json!({}), Duration::from_secs(10)) {
+        Err(SidecarError::Remote { kind, .. }) => assert_eq!(kind, "bad_request"),
+        other => panic!("{:?}", other),
+    }
+}
+
+#[test]
+fn a_crash_is_an_error_then_it_restarts() {
+    let mut s = sidecar();
+    assert!(matches!(s.call("debug.crash", json!({}), Duration::from_secs(10)), Err(SidecarError::Crashed(_))));
+    assert!(s.call("ping", json!({}), Duration::from_secs(10)).is_ok());
+}
+
+#[test]
+fn a_hang_times_out_then_it_restarts() {
+    let mut s = sidecar();
+    let t = Instant::now();
+    assert!(matches!(s.call("debug.sleep", json!({"seconds": 30}), Duration::from_secs(2)), Err(SidecarError::Timeout(_))));
+    assert!(t.elapsed() < Duration::from_secs(5));
+    assert!(s.call("ping", json!({}), Duration::from_secs(10)).is_ok());
+}
+
+#[test]
+fn odd_bytes_on_stderr_change_nothing() {
+    // a traceback in the console's code page (not UTF-8) must not stop the Studio reading it, nor kill the sidecar
+    let mut s = sidecar();
+    for _ in 0..3 {
+        assert!(matches!(s.call("debug.stderr", json!({}), Duration::from_secs(10)), Err(SidecarError::Remote { .. })));
+    }
+    assert!(s.call("ping", json!({}), Duration::from_secs(10)).is_ok());
+}
+
+#[test]
+fn no_python_is_a_start_error() {
+    let mut s = Sidecar::new(SidecarCmd::program(PathBuf::from("Z:/no/such/scmk-sidecar.exe")));
+    assert!(matches!(s.call("ping", json!({}), Duration::from_secs(10)), Err(SidecarError::Start(_))));
+}
+
+#[test]
+fn non_latin_round_trips() {
+    let mut s = sidecar();
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("Моды é");
+    std::fs::create_dir_all(&out).unwrap();
+    let r = s.call("mod.new", json!({"template": "NoCodeRules", "mod_id": "SelfName", "name": "Святая", "author": "me",
+                                     "out": out}), Duration::from_secs(20)).unwrap();
+    let folder = r["folder"].as_str().unwrap();
+    let opened = s.call("mod.open", json!({"folder": folder}), Duration::from_secs(20)).unwrap();
+    assert_eq!(opened["info"]["name"], "Святая");
+}
