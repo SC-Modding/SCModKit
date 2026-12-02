@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.9.0)
+# SC Mod Kit by topic (0.9.1)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -181,6 +181,12 @@ if RIG:
 - A part riding a bone: keep one `Transform(child, function=f, matrixanchor=(0, 0), xysize=RIG.size)` whose function sets `trans.matrixtransform = RIG.matrix(pose[bone])` and returns 0 (`RIG.rigid` makes a new one, for one-off use).
 - Give the rig plain pictures: `scmk.motion.plain(d)` looks through a ConditionSwitch, a DynamicDisplayable and a Transform that only moves its picture, down to the image. Anything else would be drawn into an off-screen copy each frame first.
 - `RIG.displayable(..., redraw=1 / 30.0)` draws at most 30 times a second; it never redraws while `hold` gives True.
+
+**Quality tiers.** The player picks Light, Medium, High, Ultra or Extreme on the Game page (Performance), or Auto, the default: Auto measures the PC the first time a rig is drawn and keeps the best tier that stays smooth, per graphics card and screen.
+
+- The kit's rig follows the tier by itself: the mesh (`grid`), the skin's bones (`"detail": ["bone", ...]` in the skin lists the ones a low tier may leave out), the pose tables and the redraw rate, changed mid-scene too.
+- For your own layers: `scmk.motion.quality()` is the tier now, `scmk.motion.knobs()` its settings (`cum_skinned`: bend layers on the body or let them ride a bone; `outline`: draw fine outlines; `rate`: frames a second, 0 = every frame; `shaft_grid` for a smaller mesh of your own).
+- Read them once a frame, not once a scene: the player may change the tier, or Auto may lower it for the rest of the session when the game stays slow.
 
 ## Events
 

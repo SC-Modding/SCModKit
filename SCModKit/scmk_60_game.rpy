@@ -132,6 +132,12 @@ init -899 python:
         page.choice("scmk_g_fps", lambda: T("g_fps"),
                     [("game", lambda: T("g_auto")), ("screen", lambda: T("g_fps_screen")), (60, "60"), (30, "30")],
                     default="game", at_once=True, on_change=_scmk_perf_apply_prefs, tip=lambda: T("g_fps_tip"))
+        page.choice("scmk_g_quality", lambda: T("g_quality"),
+                    # the tiers of scmk.motion (SCMK_TIERS in scmk_66_motion.rpy, made after this page)
+                    [("auto", lambda: T("g_q_auto"))] + [(q, (lambda q: lambda: T("g_q_" + q))(q))
+                                                         for q in ("light", "medium", "high", "ultra", "extreme")],
+                    default="auto", at_once=True, tip=lambda: T("g_quality_tip"))
+        page.button(lambda: T("g_q_measure"), lambda: scmk_auto_measure_again())
         page.choice("scmk_g_power", lambda: T("g_power"),
                     [("game", lambda: T("g_auto")), (True, lambda: T("g_on")), (False, lambda: T("g_off"))],
                     default="game", at_once=True, on_change=_scmk_perf_apply_prefs, tip=lambda: T("g_power_tip"))

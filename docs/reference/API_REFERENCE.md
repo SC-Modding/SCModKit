@@ -753,6 +753,14 @@ True when a "once" player has reached its last frame.
 
 A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
 
+### `scmk.motion.quality() -> str`
+
+How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, then 3 s a tier from Medium up, while the frames keep at 95% of the screen's rate (or the frame cap) and 95% of them come on time; the first that doesn't settles one below. The pick is kept per graphics card, screen size and rate; if the game then runs under 80% of the rate for 5 s, one tier lower for the rest of the session.
+
+### `scmk.motion.knobs(tier=None) -> dict`
+
+The settings of a tier (the one now if not given), a copy: `grid` and `shaft_grid` (mesh points across and down), `max_bones` (skin bones drawn), `detail_bones` (a skin's "detail" bones drawn), `rate` (frames a second, 0 = every frame), `samples` (pose table samples a stroke, None = exact), `smooth_keys`, `cum_skinned` (layers on the body bent, or riding a bone), `outline` (fine outlines drawn), `springs` (live secondary motion). The kit's rig follows them by itself; read them for your own layers.
+
 ### `scmk.motion.plain(d, st=0, at=0) -> displayable`
 
 The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
@@ -763,7 +771,7 @@ _From `SCModKit/scmk_67_rig.rpy`._
 
 ### `scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None`
 
-A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
+A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
 
 ### `Rig.pose(t, anim=None, amount=1.0, samples=240) -> dict`
 
@@ -773,13 +781,13 @@ Each bone's skin matrix at `t` seconds into `anim` (the first animation if not g
 
 Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
 
-### `Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=0) -> displayable`
+### `Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=None) -> displayable`
 
-The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment, and nothing is redrawn until the game's next interaction. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. `redraw`: seconds between frames (0: every frame the screen draws). Every picture is the rig's size.
+The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment, and nothing is redrawn until the game's next interaction. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. `redraw`: seconds between frames (0: every frame the screen draws; the quality tier's rate if not given). Every picture is the rig's size.
 
-### `Rig.skinned(picture, pose, grid=(65, 37)) -> layer`
+### `Rig.skinned(picture, pose, grid=None) -> layer`
 
-One picture bent by the skin in `pose` (for layers you put together yourself in `extra`): a displayable that keeps its mesh. Keep it and call `layer.set_pose(pose)` each frame (and `layer.set_picture(picture)` when the picture changes): that's much cheaper than a new one each frame. `grid`: the mesh's points across and down.
+One picture bent by the skin in `pose` (for layers you put together yourself in `extra`): a displayable that keeps its mesh. Keep it and call `layer.set_pose(pose)` each frame (and `layer.set_picture(picture)` when the picture changes): that's much cheaper than a new one each frame. `grid`: the mesh's points across and down (the quality tier's if not given). The layer follows the tier: its mesh and the skin's bones drawn change when the tier does.
 
 ### `Rig.rigid(picture, matrix) -> displayable`
 

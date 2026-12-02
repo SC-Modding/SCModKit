@@ -32,6 +32,10 @@
 ## True when a "once" player has reached its last frame.
 ## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable
 ## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
+## api: scmk.motion.quality() -> str
+## How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, then 3 s a tier from Medium up, while the frames keep at 95% of the screen's rate (or the frame cap) and 95% of them come on time; the first that doesn't settles one below. The pick is kept per graphics card, screen size and rate; if the game then runs under 80% of the rate for 5 s, one tier lower for the rest of the session.
+## api: scmk.motion.knobs(tier=None) -> dict
+## The settings of a tier (the one now if not given), a copy: `grid` and `shaft_grid` (mesh points across and down), `max_bones` (skin bones drawn), `detail_bones` (a skin's "detail" bones drawn), `rate` (frames a second, 0 = every frame), `samples` (pose table samples a stroke, None = exact), `smooth_keys`, `cum_skinned` (layers on the body bent, or riding a bone), `outline` (fine outlines drawn), `springs` (live secondary motion). The kit's rig follows them by itself; read them for your own layers.
 ## api: scmk.motion.plain(d, st=0, at=0) -> displayable
 ## The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
 
@@ -139,6 +143,213 @@ init -880 python:
             mover = AlphaMask(Fixed(mover, xysize=size), mask)
         return Fixed(mover, static, xysize=size)
 
+    # ---- quality tiers: how finely a rig is drawn ---------------------------------------------------------------
+    SCMK_TIERS = ("light", "medium", "high", "ultra", "extreme")
+    # grid, shaft_grid: mesh points across and down; max_bones: skin bones drawn; detail_bones: a skin's "detail"
+    # bones drawn; rate: frames a second (0 = every frame the screen draws); samples: a pose table's samples a stroke
+    # (None = the keys themselves); smooth_keys: curves through the keys; cum_skinned: layers on the body bent (or
+    # riding a bone); outline: fine outlines drawn; springs: live secondary motion
+    SCMK_TIER_KNOBS = {
+        "light": {"grid": (17, 10), "shaft_grid": (9, 3), "max_bones": 6, "detail_bones": False, "rate": 20,
+                  "samples": 60, "smooth_keys": False, "cum_skinned": False, "outline": False, "springs": False},
+        "medium": {"grid": (33, 19), "shaft_grid": (17, 5), "max_bones": 9, "detail_bones": True, "rate": 30,
+                   "samples": 120, "smooth_keys": False, "cum_skinned": False, "outline": True, "springs": False},
+        "high": {"grid": (65, 37), "shaft_grid": (33, 9), "max_bones": 24, "detail_bones": True, "rate": 0,
+                 "samples": 240, "smooth_keys": False, "cum_skinned": True, "outline": True, "springs": False},
+        "ultra": {"grid": (97, 55), "shaft_grid": (49, 13), "max_bones": 24, "detail_bones": True, "rate": 0,
+                  "samples": None, "smooth_keys": False, "cum_skinned": True, "outline": True, "springs": False},
+        "extreme": {"grid": (129, 73), "shaft_grid": (65, 17), "max_bones": 24, "detail_bones": True, "rate": 0,
+                    "samples": None, "smooth_keys": True, "cum_skinned": True, "outline": True, "springs": True},
+    }
+    SCMK_MOTION_AUTO = {"tier": None}       # Auto's pick for this PC (scmk_g_quality "auto"), once it has measured
+
+    def _scmk_motion_quality():
+        q = scmk_get("scmk_g_quality", "auto")
+        if q in SCMK_TIER_KNOBS:
+            return q
+        auto = SCMK_MOTION_AUTO["tier"]
+        if auto in SCMK_TIER_KNOBS:
+            return auto
+        saved = _scmk_auto_saved().get(_scmk_auto_key())
+        if saved in SCMK_TIER_KNOBS:
+            SCMK_MOTION_AUTO["tier"] = saved             # for the rest of the session (the watchdog may lower it)
+            return saved
+        return "high"
+
+    # ---- Auto: measures this PC while a rig is drawn, and keeps the best tier that stays smooth ----------------
+    class SCMKAutoQuality(object):
+        # fed the frame times of a rig being drawn: 1 s to warm up, then 3 s a tier from Medium up (half a second
+        # skipped after each change, while the new meshes are made). A tier passes when the frames come at 95% of
+        # the target rate or more and 95% of them within 1.25 frames' time; then the next tier is tried. The first
+        # that doesn't pass settles one below it.
+        WARM, SETTLE, WINDOW = 1.0, 0.5, 3.0
+        WATCH_CHUNK, WATCH_SLOW = 0.5, 5.0
+
+        def __init__(self, target_hz):
+            self.target = float(target_hz)
+            self.tier, self.done, self.last = "medium", False, None
+            self._skip, self._times = self.WARM, []
+            self._chunk, self._slow = [], 0.0
+
+        def feed(self, dt):
+            if self.done:
+                return
+            if self._skip > 0:
+                self._skip -= dt
+                return
+            self._times.append(dt)
+            if sum(self._times) < self.WINDOW:
+                return
+            times, self._times = sorted(self._times), []
+            fps = len(times) / sum(times)
+            p95 = times[max(0, int(_scmk_motion_math.ceil(0.95 * len(times))) - 1)]
+            i = SCMK_TIERS.index(self.tier)
+            self.last = (self.tier, fps, p95)            # the window just judged: for the log
+            if fps >= 0.95 * self.target and p95 <= 1.25 / self.target:
+                if i + 1 < len(SCMK_TIERS):
+                    self.tier, self._skip = SCMK_TIERS[i + 1], self.SETTLE
+                else:
+                    self.done = True
+            else:
+                self.tier, self.done = SCMK_TIERS[max(0, i - 1)], True
+
+        def watch(self, dt):
+            # after settling: True when the frames have stayed under 80% of the target for 5 s (time to drop a tier)
+            self._chunk.append(dt)
+            span = sum(self._chunk)
+            if span < self.WATCH_CHUNK:
+                return False
+            slow = len(self._chunk) / span < 0.8 * self.target
+            self._chunk = []
+            self._slow = self._slow + span if slow else 0.0
+            if self._slow >= self.WATCH_SLOW:
+                self._slow = 0.0
+                return True
+            return False
+
+    SCMK_AUTO = {"m": None, "w": None, "last": None, "key": None, "told": False, "seen": None}
+
+    def scmk_auto_target():
+        # the frame rate to reach: the screen's (60 if the driver doesn't say), or the frame cap if lower
+        try:
+            hz = float(renpy.get_refresh_rate() or 0)
+        except Exception:
+            hz = 0.0
+        if not hz > 0:
+            hz = 60.0
+        try:
+            cap = renpy.game.preferences.gl_framerate
+        except Exception:
+            cap = None
+        if cap and cap > 0:
+            hz = min(hz, float(cap))
+        return int(round(hz))
+
+    def _scmk_auto_key():
+        # Auto's pick is kept per graphics card, screen size and target rate
+        if SCMK_AUTO["key"] is None:
+            SCMK_AUTO["key"] = "{}|{}x{}|{}".format(scmk_gpu(), renpy.config.screen_width, renpy.config.screen_height,
+                                                    scmk_auto_target())
+        return SCMK_AUTO["key"]
+
+    def _scmk_auto_saved():
+        saved = getattr(persistent, "scmk_g_quality_auto", None)
+        return saved if isinstance(saved, dict) else {}
+
+    def scmk_auto_measure_again():
+        # the Game page's button: this PC's pick forgotten, measured again the next time a rig is drawn
+        saved = dict(_scmk_auto_saved())
+        saved.pop(_scmk_auto_key(), None)
+        persistent.scmk_g_quality_auto = saved
+        SCMK_MOTION_AUTO["tier"] = None
+        SCMK_AUTO.update(m=None, w=None, last=None)
+        scmk.log("animation quality: measured again from the next scene on a rig")
+
+    def scmk_auto_frame(frame_time):
+        # a rig drawn in the frame Ren'Py started at frame_time (each layer calls this; one frame counts once)
+        if scmk_get("scmk_g_quality", "auto") in SCMK_TIER_KNOBS:
+            return
+        last, SCMK_AUTO["last"] = SCMK_AUTO["last"], frame_time
+        if last is None or frame_time <= last:
+            return
+        dt = frame_time - last
+        if dt > 0.5:                       # a pause (a menu, a load): not a frame of the scene
+            return
+        key = _scmk_auto_key()
+        saved = _scmk_auto_saved()
+        if SCMK_AUTO["m"] is None and saved.get(key) in SCMK_TIER_KNOBS:
+            w = SCMK_AUTO["w"]
+            if w is None:
+                w = SCMK_AUTO["w"] = SCMKAutoQuality(scmk_auto_target())
+            if w.watch(dt):
+                now = _scmk_motion_quality()
+                i = SCMK_TIERS.index(now)
+                if i > 0:
+                    SCMK_MOTION_AUTO["tier"] = SCMK_TIERS[i - 1]
+                    scmk.log("animation quality: too slow on {} for 5 s, {} for this session".format(
+                        now, SCMK_TIERS[i - 1]))
+            return
+        m = SCMK_AUTO["m"]
+        if m is None:
+            m = SCMK_AUTO["m"] = SCMKAutoQuality(scmk_auto_target())
+            scmk.log("animation quality: measuring this PC ({}, target {} fps)".format(key, m.target))
+            if not SCMK_AUTO["told"]:
+                SCMK_AUTO["told"] = True
+                try:
+                    renpy.notify(scmk_t("g_q_finding"))
+                except Exception:
+                    pass
+        last = m.last
+        m.feed(dt)
+        SCMK_MOTION_AUTO["tier"] = m.tier
+        if m.last is not last:
+            tier, fps, p95 = m.last
+            scmk.log("animation quality: {} gave {:.0f} fps, 95% of frames within {:.1f} ms (target {:.0f} fps, "
+                     "{:.1f} ms)".format(tier, fps, p95 * 1000.0, m.target, 1250.0 / m.target))
+        if m.done:
+            saved = dict(saved)
+            saved[key] = m.tier
+            persistent.scmk_g_quality_auto = saved
+            SCMK_AUTO["m"] = None
+            scmk.log("animation quality: {} for this PC".format(m.tier))
+
+    def _scmk_frame_time():
+        try:
+            return renpy.display.interface.frame_time or None
+        except Exception:
+            return None
+
+    def _scmk_auto_tick():
+        # from a rig layer drawn: a rig is on screen in this frame (the probe then times the screen for Auto)
+        SCMK_AUTO["seen"] = _scmk_frame_time()
+
+    class _SCMKAutoProbe(renpy.Displayable):
+        # an empty overlay that times the screen's frames for Auto: drawn every frame while a rig has been drawn in
+        # the last half second and Auto has something to measure or watch; otherwise it looks twice a second
+        def render(self, width, height, st, at):
+            now, seen = _scmk_frame_time(), SCMK_AUTO.get("seen")
+            if now and seen and now - seen < 0.5 and scmk_get("scmk_g_quality", "auto") not in SCMK_TIER_KNOBS:
+                scmk_auto_frame(now)
+                renpy.redraw(self, 0)
+            else:
+                SCMK_AUTO["last"] = None
+                renpy.redraw(self, 0.5)
+            return renpy.display.render.Render(0, 0)
+
+    SCMK_AUTO_PROBE = _SCMKAutoProbe()
+    try:
+        config.overlay_screens.append("scmk_auto_probe")
+    except Exception:
+        pass
+
+    def _scmk_motion_knobs_now(tier=None):
+        # the tier's row itself (not a copy): for the kit's own reading each frame
+        tier = tier or _scmk_motion_quality()
+        row = SCMK_TIER_KNOBS.get(tier)
+        if row is None:
+            raise ValueError("no quality tier {} (one of {})".format(tier, ", ".join(SCMK_TIERS)))
+        return row
+
     _SCMK_PLAIN_MOVES = frozenset(("xoffset", "yoffset"))
 
     def _scmk_motion_plain(d, st=0, at=0):
@@ -188,6 +399,12 @@ init -880 python:
         def plain(self, d, st=0, at=0):
             return _scmk_motion_plain(d, st, at)
 
+        def quality(self):
+            return _scmk_motion_quality()
+
+        def knobs(self, tier=None):
+            return dict(_scmk_motion_knobs_now(tier))
+
         def frames(self, paths, fps=None, mode="loop", clock=None, time=None):
             return _scmk_motion_frames(paths, fps, mode, clock, time)
 
@@ -199,3 +416,7 @@ init -880 python:
             return _scmk_motion_slide(moving, static, dx, clock, mask, dy, hold, size)
 
     SCMKKit.motion = SCMKMotion()
+
+# the probe that times the screen for Auto (scmk.motion.quality): empty, see _SCMKAutoProbe
+screen scmk_auto_probe():
+    add SCMK_AUTO_PROBE

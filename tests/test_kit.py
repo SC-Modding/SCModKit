@@ -474,7 +474,7 @@ class GamePage(unittest.TestCase):
         k = load_kit()
         page = k["scmk"].me.page
         keys = [i.key for i in page.items if i.key]
-        for key in ("scmk_g_crash", "scmk_g_autosave", "scmk_g_pauses", "scmk_g_cache"):
+        for key in ("scmk_g_crash", "scmk_g_autosave", "scmk_g_pauses", "scmk_g_cache", "scmk_g_quality"):
             self.assertIn(key, keys)
         store = k["store"]
         self.assertFalse(k["scmk_can_save"]())                # main menu
@@ -2943,6 +2943,147 @@ class Motion(unittest.TestCase):
         now = [100.0]
         return k, k["scmk"].motion, now
 
+    def test_tiers_monotonic(self):
+        # from Light to Extreme nothing gets coarser: the grid, the bones, the rate (0 = every frame, the most) and
+        # the samples (None = the keys themselves, the most)
+        k, motion, now = self.kit()
+        self.assertEqual(k["SCMK_TIERS"], ("light", "medium", "high", "ultra", "extreme"))
+        inf = float("inf")
+        rows = [motion.knobs(t) for t in k["SCMK_TIERS"]]
+        for key, value in (("grid", lambda r: r["grid"]), ("shaft_grid", lambda r: r["shaft_grid"]),
+                           ("max_bones", lambda r: r["max_bones"]), ("rate", lambda r: r["rate"] or inf),
+                           ("samples", lambda r: r["samples"] or inf)):
+            got = [value(r) for r in rows]
+            self.assertEqual(got, sorted(got), key)
+        self.assertEqual(motion.knobs("high")["grid"], (65, 37))           # today's look
+        self.assertEqual((motion.knobs("light")["rate"], motion.knobs("medium")["rate"]), (20, 30))
+        self.assertTrue(motion.knobs("extreme")["springs"])
+        self.assertFalse(motion.knobs("light")["cum_skinned"])
+        motion.knobs("high")["grid"] = (1, 1)                                # a copy: the table stays
+        self.assertEqual(motion.knobs("high")["grid"], (65, 37))
+        with self.assertRaises(ValueError):
+            motion.knobs("best")
+
+    def test_override_wins(self):
+        # the player's choice beats Auto's; Auto's pick counts when the choice is Auto; High until Auto has measured
+        k, motion, now = self.kit()
+        self.assertEqual(motion.quality(), "high")
+        k["SCMK_MOTION_AUTO"]["tier"] = "ultra"
+        self.assertEqual(motion.quality(), "ultra")
+        k["persistent"].scmk_g_quality = "light"
+        self.assertEqual(motion.quality(), "light")
+        self.assertEqual(motion.knobs()["grid"], (17, 10))
+        k["persistent"].scmk_g_quality = "nonsense"                         # an old or broken value: as Auto
+        self.assertEqual(motion.quality(), "ultra")
+
+    # ---- Auto: measures this PC, settles on the best tier that stays smooth ----------------------------------
+    @staticmethod
+    def feed(auto, dt, seconds):
+        for _ in range(int(round(seconds / dt))):
+            auto.feed(dt)
+
+    def test_auto_climbs_then_steps_back(self):
+        k, motion, now = self.kit()
+        auto = k["SCMKAutoQuality"](60)
+        self.assertEqual((auto.tier, auto.done), ("medium", False))
+        tried = []
+        for _ in range(4000):                                   # smooth up to Ultra, Extreme too slow
+            if auto.done:
+                break
+            if not tried or tried[-1] != auto.tier:
+                tried.append(auto.tier)
+            auto.feed(1 / 50.0 if auto.tier == "extreme" else 1 / 120.0)
+        self.assertEqual(tried, ["medium", "high", "ultra", "extreme"])
+        self.assertEqual((auto.tier, auto.done), ("ultra", True))
+        # too slow from the start: Light
+        slow = k["SCMKAutoQuality"](60)
+        self.feed(slow, 1 / 30.0, 6)
+        self.assertEqual((slow.tier, slow.done), ("light", True))
+        # smooth everywhere: Extreme
+        fast = k["SCMKAutoQuality"](60)
+        self.feed(fast, 1 / 200.0, 20)
+        self.assertEqual((fast.tier, fast.done), ("extreme", True))
+
+    def test_auto_waits_out_stutters(self):
+        # the p95 frame: a window with 1 frame in 10 twice too long fails, a single hitch doesn't
+        k, motion, now = self.kit()
+        auto = k["SCMKAutoQuality"](60)
+        self.feed(auto, 1 / 120.0, 1.6)                        # warm-up, medium's first frames
+        for i in range(600):
+            auto.feed(1 / 25.0 if i % 10 == 0 else 1 / 120.0)
+        self.assertEqual((auto.tier, auto.done), ("light", True))
+
+    def auto_kit(self, gpu="GPU A", hz=60, saved=None):
+        k, motion, now = self.kit()
+        k["SCMK_PERF"]["gpu"] = gpu
+        k["renpy"].get_refresh_rate = lambda: hz
+        k["config"].screen_width, k["config"].screen_height = 1920, 1080
+        if saved is not None:
+            k["persistent"].scmk_g_quality_auto = saved
+        return k, motion
+
+    @staticmethod
+    def frames(k, dt, seconds, start=[1000.0]):
+        # Ren'Py's frame times, as the rig's layers see them while drawn
+        for _ in range(int(round(seconds / dt))):
+            start[0] += dt
+            k["scmk_auto_frame"](start[0])
+
+    def test_auto_kept_per_gpu(self):
+        k, motion = self.auto_kit()
+        self.assertEqual(motion.quality(), "high")                         # not measured yet
+        self.frames(k, 1 / 120.0, 0.2)
+        self.assertEqual(motion.quality(), "medium")                       # measuring: from Medium up
+        self.frames(k, 1 / 120.0, 25)
+        self.assertEqual(motion.quality(), "extreme")
+        saved = dict(k["persistent"].scmk_g_quality_auto)
+        self.assertEqual(saved, {"GPU A|1920x1080|60": "extreme"})
+        k2, motion2 = self.auto_kit(saved=saved)                            # the next start: read back
+        self.assertEqual(motion2.quality(), "extreme")
+        k3, motion3 = self.auto_kit(gpu="GPU B", saved=saved)               # another graphics card: measured again
+        self.assertEqual(motion3.quality(), "high")
+        self.frames(k3, 1 / 120.0, 0.2)
+        self.assertEqual(motion3.quality(), "medium")
+        # the player's own choice: Auto doesn't measure
+        k4, motion4 = self.auto_kit(gpu="GPU C")
+        k4["persistent"].scmk_g_quality = "light"
+        self.frames(k4, 1 / 120.0, 5)
+        self.assertEqual(getattr(k4["persistent"], "scmk_g_quality_auto", None), None)
+        # "Measure again": this PC's pick forgotten, measured from Medium
+        k2["scmk_auto_measure_again"]()
+        self.assertEqual(k2["persistent"].scmk_g_quality_auto, {})
+        self.frames(k2, 1 / 120.0, 0.2)
+        self.assertEqual(motion2.quality(), "medium")
+
+    def test_watchdog_session_only(self):
+        # settled on High, then 6 s at 40 fps (under 80% of 60): Medium for the rest of the session, High kept
+        k, motion = self.auto_kit(saved={"GPU A|1920x1080|60": "high"})
+        self.assertEqual(motion.quality(), "high")
+        self.frames(k, 1 / 40.0, 3)
+        self.assertEqual(motion.quality(), "high")                         # not yet 5 s
+        self.frames(k, 1 / 40.0, 3)
+        self.assertEqual(motion.quality(), "medium")
+        self.assertEqual(k["persistent"].scmk_g_quality_auto, {"GPU A|1920x1080|60": "high"})
+        self.frames(k, 1 / 120.0, 1)
+        self.frames(k, 1 / 40.0, 2)                                         # the slow time starts again: still Medium
+        self.assertEqual(motion.quality(), "medium")
+
+    def test_refresh_rate_odd_values(self):
+        # Review Focus 3: a driver giving 0, None or an error: 60; a frame cap set lower than the screen: the cap
+        k, motion = self.auto_kit(hz=144)
+        self.assertEqual(k["scmk_auto_target"](), 144)
+        for odd in (0, None, -5):
+            k["renpy"].get_refresh_rate = lambda odd=odd: odd
+            self.assertEqual(k["scmk_auto_target"](), 60)
+
+        def broken():
+            raise RuntimeError("no display")
+        k["renpy"].get_refresh_rate = broken
+        self.assertEqual(k["scmk_auto_target"](), 60)
+        k["renpy"].get_refresh_rate = lambda: 144
+        k["renpy"].game.preferences.gl_framerate = 30
+        self.assertEqual(k["scmk_auto_target"](), 30)
+
     def test_plain_unwraps_switch_and_wrappers(self):
         # a picture for the rig as a plain image (Ren'Py's fast texture path): no off-screen copy of it each frame
         k, motion, now = self.kit()
@@ -3359,6 +3500,86 @@ class Rig(unittest.TestCase):
         self.assertEqual(self.invalidated, [layer])
         layer.set_picture("other.png")
         self.assertEqual(self.invalidated, [layer, layer])
+
+    def test_detail_bones_dropped_keep_floor(self):
+        # Light leaves out the skin's "detail" bones: their points fall to the bones left, the root keeps its floor
+        skin = dict(self.SKIN, detail=["hand"])
+        k, rig = self.rig(skin=skin)
+        self.assertIn("scmk.rig.skin1", [n for n, kw in self.registered])   # made at load, for the light skin
+        pose = rig.pose(1)
+        self.assertEqual([b[0] for b in rig.drawn_skin()], ["root", "hand"])
+        k["persistent"].scmk_g_quality = "light"
+        self.assertEqual([b[0] for b in rig.drawn_skin()], ["root"])
+        self.assertPoint(rig.at(pose, 350, 100), self.apply(pose["root"], 350, 100))
+        layer = rig.skinned("body.png", pose)
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin1")
+        self.assertNotIn("u_c1", layer.u)
+        # a bone the skin doesn't have, in "detail": not a rig
+        self.assertIsNone(self.rig(skin=dict(self.SKIN, detail=["tail"]))[1])
+
+    def test_bones_capped_by_the_tier(self):
+        # more skin bones than the tier allows: the detail bones go first, then the last ones; the root stays
+        skin = dict(self.SKIN, skin={"root": [200, 100, 30], "arm": [300, 100, 30], "hand": [350, 100, 30],
+                                     "b4": [10, 10, 5], "b5": [20, 10, 5], "b6": [30, 10, 5], "b7": [40, 10, 5]},
+                    detail=["arm"])
+        skeleton = json.loads(json.dumps(self.SKELETON))
+        skeleton["bones"] += [{"name": n, "parent": "root"} for n in ("b4", "b5", "b6", "b7")]
+        k, rig = self.rig(skin=skin, skeleton=skeleton)
+        k["persistent"].scmk_g_quality = "light"
+        self.assertEqual([b[0] for b in rig.drawn_skin()], ["root", "hand", "b4", "b5", "b6", "b7"])
+        k["persistent"].scmk_g_quality = "medium"
+        self.assertEqual(len(rig.drawn_skin()), 7)
+
+    def test_quality_change_rebuilds_mesh(self):
+        # Review Focus 2: the tier changed mid-scene: the next frame's mesh is the new tier's grid, no error
+        k, rig = self.rig()
+        layer = rig.skinned("body.png", rig.pose(0.5))
+        self.assertEqual(layer.render(400, 200, 0, 0).mesh[1:3], (65, 37))
+        k["persistent"].scmk_g_quality = "light"
+        del self.invalidated[:]
+        layer.set_pose(rig.pose(0.5))                                        # the same pose: still drawn again
+        self.assertEqual(self.invalidated, [layer])
+        self.assertEqual(layer.render(400, 200, 0.1, 0.1).mesh[1:3], (17, 10))
+        self.assertEqual(layer.meshes_made, 2)
+        fixed = rig.skinned("body.png", rig.pose(0.5), grid=(9, 9))          # a grid given: kept at every tier
+        self.assertEqual(fixed.render(400, 200, 0, 0).mesh[1:3], (9, 9))
+
+    def test_auto_probe_times_the_screen(self):
+        # Auto times the screen's frames (a small probe drawn every frame), not the rig's own redraws (30 a second
+        # at Medium): only while a rig has been drawn in the last half second, with a notice once; no rig, no
+        # measuring and the probe asks for a redraw only twice a second
+        k, rig = self.rig()
+        told, redraws = [], []
+        k["renpy"].notify = told.append
+        k["renpy"].redraw = lambda d, when: redraws.append(when)
+        k["renpy"].display.interface = types.SimpleNamespace(frame_time=10.0)
+        probe = k["SCMK_AUTO_PROBE"]
+        probe.render(1, 1, 0, 0)
+        self.assertEqual(redraws, [0.5])
+        layers = [rig.skinned("body.png", rig.pose(0.5)), rig.skinned("drops.png", rig.pose(0.5))]
+        for i in range(30):
+            k["renpy"].display.interface.frame_time = 10.0 + i / 120.0
+            if i % 4 == 0:                                                   # the rig redraws 30 times a second
+                for layer in layers:
+                    layer.render(400, 200, 0, 0)
+            probe.render(1, 1, 0, 0)
+        self.assertEqual(k["scmk"].motion.quality(), "medium")
+        self.assertEqual(len(told), 1)
+        self.assertEqual(redraws[-1], 0)
+        m = k["SCMK_AUTO"]["m"]
+        self.assertAlmostEqual(m.WARM - m._skip, 29 / 120.0)                # every screen frame, once
+        k["renpy"].display.interface.frame_time = 20.0                        # the rig gone for long
+        probe.render(1, 1, 0, 0)
+        self.assertEqual(redraws[-1], 0.5)
+        self.assertAlmostEqual(m.WARM - m._skip, 29 / 120.0)
+
+    def test_tier_redraw_rate(self):
+        # the rig's own displayable draws at the tier's rate (0 = every frame) unless told
+        k, rig = self.rig()
+        self.assertEqual(rig.displayable("body.png").fn(0, 0)[1], 0)
+        k["persistent"].scmk_g_quality = "medium"
+        self.assertAlmostEqual(rig.displayable("body.png").fn(0, 0)[1], 1 / 30.0)
+        self.assertEqual(rig.displayable("body.png", redraw=0.5).fn(0, 0)[1], 0.5)
 
     def test_layer_falls_back_without_mesh_api(self):
         # a Ren'Py whose mesh internals differ: the layer draws through a Model, as 0.8 did, with the same numbers

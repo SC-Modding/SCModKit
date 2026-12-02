@@ -17,15 +17,15 @@
 
 ## api-section: Motion
 ## api: scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None
-## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
+## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
 ## api: Rig.pose(t, anim=None, amount=1.0, samples=240) -> dict
 ## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives.
 ## api: Rig.at(pose, x, y) -> (x, y)
 ## Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
-## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=0) -> displayable
-## The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment, and nothing is redrawn until the game's next interaction. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. `redraw`: seconds between frames (0: every frame the screen draws). Every picture is the rig's size.
-## api: Rig.skinned(picture, pose, grid=(65, 37)) -> layer
-## One picture bent by the skin in `pose` (for layers you put together yourself in `extra`): a displayable that keeps its mesh. Keep it and call `layer.set_pose(pose)` each frame (and `layer.set_picture(picture)` when the picture changes): that's much cheaper than a new one each frame. `grid`: the mesh's points across and down.
+## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=None) -> displayable
+## The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment, and nothing is redrawn until the game's next interaction. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. `redraw`: seconds between frames (0: every frame the screen draws; the quality tier's rate if not given). Every picture is the rig's size.
+## api: Rig.skinned(picture, pose, grid=None) -> layer
+## One picture bent by the skin in `pose` (for layers you put together yourself in `extra`): a displayable that keeps its mesh. Keep it and call `layer.set_pose(pose)` each frame (and `layer.set_picture(picture)` when the picture changes): that's much cheaper than a new one each frame. `grid`: the mesh's points across and down (the quality tier's if not given). The layer follows the tier: its mesh and the skin's bones drawn change when the tier does.
 ## api: Rig.rigid(picture, matrix) -> displayable
 ## One picture moved by one bone's matrix from a pose (a Transform with that matrix).
 ## api: Rig.matrix(m) -> Matrix
@@ -242,6 +242,13 @@ init -880 python:
             self.pin = tuple(_scmk_rig_num(pin.get(s, 0), "pin " + s) for s in ("left", "right", "top", "bottom"))
             if min(self.pin) < 0:
                 raise ValueError('a "pin" width is below 0')
+            detail = skin.get("detail", [])
+            if not isinstance(detail, _SCMK_RIG_LIST) or not all(d in sk for d in detail):
+                raise ValueError('"detail" is not a list of the skin\'s bones')
+            if self.skin[0][0] in detail:
+                raise ValueError('"detail" names the first bone, which holds the rest')
+            self.detail = tuple(detail)
+            self._skins = {}                 # (max_bones, detail_bones) -> the skin drawn at that tier
             self.data = skin
             self.shader = None
             self.pose_calls = 0              # poses worked out (not from the cache), for tests
@@ -332,9 +339,27 @@ init -880 python:
             self._last = (key, out)
             return out
 
+        def drawn_skin(self, tier=None):
+            # the skin's bones drawn at a quality tier (now if not given): the "detail" bones left out where the
+            # tier says so, then, over its bone count, the detail bones first and the last ones next; the first
+            # bone (it holds what no other reaches) always stays
+            row = _scmk_motion_knobs_now(tier)
+            key = (row["max_bones"], row["detail_bones"])
+            skin = self._skins.get(key)
+            if skin is None:
+                skin = [b for i, b in enumerate(self.skin)
+                        if i == 0 or row["detail_bones"] or b[0] not in self.detail]
+                extra = len(skin) - row["max_bones"]
+                if extra > 0:
+                    drop = [b for b in skin[1:] if b[0] in self.detail][::-1][:extra]
+                    drop += [b for b in skin[1:] if b not in drop][::-1][:extra - len(drop)]
+                    skin = [b for b in skin if b not in drop]
+                skin = self._skins[key] = tuple(skin)
+            return skin
+
         def at(self, pose, x, y):
             ax = ay = tot = 0.0
-            for i, (bone, cx, cy, r) in enumerate(self.skin):
+            for i, (bone, cx, cy, r) in enumerate(self.drawn_skin()):
                 w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r))
                 if i == 0:
                     w = max(w, self.floor)
@@ -348,7 +373,7 @@ init -880 python:
             return x + (ax / tot - x) * k, y + (ay / tot - y) * k
 
         # ---- drawing -----------------------------------------------------------------------------------------
-        def skinned(self, picture, pose, grid=(65, 37)):
+        def skinned(self, picture, pose, grid=None):
             layer = SCMKRigLayer(self, picture, grid)
             layer.set_pose(pose)
             return layer
@@ -363,7 +388,7 @@ init -880 python:
             return Transform(picture, matrixtransform=self.matrix(matrix), matrixanchor=(0, 0), xysize=self.size)
 
         def displayable(self, picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None,
-                        fallback=None, amount=1.0, redraw=0):
+                        fallback=None, amount=1.0, redraw=None):
             anim = anim or self.anim
             end = self.durations.get(anim)
             if end is None:
@@ -395,7 +420,8 @@ init -880 python:
                     t = clock.phase() * end
                 else:
                     t = st
-                pose = rig.pose(t, anim, _scmk_rig_call(amount))
+                row = _scmk_motion_knobs_now()
+                pose = rig.pose(t, anim, _scmk_rig_call(amount), samples=row["samples"])
                 shown = [bent("picture", _scmk_rig_call(picture), pose)]
                 for bone, p in parts.items():
                     d = _scmk_rig_call(p)
@@ -408,7 +434,13 @@ init -880 python:
                 if extra is not None:
                     shown.extend(d for d in (extra(pose) or []) if d is not None)
                 # held: no redraws until something changes (the game's next interaction asks again)
-                return Fixed(*shown, xysize=rig.size), (None if held else redraw)
+                if held:
+                    delay = None
+                elif redraw is not None:
+                    delay = redraw
+                else:
+                    delay = 1.0 / row["rate"] if row["rate"] else 0
+                return Fixed(*shown, xysize=rig.size), delay
             return DynamicDisplayable(frame)
 
     def _scmk_rig_redraw(d):
@@ -429,21 +461,41 @@ init -880 python:
     class SCMKRigLayer(renpy.Displayable):
         # one picture bent by a rig's skin: Ren'Py's Model, drawn the same way, but its grid mesh is made once and
         # kept, and a new pose only changes the bones' numbers (Model makes a new mesh each frame). Where Ren'Py's
-        # internals aren't as expected, a Model draws it (fallback_model), with the same numbers.
-        def __init__(self, rig, picture, grid=(65, 37), **properties):
+        # internals aren't as expected, a Model draws it (fallback_model), with the same numbers. It follows the
+        # quality tier: its grid (unless one was given) and the skin's bones drawn change when the tier does.
+        def __init__(self, rig, picture, grid=None, **properties):
             super(SCMKRigLayer, self).__init__(**properties)
-            self.rig, self.picture, self.grid = rig, picture, (int(grid[0]), int(grid[1]))
+            self.rig, self.picture = rig, picture
+            self._grid_given = (int(grid[0]), int(grid[1])) if grid is not None else None
             self.meshes_made = 0
             self._tex = None
             self._mesh, self._mesh_key = None, None
+            self._tier, self._pose = None, None
+            self._use_model = _scmk_rig_mesh_api() is None
+            self.fallback_model = None
+            self._sync()
+
+        def _sync(self):
+            # the tier now: on a change, the grid, the bones drawn and their numbers anew (True)
+            tier = _scmk_motion_quality()
+            if tier == self._tier:
+                return False
+            self._tier = tier
+            rig = self.rig
+            self.grid = self._grid_given or _scmk_motion_knobs_now(tier)["grid"]
+            self._skin = rig.drawn_skin(tier)
             self.u = {"u_floor": rig.floor, "u_pin": rig.pin, "u_size": (float(rig.size[0]), float(rig.size[1]))}
-            for i, (bone, cx, cy, r) in enumerate(rig.skin):
+            for i, (bone, cx, cy, r) in enumerate(self._skin):
                 self.u["u_c{}".format(i)] = (cx, cy, r)
-            self.fallback_model = None if _scmk_rig_mesh_api() is not None else self._model()
+            if self._pose is not None:
+                self._write_pose(self._pose)
+            if self._use_model:
+                self.fallback_model = self._model()
+            return True
 
         @property
         def shaders(self):
-            return ["renpy.texture", self.rig.shader]
+            return ["renpy.texture", "scmk.rig.skin{}".format(len(self._skin))]
 
         def _model(self):
             m = Model(self.rig.size).texture(self.picture).grid_mesh(*self.grid)
@@ -453,15 +505,21 @@ init -880 python:
                 m.uniform(k, v)
             return m
 
-        def set_pose(self, pose):
+        def _write_pose(self, pose):
             changed = False
-            for i, (bone, cx, cy, r) in enumerate(self.rig.skin):
+            for i, (bone, cx, cy, r) in enumerate(self._skin):
                 a, b, c, d, tx, ty = pose[bone]
                 m, t = (a, c, b, d), (tx, ty)
                 km, kt = "u_m{}".format(i), "u_t{}".format(i)
                 if self.u.get(km) != m or self.u.get(kt) != t:
                     self.u[km], self.u[kt] = m, t
                     changed = True
+            return changed
+
+        def set_pose(self, pose):
+            self._pose = pose
+            changed = self._sync()
+            changed = self._write_pose(pose) or changed
             if changed:
                 if self.fallback_model is not None:
                     for k, v in self.u.items():
@@ -493,6 +551,8 @@ init -880 python:
             return [self._texture()]
 
         def render(self, width, height, st, at):
+            _scmk_auto_tick()                   # Auto measures while rigs are drawn
+            self._sync()
             if self.fallback_model is not None:
                 return renpy.display.render.render(self.fallback_model, width, height, st, at)
             w, h = self.rig.size
@@ -526,6 +586,8 @@ init -880 python:
             rig = SCMKRig(texts[0], texts[1])
             try:
                 rig.shader = _scmk_rig_shaders(len(rig.skin))
+                for tier in SCMK_TIERS:              # a smaller skin at a lower tier: its shader made now too
+                    _scmk_rig_shaders(len(rig.drawn_skin(tier)))
             except ValueError:
                 raise
             except Exception as e:

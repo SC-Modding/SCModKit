@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.1 (2026-12-02, no download)
+Quality tiers for rigs: Light, Medium, High, Ultra and Extreme, and Auto, the default, which finds the best one for
+the PC by itself.
+
+**For players**
+- **Animation quality** on the Game page (Performance): Auto, or a tier of your own. Auto measures your PC the first
+  time a scene on a skeleton plays (about 15 seconds, with a notice), keeps the best tier that stays smooth, and
+  remembers it for your graphics card and screen. If the game then stays slow for 5 seconds, it goes one tier lower
+  for the rest of the session. **Measure again** forgets the pick.
+
+**For programmers**
+- `scmk.motion.quality()` and `scmk.motion.knobs(tier=None)`: the tier now and its settings (mesh, bones, rate,
+  pose samples, whether layers on the body bend, fine outlines). [Motion](docs/code/API.md#motion).
+- The rig follows the tier by itself: `Rig.skinned(grid=None)` and `Rig.displayable(redraw=None)` take the tier's
+  mesh and rate when not given, and change them mid-scene.
+- A skin's `"detail": ["bone", ...]`: bones a low tier may leave out; their points follow the bones left.
+  `Rig.drawn_skin(tier=None)` gives the bones drawn.
+- Tests: 204.
+
 ## 0.9.0 (2026-12-02, no download)
 The first step of 0.9: the rig made cheap. Battle: Vaginal Sex on its rig costs about a sixth of what it did each
 frame (0.5 ms instead of 3 ms on the test PC), so the scene draws 1.66 times the frames, and it looks the same.
