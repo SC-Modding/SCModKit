@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.8.5)
+# SC Mod Kit by topic (0.9.0)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -173,6 +173,14 @@ if RIG:
 - `amount=` on `pose` and `displayable` scales the moves (0 still, 1 as made, a function for a force option). A picture cut off by the screen's edge: `"pin": {"right": 140}` in the skin fades the bending out over the last 140 pixels, so the edge stays put.
 - `rig()` gives None, with one line in your log, when a file is missing or wrong or the game can't draw shaders; `fallback` is shown if the renderer turns out to have none. Either way, show your old pictures: the game goes on.
 - Spine-style, not Spine: no meshes, slots, scale, shear, constraints or curves (curved keys play straight); up to 24 bones in a skin.
+
+**Keeping a rig cheap.** A frame of a rig costs little when nothing new is made in it:
+
+- `RIG.pose(t)` reads tables made once (`samples=240` a stroke; `samples=None` for the keys themselves, exact) and keeps its last pose, so every layer of one frame shares it.
+- `RIG.skinned(picture, pose)` gives a layer that keeps its mesh: make it once, then `layer.set_pose(pose)` each frame (and `layer.set_picture(p)` when the picture changes). It tells Ren'Py to draw it again when its numbers change; a new one each frame costs a new mesh.
+- A part riding a bone: keep one `Transform(child, function=f, matrixanchor=(0, 0), xysize=RIG.size)` whose function sets `trans.matrixtransform = RIG.matrix(pose[bone])` and returns 0 (`RIG.rigid` makes a new one, for one-off use).
+- Give the rig plain pictures: `scmk.motion.plain(d)` looks through a ConditionSwitch, a DynamicDisplayable and a Transform that only moves its picture, down to the image. Anything else would be drawn into an off-screen copy each frame first.
+- `RIG.displayable(..., redraw=1 / 30.0)` draws at most 30 times a second; it never redraws while `hold` gives True.
 
 ## Events
 

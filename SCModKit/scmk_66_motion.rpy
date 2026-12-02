@@ -32,6 +32,8 @@
 ## True when a "once" player has reached its last frame.
 ## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable
 ## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
+## api: scmk.motion.plain(d, st=0, at=0) -> displayable
+## The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
 
 init -880 python:
 
@@ -137,8 +139,54 @@ init -880 python:
             mover = AlphaMask(Fixed(mover, xysize=size), mask)
         return Fixed(mover, static, xysize=size)
 
+    _SCMK_PLAIN_MOVES = frozenset(("xoffset", "yoffset"))
+
+    def _scmk_motion_plain(d, st=0, at=0):
+        # looks through what only picks or moves a picture, down to the picture itself
+        disp = renpy.display
+        image = getattr(disp, "image", None)
+        images = getattr(image, "images", {})
+        ref_cls = getattr(image, "ImageReference", ())
+        dd_cls = getattr(getattr(disp, "layout", None), "DynamicDisplayable", ())
+        tf = getattr(disp, "transform", None)
+        tr_cls, atl_cls = getattr(tf, "Transform", ()), getattr(tf, "ATLTransform", ())
+        img_cls = disp.im.Image
+        for _ in range(32):                                  # a switch that shows itself: given up on
+            if isinstance(d, str):
+                if not d or d[0] == "#" or "[" in d:
+                    return d
+                if "." in d:
+                    return img_cls(d)
+                nxt = images.get(tuple(d.split()))
+            elif isinstance(d, img_cls):
+                return d
+            elif ref_cls and isinstance(d, ref_cls):
+                nxt = images.get(tuple(d.name))
+            elif dd_cls and isinstance(d, dd_cls):
+                try:
+                    nxt = d.function(st, at, *d.args, **d.kwargs)[0]
+                except Exception:
+                    return d
+            elif tr_cls and isinstance(d, tr_cls):
+                if set(getattr(d, "kwargs", None) or ()) - _SCMK_PLAIN_MOVES:
+                    return d
+                if atl_cls and isinstance(d, atl_cls):
+                    statements = getattr(getattr(d, "atl", None), "statements", None)
+                    if not statements or any(type(x).__name__ != "RawFunction" for x in statements):
+                        return d
+                nxt = d.child
+            else:
+                return d
+            if nxt is None:
+                return d
+            d = nxt
+        return d
+
     class SCMKMotion(object):
         Clock = SCMKClock
+
+        def plain(self, d, st=0, at=0):
+            return _scmk_motion_plain(d, st, at)
 
         def frames(self, paths, fps=None, mode="loop", clock=None, time=None):
             return _scmk_motion_frames(paths, fps, mode, clock, time)

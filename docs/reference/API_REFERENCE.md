@@ -753,6 +753,10 @@ True when a "once" player has reached its last frame.
 
 A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
 
+### `scmk.motion.plain(d, st=0, at=0) -> displayable`
+
+The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
+
 ## Motion
 
 _From `SCModKit/scmk_67_rig.rpy`._
@@ -761,25 +765,29 @@ _From `SCModKit/scmk_67_rig.rpy`._
 
 A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
 
-### `Rig.pose(t, anim=None, amount=1.0) -> dict`
+### `Rig.pose(t, anim=None, amount=1.0, samples=240) -> dict`
 
-Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down.
+Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives.
 
 ### `Rig.at(pose, x, y) -> (x, y)`
 
 Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
 
-### `Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0) -> displayable`
+### `Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=0) -> displayable`
 
-The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. Every picture is the rig's size.
+The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment, and nothing is redrawn until the game's next interaction. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. `redraw`: seconds between frames (0: every frame the screen draws). Every picture is the rig's size.
 
-### `Rig.skinned(picture, pose) -> displayable`
+### `Rig.skinned(picture, pose, grid=(65, 37)) -> layer`
 
-One picture bent by the skin in `pose` (for layers you put together yourself in `extra`).
+One picture bent by the skin in `pose` (for layers you put together yourself in `extra`): a displayable that keeps its mesh. Keep it and call `layer.set_pose(pose)` each frame (and `layer.set_picture(picture)` when the picture changes): that's much cheaper than a new one each frame. `grid`: the mesh's points across and down.
 
 ### `Rig.rigid(picture, matrix) -> displayable`
 
-One picture moved by one bone's matrix from a pose.
+One picture moved by one bone's matrix from a pose (a Transform with that matrix).
+
+### `Rig.matrix(m) -> Matrix`
+
+A bone's matrix from a pose as Ren'Py's `Matrix`, for a `matrixtransform` (with `matrixanchor=(0, 0)`): to move a Transform you keep, from its `function`, instead of making a new one each frame.
 
 ## Data mods (scmk.json)
 

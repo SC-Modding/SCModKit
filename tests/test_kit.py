@@ -152,6 +152,16 @@ def make_fake_im():
         def load(self, *args, **kwargs):
             return FakeSurface((1920, 1080), [("file", self.filename)])
 
+        def __eq__(self, other):
+            # as Ren'Py's: two Images of one file are equal
+            return type(other) is type(self) and other.filename == self.filename
+
+        def __ne__(self, other):
+            return not self == other
+
+        def __hash__(self):
+            return hash(self.filename)
+
     def op(name):
         class Op(ImageBase):
             def __init__(self, child, *params, **properties):
@@ -2862,16 +2872,113 @@ class CalmingWord(unittest.TestCase):
             self.assertIn(key, texts[0])
 
 
+class FakeDD(object):
+    """Ren'Py's DynamicDisplayable: a function of (st, at, *args) giving (picture, redraw)."""
+
+    def __init__(self, function, *args, **kwargs):
+        self.function, self.args, self.kwargs = function, args, kwargs
+
+    def fn(self, st, at):
+        return self.function(st, at, *self.args, **self.kwargs)
+
+
+class FakeTransform(object):
+    """Ren'Py's Transform: a child, an optional function, and its properties (kept in .kwargs, as Ren'Py does)."""
+
+    def __init__(self, child=None, function=None, **kw):
+        self.child, self.function, self.kwargs = child, function, kw
+        for name, value in kw.items():
+            setattr(self, name, value)
+
+    def set_child(self, child):
+        self.child = child
+
+
+class RawFunction(object):
+    """An ATL block's "function" statement."""
+
+
+class RawTime(object):
+    """Any other ATL statement."""
+
+
+class FakeATLTransform(FakeTransform):
+    def __init__(self, statements, child=None, **kw):
+        super(FakeATLTransform, self).__init__(child, **kw)
+        self.atl = types.SimpleNamespace(statements=statements)
+
+
+class FakeImageReference(object):
+    def __init__(self, name):
+        self.name = name
+
+
+def fake_condition_switch(*args):
+    pairs = list(zip(args[::2], args[1::2]))
+    # the conditions here are only "True" and "False"
+    return FakeDD(lambda st, at: (next(d for c, d in pairs if c == "True"), None))
+
+
+def fake_display(k):
+    """renpy.display's image table, DynamicDisplayable, Transform and ATLTransform (as Ren'Py names them)."""
+    disp = k["renpy"].display
+    disp.image = types.SimpleNamespace(images={}, ImageReference=FakeImageReference)
+    disp.layout = types.SimpleNamespace(DynamicDisplayable=FakeDD)
+    disp.transform = types.SimpleNamespace(Transform=FakeTransform, ATLTransform=FakeATLTransform)
+    k["Image"] = disp.im.Image
+    k["ImageReference"] = FakeImageReference
+    k["ConditionSwitch"] = fake_condition_switch
+    k["DynamicDisplayable"] = FakeDD
+    k["Transform"] = FakeTransform
+    k["Matrix"] = lambda values: ("Matrix", tuple(values))
+
+
 class Motion(unittest.TestCase):
     # scmk.motion: one clock per scene, frame players, a sliding layer (general, no scene names)
     def kit(self):
         k = load_kit()
-        k["DynamicDisplayable"] = lambda fn: types.SimpleNamespace(fn=fn)
-        k["Transform"] = lambda child=None, **kw: types.SimpleNamespace(child=child, **kw)
+        fake_display(k)
         k["Fixed"] = lambda *children, **kw: types.SimpleNamespace(children=children, **kw)
         k["AlphaMask"] = lambda child, mask: types.SimpleNamespace(child=child, mask=mask)
         now = [100.0]
         return k, k["scmk"].motion, now
+
+    def test_plain_unwraps_switch_and_wrappers(self):
+        # a picture for the rig as a plain image (Ren'Py's fast texture path): no off-screen copy of it each frame
+        k, motion, now = self.kit()
+        img = k["Image"]("a.png")
+        k["renpy"].display.image.images[("face",)] = img
+        self.assertIs(motion.plain("face"), img)
+        self.assertIs(motion.plain(k["ImageReference"](("face",))), img)
+        self.assertEqual(motion.plain("b.png").filename, "b.png")
+        switch = k["ConditionSwitch"]("False", "b.png", "True", k["Transform"](img, xoffset=3))
+        self.assertIs(motion.plain(switch), img)
+        dd = k["DynamicDisplayable"](lambda st, at: (img, 0))
+        self.assertIs(motion.plain(dd), img)
+        pushed = FakeATLTransform([RawFunction()], img)                # an ATL that only runs a function (a push)
+        self.assertIs(motion.plain(pushed), img)
+        moved = k["Transform"](img, function=lambda t, st, at: None, yoffset=2)
+        self.assertIs(motion.plain(moved), img)
+
+    def test_plain_leaves_what_it_cant_unwrap(self):
+        # Review Focus 4: a mod's own displayable, or a wrapper that changes the look, comes back as it was (still
+        # drawn, the slower way), never an error
+        k, motion, now = self.kit()
+        odd = object()
+        self.assertIs(motion.plain(odd), odd)
+        zoomed = k["Transform"](k["Image"]("a.png"), zoom=2)
+        self.assertIs(motion.plain(zoomed), zoomed)
+        timed = FakeATLTransform([RawFunction(), RawTime()], k["Image"]("a.png"))
+        self.assertIs(motion.plain(timed), timed)
+        self.assertEqual(motion.plain("not_an_image"), "not_an_image")    # no such image: as given
+        self.assertEqual(motion.plain("#fff"), "#fff")
+
+        def broken(st, at):
+            raise RuntimeError("no")
+        dd = k["DynamicDisplayable"](broken)
+        self.assertIs(motion.plain(dd), dd)
+        loop = k["DynamicDisplayable"](lambda st, at: (loop, None))
+        self.assertIs(motion.plain(loop), loop)
 
     def test_clock_phase_and_stroke(self):
         k, motion, now = self.kit()
@@ -2998,6 +3105,31 @@ class FakeModel(object):
         return self
 
 
+class FakeRender(object):
+    """Ren'Py's Render, reduced to what a model's render sets."""
+
+    def __init__(self, width, height):
+        self.size, self.blits, self.shaders, self.uniforms, self.mesh = (width, height), [], [], {}, None
+
+    def blit(self, child, pos, **kw):
+        self.blits.append((child, pos))
+
+    def add_shader(self, name):
+        self.shaders.append(name)
+
+    def add_uniform(self, name, value):
+        self.uniforms[name] = value
+
+    def add_property(self, name, value):
+        pass
+
+
+class FakeMesh2(object):
+    @staticmethod
+    def texture_grid_mesh(*args):
+        return ("grid mesh",) + args
+
+
 class Rig(unittest.TestCase):
     # scmk.motion.rig: a Spine-style skeleton and its skin, bent on the graphics card (synthetic rigs only)
     # three bones in a 400 x 200 picture, origin at its centre, y up as in Spine: root at (200, 100) in the
@@ -3015,7 +3147,7 @@ class Rig(unittest.TestCase):
     SKIN = {"size": [400, 200], "root_floor": 0.001,
             "skin": {"root": [200, 100, 30], "hand": [350, 100, 30]}}
 
-    def kit(self, skeleton=None, skin=None, shaders=True, raw=None):
+    def kit(self, skeleton=None, skin=None, shaders=True, raw=None, mesh_api=True):
         files = {"rig/skeleton.json": json.dumps(skeleton or self.SKELETON).encode("utf-8"),
                  "rig/skin.json": json.dumps(skin or self.SKIN).encode("utf-8")}
         files.update(raw or {})
@@ -3023,8 +3155,16 @@ class Rig(unittest.TestCase):
         self.registered = []
         if shaders:
             k["renpy"].register_shader = lambda name, **kw: self.registered.append((name, kw))
+        fake_display(k)
         k["Model"] = FakeModel
-        k["DynamicDisplayable"] = lambda fn: types.SimpleNamespace(fn=fn)
+        renpy = k["renpy"]
+        renpy.easy = types.SimpleNamespace(displayable=lambda d: d)
+        self.invalidated = []
+        renpy.display.render = types.SimpleNamespace(Render=FakeRender, invalidate=self.invalidated.append)
+        renpy.display.im.unoptimized_texture = lambda d: d
+        renpy.display.im.render_for_texture = lambda d, w, h, st, at: ("texture", d)
+        # the mesh Ren'Py's Model makes; mesh_api=False: a Ren'Py whose internals differ
+        renpy.gl2 = types.SimpleNamespace(gl2mesh2=types.SimpleNamespace(Mesh2=FakeMesh2 if mesh_api else object))
         k["Fixed"] = lambda *children, **kw: types.SimpleNamespace(children=children, **kw)
         # as in the game's store: list and dict are Ren'Py's revertable kinds, and JSON gives the plain ones
 
@@ -3079,6 +3219,34 @@ class Rig(unittest.TestCase):
         for got, want in zip(hand, arm):
             self.assertAlmostEqual(got, want)
 
+    def test_pose_table_matches_exact(self):
+        # the pose from baked tables (240 samples a stroke, in between drawn straight) is where the keys put it
+        k, rig = self.rig()
+        for t in (0.0, 0.37, 1.0, 1.61, 1.999):
+            for bone in ("root", "arm", "hand"):
+                a = self.apply(rig.pose(t, samples=240)[bone], 350, 100)
+                b = self.apply(rig.pose(t, samples=None)[bone], 350, 100)
+                self.assertPoint(a, b, delta=0.05)
+
+    def test_one_pose_per_frame(self):
+        # every layer of one frame asks for the same moment: worked out once
+        k, rig = self.rig()
+        first = rig.pose(0.5)
+        calls = rig.pose_calls
+        self.assertIs(rig.pose(0.5), first)
+        self.assertEqual(rig.pose_calls, calls)
+        self.assertIsNot(rig.pose(0.51), first)
+        self.assertEqual(rig.pose_calls, calls + 1)
+
+    def test_one_key_or_no_length(self):
+        # an animation with one key (no length): the setup pose plus that key at any time, never a division by 0
+        skeleton = json.loads(json.dumps(self.SKELETON))
+        skeleton["animations"]["move"]["bones"] = {"arm": {"rotate": [{"time": 0, "value": 90}]}}
+        k, rig = self.rig(skeleton=skeleton)
+        self.assertEqual(rig.duration, 0.0)
+        for samples in (240, None):
+            self.assertPoint(self.apply(rig.pose(5.0, samples=samples)["hand"], 350, 100), (300, 50))
+
     def test_weights_follow_the_nearest_bone(self):
         k, rig = self.rig()
         pose = rig.pose(1)
@@ -3095,7 +3263,7 @@ class Rig(unittest.TestCase):
         self.assertIn("u_floor", code)
         d = rig.displayable("body.png")
         drawn = d.fn(0, 0)[0].children[0]
-        self.assertEqual(drawn.tex, "body.png")
+        self.assertEqual(drawn.picture, "body.png")
         self.assertEqual(drawn.shaders, ["renpy.texture", "scmk.rig.skin2"])
         self.assertEqual(drawn.u["u_c1"], (350.0, 100.0, 30.0))            # the skin's bones, in order
         self.assertEqual(drawn.u["u_floor"], 0.001)
@@ -3156,11 +3324,73 @@ class Rig(unittest.TestCase):
         d = rig.displayable("body.png", parts={"hand": lambda: next(faces)},
                             overlays=["drops.png", lambda: None])
         first = d.fn(0, 0)[0].children
-        self.assertEqual([m.tex for m in first], ["body.png", "face_a.png", "drops.png"])
-        self.assertEqual(first[1].shaders[-1], "scmk.rig.rigid")
+        self.assertEqual([first[0].picture, first[1].child, first[2].picture], ["body.png", "face_a.png", "drops.png"])
+        self.assertEqual(first[1].matrixanchor, (0, 0))                   # rides its bone: a matrix transform
         self.assertEqual(first[2].shaders[-1], "scmk.rig.skin2")         # bent by the same skin
         second = d.fn(0.1, 0.1)[0].children
-        self.assertEqual(second[1].tex, "face_b.png")                     # re-read each frame
+        self.assertEqual(second[1].child, "face_b.png")                   # re-read each frame
+
+    def test_layer_keeps_its_mesh(self):
+        # a bent picture keeps its grid from frame to frame: only the bones' numbers change
+        k, rig = self.rig()
+        layer = rig.skinned("body.png", rig.pose(0.5))
+        first = layer.render(400, 200, 0, 0)
+        self.assertEqual(first.mesh, ("grid mesh", 65, 37, 0.0, 0.0, 400, 200, 0.0, 0.0, 1.0, 1.0))
+        self.assertEqual(first.shaders, ["renpy.texture", "scmk.rig.skin2"])
+        self.assertEqual(first.blits, [(("texture", "body.png"), (0, 0))])
+        layer.set_pose(rig.pose(1.0))
+        second = layer.render(400, 200, 0.1, 0.1)
+        self.assertIs(second.mesh, first.mesh)
+        self.assertEqual(layer.meshes_made, 1)
+        self.assertEqual(second.uniforms["u_t0"], (10.0, 0.0))            # the root's move at t 1
+        self.assertEqual(second.uniforms["u_floor"], 0.001)
+
+    def test_new_pose_redraws_the_layer(self):
+        # Ren'Py keeps a displayable's render from frame to frame until told otherwise: a kept layer given a new
+        # pose (or picture) says so, the same pose doesn't
+        k, rig = self.rig()
+        layer = rig.skinned("body.png", rig.pose(0.5))
+        del self.invalidated[:]
+        layer.set_pose(rig.pose(0.5))
+        self.assertEqual(self.invalidated, [])
+        layer.set_pose(rig.pose(0.6))
+        self.assertEqual(self.invalidated, [layer])
+        layer.set_picture("body.png")
+        self.assertEqual(self.invalidated, [layer])
+        layer.set_picture("other.png")
+        self.assertEqual(self.invalidated, [layer, layer])
+
+    def test_layer_falls_back_without_mesh_api(self):
+        # a Ren'Py whose mesh internals differ: the layer draws through a Model, as 0.8 did, with the same numbers
+        k, rig = self.rig(mesh_api=False)
+        layer = rig.skinned("body.png", rig.pose(0.5))
+        self.assertEqual(layer.fallback_model.u["u_floor"], 0.001)
+        self.assertEqual(layer.fallback_model.grid, (65, 37))
+        layer.set_pose(rig.pose(1.0))
+        self.assertEqual(layer.fallback_model.u["u_t0"], (10.0, 0.0))
+        self.assertEqual(layer.u, layer.fallback_model.u)
+
+    def test_held_pose_never_redraws(self):
+        # Review Focus 1: while the pose is held, the rig asks for no redraws; let go, it moves again at its rate
+        k, rig = self.rig()
+        held = [True]
+        d = rig.displayable("body.png", hold=lambda: held[0], redraw=1 / 30.0)
+        self.assertIsNone(d.fn(0, 0)[1])
+        held[0] = False
+        self.assertAlmostEqual(d.fn(0.1, 0.1)[1], 1 / 30.0)
+        self.assertEqual(rig.displayable("body.png").fn(0, 0)[1], 0)      # not given: every frame
+
+    def test_rigid_is_a_matrix_transform(self):
+        # a part riding one bone: a Transform with the bone's matrix (Ren'Py's own, no mesh), row-major 4x4
+        k, rig = self.rig()
+        m = rig.pose(1)["hand"]
+        t = rig.rigid("face.png", m)
+        self.assertEqual(t.child, "face.png")
+        self.assertEqual(t.matrixanchor, (0, 0))
+        self.assertEqual(t.xysize, (400, 200))
+        a, b, c, d, tx, ty = m
+        self.assertEqual(t.matrixtransform, ("Matrix", (a, b, 0, tx, c, d, 0, ty, 0, 0, 1, 0, 0, 0, 0, 1)))
+        self.assertEqual(rig.matrix(m), t.matrixtransform)        # for a Transform you keep and move yourself
 
     def test_hold_keeps_the_deepest_pose(self):
         k, rig = self.rig()

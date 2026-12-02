@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.0 (2026-12-02, no download)
+The first step of 0.9: the rig made cheap. Battle: Vaginal Sex on its rig costs about a sixth of what it did each
+frame (0.5 ms instead of 3 ms on the test PC), so the scene draws 1.66 times the frames, and it looks the same.
+
+**For players**
+- Scenes on a rig run smoother: SC Motion 0.2.0 uses this.
+
+**For programmers**
+- `Rig.pose(t, ..., samples=240)` reads tables made once (`samples=None`: from the keys, exact) and keeps its last
+  pose, so every layer of one frame shares it. A one-key animation, or one of no length, holds that key.
+- `Rig.skinned(...)` gives a layer that keeps its mesh: keep it, and call `layer.set_pose(pose)` (and
+  `layer.set_picture(p)`) each frame instead of making a new one. It tells Ren'Py to draw it again when its numbers
+  change. A Ren'Py whose internals differ gets the 0.8 way (a Model), with the same numbers.
+- `Rig.rigid(...)` is Ren'Py's own Transform with the bone's matrix (no shader of ours); `Rig.matrix(m)` gives that
+  matrix, for a Transform you keep and move from its function.
+- `Rig.displayable(..., redraw=0)`: seconds between frames; no redraws while `hold` gives True.
+- `scmk.motion.plain(d)`: the plain picture under a switch or a wrapper that only moves it, so a rig draws it with no
+  off-screen copy each frame. [Motion](docs/code/API.md#motion).
+- Tests: 192.
+
 ## 0.8.5 (2026-12-02, test build)
 The end of 0.8: the kit's motion and rig players, with SC Motion (a new mod holding the scenes' motion), Gallery
 Motion 1.4.0 and Battle Motion 0.3.0 on them.

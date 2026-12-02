@@ -18,16 +18,18 @@
 ## api-section: Motion
 ## api: scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None
 ## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
-## api: Rig.pose(t, anim=None, amount=1.0) -> dict
-## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down.
+## api: Rig.pose(t, anim=None, amount=1.0, samples=240) -> dict
+## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives.
 ## api: Rig.at(pose, x, y) -> (x, y)
 ## Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
-## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0) -> displayable
-## The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. Every picture is the rig's size.
-## api: Rig.skinned(picture, pose) -> displayable
-## One picture bent by the skin in `pose` (for layers you put together yourself in `extra`).
+## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=0) -> displayable
+## The picture bent by the rig, playing. `parts`: {bone: picture or function} riding one bone rigidly; a function is asked again each frame, so a face the game changes keeps riding. `overlays`: [picture or function] bent by the same skin (a function may give None: not drawn). `clock`: a `scmk.motion.Clock`, the animation then takes one stroke and stays in step with the clock's other parts (without one it plays from when it's shown). `hold`: a function; while it gives True the pose stays at the deepest moment, and nothing is redrawn until the game's next interaction. `extra`: a function(pose) giving more pictures on top, each frame. `fallback`: what to show if the renderer turns out to have no shaders. `amount`: as in `pose`, a number or a function asked each frame. `redraw`: seconds between frames (0: every frame the screen draws). Every picture is the rig's size.
+## api: Rig.skinned(picture, pose, grid=(65, 37)) -> layer
+## One picture bent by the skin in `pose` (for layers you put together yourself in `extra`): a displayable that keeps its mesh. Keep it and call `layer.set_pose(pose)` each frame (and `layer.set_picture(picture)` when the picture changes): that's much cheaper than a new one each frame. `grid`: the mesh's points across and down.
 ## api: Rig.rigid(picture, matrix) -> displayable
-## One picture moved by one bone's matrix from a pose.
+## One picture moved by one bone's matrix from a pose (a Transform with that matrix).
+## api: Rig.matrix(m) -> Matrix
+## A bone's matrix from a pose as Ren'Py's `Matrix`, for a `matrixtransform` (with `matrixanchor=(0, 0)`): to move a Transform you keep, from its `function`, instead of making a new one each frame.
 
 init -880 python:
 
@@ -242,6 +244,9 @@ init -880 python:
                 raise ValueError('a "pin" width is below 0')
             self.data = skin
             self.shader = None
+            self.pose_calls = 0              # poses worked out (not from the cache), for tests
+            self._tables = {}                # (anim, samples) -> {bone: (translate samples, rotate samples)}
+            self._last = (None, None)        # the last pose asked for: (its key, the pose)
             deep = skin.get("deep")
             self.deep = _scmk_rig_num(deep, "deep") if deep is not None else self._furthest(self.anim)
 
@@ -255,7 +260,7 @@ init -880 python:
                                for keys in kinds.values() if isinstance(keys, _SCMK_RIG_LIST) for k in keys))
             best, best_t = -1.0, 0.0
             for t in times:
-                pose = self.pose(t, anim)
+                pose = self.pose(t, anim, samples=None)
                 far = 0.0
                 for bone, cx, cy, r in self.skin:
                     x, y = _scmk_rig_apply(pose[bone], cx, cy)
@@ -264,26 +269,67 @@ init -880 python:
                     best, best_t = far, t
             return best_t
 
-        def pose(self, t, anim=None, amount=1.0):
-            # amount: the animation's moves scaled (0 none, 1 as made), the setup pose untouched
+        def _table(self, anim, samples):
+            # each moving bone's keys sampled at samples + 1 even steps over the stroke (made once, when first
+            # asked for): a pose is then a lookup and a straight step between two samples
+            key = (anim, samples)
+            table = self._tables.get(key)
+            if table is None:
+                tl, end = self.anims[anim], self.durations[anim]
+                times = [i * end / samples for i in range(samples + 1)]
+                table = {}
+                for n in self.bones:
+                    kinds = tl.get(n, {})
+                    tr = [_scmk_rig_sample(kinds["translate"], t, ("x", "y")) for t in times] \
+                        if kinds.get("translate") else None
+                    ro = [_scmk_rig_sample(kinds["rotate"], t, ("value",))[0] for t in times] \
+                        if kinds.get("rotate") else None
+                    if tr or ro:
+                        table[n] = (tr, ro)
+                self._tables[key] = table
+            return table
+
+        def pose(self, t, anim=None, amount=1.0, samples=240):
+            # amount: the animation's moves scaled (0 none, 1 as made), the setup pose untouched.
+            # samples: from baked tables of that many samples a stroke (None: the keys themselves, exact).
+            # The last pose is kept: the layers of one frame all ask for the same one.
             anim = anim or self.anim
             if anim not in self.anims:
                 raise ValueError("the rig has no animation {}".format(anim))
             tl, end = self.anims[anim], self.durations[anim]
             t = (t % end) if end > 0 else 0.0
+            key = (anim, round(t, 4), amount, samples)
+            if self._last[0] == key:
+                return self._last[1]
+            self.pose_calls += 1
+            table = None
+            if samples and end > 0:
+                table = self._table(anim, samples)
+                f = t / end * samples
+                i = min(int(f), samples - 1)
+                w = f - i
             world, out = {}, {}
             for n in self.bones:
                 x, y, rot = self._setup[n]
-                kinds = tl.get(n, {})
-                if kinds.get("translate"):
-                    dx, dy = _scmk_rig_sample(kinds["translate"], t, ("x", "y"))
-                    x, y = x + dx * amount, y + dy * amount
-                if kinds.get("rotate"):
-                    rot += _scmk_rig_sample(kinds["rotate"], t, ("value",))[0] * amount
+                if table is not None:
+                    tr, ro = table.get(n, (None, None))
+                    if tr:
+                        (ax, ay), (bx, by) = tr[i], tr[i + 1]
+                        x, y = x + (ax + (bx - ax) * w) * amount, y + (ay + (by - ay) * w) * amount
+                    if ro:
+                        rot += (ro[i] + (ro[i + 1] - ro[i]) * w) * amount
+                else:
+                    kinds = tl.get(n, {})
+                    if kinds.get("translate"):
+                        dx, dy = _scmk_rig_sample(kinds["translate"], t, ("x", "y"))
+                        x, y = x + dx * amount, y + dy * amount
+                    if kinds.get("rotate"):
+                        rot += _scmk_rig_sample(kinds["rotate"], t, ("value",))[0] * amount
                 local = _scmk_rig_local(x, y, rot)
                 p = self.parent[n]
                 world[n] = _scmk_rig_mul(world[p], local) if p else local
                 out[n] = _scmk_rig_mul(self._C, _scmk_rig_mul(world[n], self._post[n]))
+            self._last = (key, out)
             return out
 
         def at(self, pose, x, y):
@@ -303,23 +349,21 @@ init -880 python:
 
         # ---- drawing -----------------------------------------------------------------------------------------
         def skinned(self, picture, pose, grid=(65, 37)):
-            m = Model(self.size).texture(picture).grid_mesh(*grid)
-            m.shader("renpy.texture").shader(self.shader)
-            m.uniform("u_floor", self.floor).uniform("u_pin", self.pin)
-            m.uniform("u_size", (float(self.size[0]), float(self.size[1])))
-            for i, (bone, cx, cy, r) in enumerate(self.skin):
-                a, b, c, d, tx, ty = pose[bone]
-                m.uniform("u_m{}".format(i), (a, c, b, d)).uniform("u_t{}".format(i), (tx, ty))
-                m.uniform("u_c{}".format(i), (cx, cy, r))
-            return m
+            layer = SCMKRigLayer(self, picture, grid)
+            layer.set_pose(pose)
+            return layer
+
+        def matrix(self, m):
+            # a bone's matrix from a pose as Ren'Py's Matrix: row-major 4x4, for matrixtransform
+            a, b, c, d, tx, ty = m
+            return Matrix([a, b, 0, tx, c, d, 0, ty, 0, 0, 1, 0, 0, 0, 0, 1])
 
         def rigid(self, picture, matrix):
-            a, b, c, d, tx, ty = matrix
-            return Model(self.size).texture(picture).shader("renpy.texture").shader("scmk.rig.rigid") \
-                .uniform("u_m", (a, c, b, d)).uniform("u_t", (tx, ty))
+            # Ren'Py's own matrix transform (no mesh of its own, no shader), origin top left
+            return Transform(picture, matrixtransform=self.matrix(matrix), matrixanchor=(0, 0), xysize=self.size)
 
         def displayable(self, picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None,
-                        fallback=None, amount=1.0):
+                        fallback=None, amount=1.0, redraw=0):
             anim = anim or self.anim
             end = self.durations.get(anim)
             if end is None:
@@ -330,30 +374,143 @@ init -880 python:
                     raise ValueError("a part rides bone {}, which the rig doesn't have".format(bone))
             overlays = list(overlays or [])
             rig = self
+            layers = {}                       # the bent layers, kept from frame to frame (and their meshes)
+
+            def bent(slot, d, pose):
+                layer = layers.get(slot)
+                if layer is None:
+                    layer = layers[slot] = rig.skinned(d, pose)
+                else:
+                    layer.set_picture(d)
+                    layer.set_pose(pose)
+                return layer
 
             def frame(st, at):
                 if not _scmk_rig_models():
                     return (fallback if fallback is not None else Null()), None
-                if hold is not None and hold():
+                held = hold is not None and hold()
+                if held:
                     t = rig.deep
                 elif clock is not None:
                     t = clock.phase() * end
                 else:
                     t = st
                 pose = rig.pose(t, anim, _scmk_rig_call(amount))
-                shown = [rig.skinned(_scmk_rig_call(picture), pose)]
+                shown = [bent("picture", _scmk_rig_call(picture), pose)]
                 for bone, p in parts.items():
                     d = _scmk_rig_call(p)
                     if d is not None:
                         shown.append(rig.rigid(d, pose[bone]))
-                for o in overlays:
+                for i, o in enumerate(overlays):
                     d = _scmk_rig_call(o)
                     if d is not None:
-                        shown.append(rig.skinned(d, pose))
+                        shown.append(bent(i, d, pose))
                 if extra is not None:
                     shown.extend(d for d in (extra(pose) or []) if d is not None)
-                return Fixed(*shown, xysize=rig.size), 0
+                # held: no redraws until something changes (the game's next interaction asks again)
+                return Fixed(*shown, xysize=rig.size), (None if held else redraw)
             return DynamicDisplayable(frame)
+
+    def _scmk_rig_redraw(d):
+        # Ren'Py keeps a displayable's render from frame to frame; a kept one that changed must say so
+        try:
+            renpy.display.render.invalidate(d)
+        except Exception:
+            pass
+
+    def _scmk_rig_mesh_api():
+        # Ren'Py's grid mesh maker, as Model uses it; None if this Ren'Py's internals differ
+        try:
+            mesh = renpy.gl2.gl2mesh2.Mesh2
+        except Exception:
+            return None
+        return mesh if hasattr(mesh, "texture_grid_mesh") else None
+
+    class SCMKRigLayer(renpy.Displayable):
+        # one picture bent by a rig's skin: Ren'Py's Model, drawn the same way, but its grid mesh is made once and
+        # kept, and a new pose only changes the bones' numbers (Model makes a new mesh each frame). Where Ren'Py's
+        # internals aren't as expected, a Model draws it (fallback_model), with the same numbers.
+        def __init__(self, rig, picture, grid=(65, 37), **properties):
+            super(SCMKRigLayer, self).__init__(**properties)
+            self.rig, self.picture, self.grid = rig, picture, (int(grid[0]), int(grid[1]))
+            self.meshes_made = 0
+            self._tex = None
+            self._mesh, self._mesh_key = None, None
+            self.u = {"u_floor": rig.floor, "u_pin": rig.pin, "u_size": (float(rig.size[0]), float(rig.size[1]))}
+            for i, (bone, cx, cy, r) in enumerate(rig.skin):
+                self.u["u_c{}".format(i)] = (cx, cy, r)
+            self.fallback_model = None if _scmk_rig_mesh_api() is not None else self._model()
+
+        @property
+        def shaders(self):
+            return ["renpy.texture", self.rig.shader]
+
+        def _model(self):
+            m = Model(self.rig.size).texture(self.picture).grid_mesh(*self.grid)
+            for s in self.shaders:
+                m.shader(s)
+            for k, v in self.u.items():
+                m.uniform(k, v)
+            return m
+
+        def set_pose(self, pose):
+            changed = False
+            for i, (bone, cx, cy, r) in enumerate(self.rig.skin):
+                a, b, c, d, tx, ty = pose[bone]
+                m, t = (a, c, b, d), (tx, ty)
+                km, kt = "u_m{}".format(i), "u_t{}".format(i)
+                if self.u.get(km) != m or self.u.get(kt) != t:
+                    self.u[km], self.u[kt] = m, t
+                    changed = True
+            if changed:
+                if self.fallback_model is not None:
+                    for k, v in self.u.items():
+                        self.fallback_model.uniform(k, v)
+                _scmk_rig_redraw(self)
+
+        def set_picture(self, picture):
+            # another picture on the same layer: the mesh stays
+            if picture is self.picture or picture == self.picture:
+                return
+            self.picture, self._tex = picture, None
+            if self.fallback_model is not None:
+                self.fallback_model = self._model()
+            _scmk_rig_redraw(self)
+
+        def _texture(self):
+            # as Model's texture: the picture loaded whole (not cropped to what it shows)
+            if self._tex is None:
+                d = renpy.easy.displayable(self.picture)
+                if getattr(d, "_duplicatable", False):
+                    d = d._duplicate(None)
+                    d._unique()
+                self._tex = renpy.display.im.unoptimized_texture(d)
+            return self._tex
+
+        def visit(self):
+            if self.fallback_model is not None:
+                return [self.fallback_model]
+            return [self._texture()]
+
+        def render(self, width, height, st, at):
+            if self.fallback_model is not None:
+                return renpy.display.render.render(self.fallback_model, width, height, st, at)
+            w, h = self.rig.size
+            cr = renpy.display.im.render_for_texture(self._texture(), w, h, st, at)
+            rv = renpy.display.render.Render(w, h)
+            rv.blit(cr, (0, 0))
+            key = (w, h) + self.grid
+            if self._mesh_key != key:
+                self._mesh = _scmk_rig_mesh_api().texture_grid_mesh(self.grid[0], self.grid[1], 0.0, 0.0, w, h,
+                                                                    0.0, 0.0, 1.0, 1.0)
+                self._mesh_key = key
+                self.meshes_made += 1
+            rv.mesh = self._mesh
+            for s in self.shaders:
+                rv.add_shader(s)
+            for k, v in self.u.items():
+                rv.add_uniform(k, v)
+            return rv
 
     def _scmk_motion_rig(skeleton_path, skin_path, mod=None):
         mod = mod or scmk.me
