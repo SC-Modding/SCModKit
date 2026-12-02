@@ -113,7 +113,7 @@ def make_renpy(tmp, files=None):
         restart_interaction=lambda: None, save_persistent=lambda: None, clear_keymap_cache=lambda: None,
         loadable=lambda p: p in files, file=lambda p: FakeFile(files[p]),
         get_filename_line=lambda: ("x.rpy", 1), map_event=lambda ev, name: False,
-        Displayable=object, Render=lambda w, h: None, IgnoreEvent=Exception,
+        Displayable=FakeRenpyObject, Render=lambda w, h: None, IgnoreEvent=Exception,
         loader=types.SimpleNamespace(load=lambda p: FakeFile(files[p])),
         show_screen=lambda *a, **k: None, get_screen=lambda name: None, has_label=lambda l: l == "start",
         hide_screen=lambda *a, **k: None, has_screen=lambda name: False, context_nesting_level=lambda: 0,
@@ -239,7 +239,7 @@ def load_kit(files=None, active=None):
     ns = {"renpy": renpy, "config": config, "persistent": store.persistent, "store": store,
           "Image": lambda p: ("Image", p), "Null": lambda: ("Null",), "im": types.SimpleNamespace(Data=lambda d, n: ("Data", n, d)),
           "BarValue": _Base1, "DictEquality": _Base2, "style": _Styles(), "Style": lambda base: types.SimpleNamespace(),
-          "DictInputValue": lambda d, key, **kw: types.SimpleNamespace(d=d, key=key)}
+          "DictInputValue": lambda d, key, **kw: types.SimpleNamespace(d=d, key=key), "NoRollback": FakeNoRollback}
     blocks = []
     for fn in KIT_FILES:
         for prio, code in python_blocks(os.path.join(KIT, fn)):
@@ -2873,6 +2873,31 @@ class CalmingWord(unittest.TestCase):
             self.assertIn(key, texts[0])
 
 
+class FakeNoRollback(object):
+    """Ren'Py's NoRollback: instances take no part in rollback (nor what only they reach)."""
+
+
+class FakeRenpyObject(object):
+    """renpy.object.Object (every Displayable's base): what a save keeps of it, as Ren'Py 8.5 does it."""
+    __version__ = 0
+    nosave = []
+    after_setstate = None
+
+    def __getstate__(self):
+        rv = vars(self).copy()
+        for f in self.nosave:
+            if f in rv:
+                del rv[f]
+        rv["__version__"] = self.__version__
+        return rv
+
+    def __setstate__(self, new_dict):
+        new_dict.pop("__version__", 0)
+        self.__dict__.update(new_dict)
+        if self.after_setstate:
+            self.after_setstate()
+
+
 class FakeDD(object):
     """Ren'Py's DynamicDisplayable: a function of (st, at, *args) giving (picture, redraw)."""
 
@@ -3592,6 +3617,22 @@ class Rig(unittest.TestCase):
         self.assertEqual(second.uniforms["u_t0"], (10.0, 0.0))            # the root's move at t 1
         self.assertEqual(second.uniforms["u_floor"], 0.001)
 
+    def test_layer_saves_without_its_gpu_state(self):
+        # a save pickles a bent layer when Ren'Py's rollback log holds it: its mesh and texture (the graphics card's,
+        # which can't be pickled: the save failed) stay out, and are made again when it's next drawn
+        k, rig = self.rig()
+        layer = rig.skinned("body.png", rig.pose(0.5))
+        layer.render(400, 200, 0, 0)
+        state = layer.__getstate__()
+        self.assertNotIn("_mesh", state)
+        self.assertNotIn("_tex", state)
+        back = type(layer).__new__(type(layer))
+        back.__setstate__(state)
+        self.assertIsNone(back._mesh)
+        drawn = back.render(400, 200, 0, 0)
+        self.assertEqual(drawn.mesh, ("grid mesh", 65, 37, 0.0, 0.0, 400, 200, 0.0, 0.0, 1.0, 1.0))
+        self.assertEqual(drawn.blits, [(("texture", "body.png"), (0, 0))])
+
     def test_new_pose_redraws_the_layer(self):
         # Ren'Py keeps a displayable's render from frame to frame until told otherwise: a kept layer given a new
         # pose (or picture) says so, the same pose doesn't
@@ -4053,6 +4094,12 @@ class RigScene(unittest.TestCase):
             ("bad json", dict(raw_scene=b"{nope"), "JSON"),
             ("format", dict(scene=self.scene(lambda s: s.__setitem__("format", 2))), "format"),
             ("unknown type", dict(scene=self.scene(layer3({"spin": "arm"}))), "spin"),
+            ("offset 1", dict(scene=self.frames_scene({"frames": "fr", "offset": 1.0})), "offset"),
+            ("offset a word", dict(scene=self.frames_scene({"frames": "fr", "offset": "half"})), "offset"),
+            ("pace 0", dict(scene=self.scene(lambda sc: sc.__setitem__("anims", [{"anim": "move", "pace": 0}]))),
+             "pace"),
+            ("pace 1.5", dict(scene=self.scene(lambda sc: sc.__setitem__("anims", [{"anim": "move", "pace": 1.5}]))),
+             "pace"),
             ("no such bone", dict(scene=self.scene(layer3({"ride": "tail"}))), "tail"),
             ("no such picture", dict(scene=self.scene(layer3({"skin": "nope"}))), "nope"),
             ("no such knob", dict(scene=self.scene(layer3({"ride": "arm", "tier": "sparkle"}))), "sparkle"),
@@ -4234,6 +4281,15 @@ class RigScene(unittest.TestCase):
         self.assertFalse(s.ready())
         self.assertFalse(s.ready())
         self.assertEqual(self.log(k).count("gate"), 1)
+
+    def test_scene_stays_out_of_rollback(self):
+        # Ren'Py's rollback log copied a scene's bent layer (and its mesh, the graphics card's) into a save, which
+        # failed: the scene and its layers are drawing state, they take no part in rollback (Ren'Py's NoRollback)
+        k, m, s = self.ready()
+        layer = s.wrap(0, "game body").fn(0, 0)[0]
+        self.assertIsInstance(layer, k["SCMKRigLayer"])
+        self.assertIsInstance(layer, FakeNoRollback)
+        self.assertIsInstance(s, FakeNoRollback)
 
     def test_frame_error_once_in_the_log(self):
         k, m, s = self.ready()
@@ -4417,6 +4473,42 @@ class RigScene(unittest.TestCase):
         hand = s.wrap(3, "the hand").fn(0, 0)[0]
         self.assertIsInstance(hand, FakeTransform)
         self.assertFalse(hand._duplicatable)
+
+    def test_frames_offset(self):
+        # a set of frames half a stroke apart while the stroke runs (one hand going down while the other goes up);
+        # a held pose holds them all at the held moment (at rest, or the deepest), as the baked frames did
+        k, m, s = self.ready(scene=self.frames_scene({"group": [{"frames": "fr", "ride": "arm"},
+                                                                 {"frames": "fr", "ride": "arm", "offset": 0.5}]}))
+        hands = s.wrap(3, "the hands")
+        s.clock, s.offset = types.SimpleNamespace(phase=lambda: 0.0), 0.0
+
+        def shown():
+            return [d.child.children[0].child.filename for d in hands.fn(0, 0)[0].children]
+        k["store"].X_RUN = True                                             # running, at the stroke's start
+        self.assertEqual(shown(), ["img/x/f00.webp", "img/x/f02.webp"])
+        k["store"].X_RUN, k["store"].X_FREEZE = False, None                 # held at rest
+        self.next_frame(k)
+        self.assertEqual(shown(), ["img/x/f00.webp", "img/x/f00.webp"])
+        k["store"].X_FREEZE = 1.0                                           # held at the deepest moment
+        self.next_frame(k)
+        self.assertEqual(shown(), ["img/x/f02.webp", "img/x/f02.webp"])
+        self.assertAlmostEqual(s.depth_now(0.5), 1.0)
+
+    def test_anim_pace(self):
+        # an animation may run a whole number of strokes per clock stroke (a scene's fast phase): at a quarter of the
+        # clock's stroke, pace 1 is a quarter into its animation, pace 2 half way (the deepest moment)
+        def change(sc):
+            sc["anims"] = [{"when": {"store": "current_scene.hole", "is": "b"}, "anim": "other", "pace": 2},
+                           {"anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=self.TWO_ANIMS)
+        s.clock, s.offset = types.SimpleNamespace(phase=lambda: 0.25), 0.0
+        k["store"].current_scene.hole = "a"
+        self.assertAlmostEqual(s._now()["t"], 0.25 * s.rig.durations["move"])
+        self.assertAlmostEqual(s.depth_now(), 0.5)
+        k["store"].current_scene.hole = "b"
+        self.next_frame(k)
+        self.assertAlmostEqual(s._now()["t"], 0.5 * s.rig.durations["other"])
+        self.assertAlmostEqual(s.depth_now(), 1.0)
 
     def test_frames_need_their_files(self):
         def change(s):

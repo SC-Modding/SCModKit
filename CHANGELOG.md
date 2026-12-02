@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.7 (2026-12-03, no download)
+What rig scenes needed for Battle: Blowjob and Battle: Footjob, and saves that never fail on a rig.
+
+**For players**
+- Saving during a scene on a rig could fail with an error ("Mesh2 ... cannot be converted ... for pickling"): the
+  rig's layers ended up in Ren'Py's rollback log, which every save writes. They take no part in rollback now, and
+  their graphics-card data stays out of any save.
+
+**For programmers**
+- Rig scenes (API.md, "Rig scenes"):
+  - `"offset"` on a `"frames"` draw: the frame for that many strokes on while the stroke runs (0 to below 1; two
+    hands half a stroke apart); a held pose holds every draw at the held moment;
+  - `"pace"` on an `"anims"` entry: that animation runs a whole number of strokes per clock stroke (a scene's fast
+    part); `SCMKRigScene.depth_now(offset=0.0)`.
+- `SCMKRigScene` and `SCMKRigLayer` inherit Ren'Py's `NoRollback`; `SCMKRigLayer.nosave` keeps its mesh and texture
+  out of a save, and makes them again when it's next drawn.
+- Tests: 249.
+
 ## 0.9.6 (2026-12-03, no download)
 What rig scenes needed for Battle: Anal Sex, Battle: Defeat 1 and Battle: Defeat 2.
 

@@ -581,11 +581,18 @@ init -880 python:
             return None
         return mesh if hasattr(mesh, "texture_grid_mesh") else None
 
-    class SCMKRigLayer(renpy.Displayable):
+    class SCMKRigLayer(renpy.Displayable, NoRollback):
         # one picture bent by a rig's skin: Ren'Py's Model, drawn the same way, but its grid mesh is made once and
         # kept, and a new pose only changes the bones' numbers (Model makes a new mesh each frame). Where Ren'Py's
         # internals aren't as expected, a Model draws it (fallback_model), with the same numbers. It follows the
         # quality tier: its grid (unless one was given) and the skin's bones drawn change when the tier does.
+        # Drawing state, not the game's: no part in rollback (Ren'Py's log copied it into a save, which failed on its
+        # mesh). If a save still holds it, its mesh and texture (the graphics card's) stay out and are made again.
+        nosave = list(getattr(renpy.Displayable, "nosave", [])) + ["_mesh", "_mesh_key", "_tex"]
+
+        def after_setstate(self):
+            self._mesh = self._mesh_key = self._tex = None
+
         def __init__(self, rig, picture, grid=None, **properties):
             super(SCMKRigLayer, self).__init__(**properties)
             self.rig, self.picture = rig, picture
