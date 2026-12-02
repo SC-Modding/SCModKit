@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.9.4)
+# SC Mod Kit by topic (0.9.5)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -221,6 +221,8 @@ SCENE = scmk.motion.rig_scene("rigs/myscene/scene.json", mod=MYMOD, active=lambd
 - `when` is the scene's phase where the rig draws (or `"when_fn"`, a function's name in the store, when one value can't say it). `hold`: while the store's `run` is False the pose stays (at the deepest moment if `freeze` isn't None, at rest otherwise), drawn again 10 times a second until it moves.
 - `active` is yours: your switches and where your mod lets it run. `SCENE.on()` says whether it draws now.
 - Everything is checked when it loads: a wrong descriptor gives None and one line in your log (`rig scene not used`), and the game's pictures show as they are.
+
+**Making a rig's files with a script.** `tools/SCRig` (package `scrig_core`, see its README) has the kit's own rig maths in plain Python (`kitmath`, generated from the kit, the same numbers as the game), motion generators that bake into a skeleton's keys (`gen`: eases, pushes with a lag, a damped spring, keys by hand), the files made from pivots and centres and written the same way every time (`rigfile`), and shapes taken from a picture's alpha only, written in one colour (`masks`). SC Motion's bandit rig is made with it (that script isn't published); `tools/SCRig/tests/test_scrig.py` builds the same stroke and fold as examples. For a preview or a script at Extreme, `kitmath.frame_clock(rig, 60)` makes the springs move one frame per pose instead of by the PC's clock, and `rigfile.check(skeleton, skin)` runs the kit's own checks on a rig before you ship it.
 
 ## Events
 

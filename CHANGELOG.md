@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.5 (2026-12-02, no download)
+The rig core library: what SC Mod Studio's rig editor will stand on, usable from scripts now.
+
+**For programmers**
+- `tools/SCRig`, package `scrig_core`:
+  - `kitmath`: the kit's own rig maths (`SCMKRig`, the quality tiers) in plain Python, generated from
+    `scmk_67_rig.rpy` and `scmk_66_motion.rpy` by `gen_kitmath.py` (a test fails when it's out of date; the same
+    numbers as the game's, checked at Light, High and Extreme);
+  - `gen`: motion generators (ease, push with a lag, a damped spring, keys by hand, sums and scales) baked into a
+    skeleton's keys, the last key the first one again (a loop);
+  - `rigfile`: a skeleton from pivots, a skin from centres, readers that say what's wrong, and one writer (the same
+    bytes every time);
+  - `masks`: shapes from a picture's alpha only (an edge, the area above it, fades, an outline), written in one
+    colour by the only image writer in it. Needs numpy, Pillow and OpenCV; the rest is plain Python.
+- `kitmath.frame_clock(rig, fps)`: Extreme's springs move one frame per pose in a script or a preview;
+  `rigfile.check(skeleton, skin)`: the kit's own checks; `rigfile.write_json` never leaves a half-written file and
+  refuses NaN; `gen.bake` refuses a move that doesn't loop unless `loop=False`.
+- SC Motion's bandit rig script runs on it and writes the same five files as before.
+- Tests: `python -I tools/SCRig/tests/test_scrig.py` (23; with plain Python the five that need numpy or the game
+  are skipped). Kit tests: 236.
+
 ## 0.9.4 (2026-12-02, no download)
 Scenes on a rig as data.
 
