@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.6 (2026-12-03, no download)
+What rig scenes needed for Battle: Anal Sex, Battle: Defeat 1 and Battle: Defeat 2.
+
+**For programmers**
+- Rig scenes (API.md, "Rig scenes"):
+  - a condition can be `"in": [...]` (one of several values: a picture and its cum version) as well as `"is"`;
+  - a layer may have its own `"when"`: the rig draws that picture only while it holds too (a shaft for one hole);
+  - `"anims"` picks the animation each frame, the first whose condition holds (the hole in use);
+  - `"when"` on any draw, with `"else"`, beside `"tier"` (which body: the one with the holes in use cut out);
+  - a set of frames as a picture and a `"frames"` draw: the frame for how deep the stroke is now, riding a bone if
+    given (a hole's baked frames, as the scene had them, while the body bends round them), all of them predicted
+    when the set is first drawn;
+  - `SCMKRigScene.anim_now()`, `depth_now()`, and `ready()`: the rig may draw here whatever the scene's phase (the
+    mod's gate and the renderer; `on()` adds the phase).
+- `plain()` unwraps one of the game's `Animation`s (pictures in a loop, no transitions) to the picture it shows now,
+  so it can be bent or ride a bone.
+- A riding picture that changes now shows the new picture: the kept Transform is made unique, so Ren'Py's
+  DynamicDisplayable shows it and not a copy it made once.
+- Tests: 245.
+
 ## 0.9.5 (2026-12-02, no download)
 The rig core library: what SC Mod Studio's rig editor will stand on, usable from scripts now.
 

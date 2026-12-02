@@ -18,20 +18,24 @@
 
 ## api-section: Motion
 ## api: scmk.motion.rig_scene(path, mod=None, active=None, clock=None, amount=None, apply=True) -> RigScene or None
-## A scene on a rig from its descriptor, `path` (a `scene.json`; its rig files are named in it, next to it). The descriptor: `"format": 1`; `"skeleton"`, `"skin"` (file names); `"anim"` (the skeleton's animation, its first if left out); `"images"` (the prefix of the game's image names it replaces) and `"files"` (the folder of the files the game's screen adds by path); `"when"` {"store": "dotted.name", "is": value} (the scene's phase where the rig draws; or `"when_fn"`, the name of a function in the store); `"clock"` {"offset": strokes}; `"hold"` {"run": name, "freeze": name} (store names: while `run` is False the pose stays, at the deepest moment if `freeze` isn't None, at rest otherwise); `"needs"` {"bones": [...], "points": [...], "files": [...]} (checked when it loads); `"pictures"` {name: {"file": path, "crop": "rig", "cut": [x, y, w, h]}} (a path without a folder is the rig's folder); `"layers"` [{"for": {"image" | "image_prefix" | "file" | "file_prefix": name}, "draw": draw}]. A draw is one of `{"skin": picture}`, `{"ride": bone, "picture": picture, "bend": true, "move": "translate", "follow": point, "edge": [x0, x1], "grid": knob}`, `{"mask": draw, "shape": draw or {"ref": n}}`, `{"cut": picture}`, `{"group": [draw, ...]}`, each with an optional `"tier": knob` (drawn only where that quality knob is true, `"else": draw` otherwise). The picture `"self"` is the game's own. `active`: a function, the mod's own gate (its switches, where it may run). `clock`: a `scmk.motion.Clock` (one stroke = the animation). `amount`: a function, the moves' force (1 = as made). None, with one line in `mod`'s log naming the problem, when anything in it is wrong: the game's pictures then show as they are.
+## A scene on a rig from its descriptor, `path` (a `scene.json`; its rig files are named in it, next to it). The descriptor: `"format": 1`; `"skeleton"`, `"skin"` (file names); `"anim"` (the skeleton's animation, its first if left out); `"images"` (the prefix of the game's image names it replaces) and `"files"` (the folder of the files the game's screen adds by path); `"when"` {"store": "dotted.name", "is": value} or {"store": ..., "in": [values]} (the scene's phase where the rig draws; or `"when_fn"`, the name of a function in the store); `"anims"` [{"when": ..., "anim": name}, ..., {"anim": name}] (the animation each frame: the first whose condition holds); `"clock"` {"offset": strokes}; `"hold"` {"run": name, "freeze": name} (store names: while `run` is False the pose stays, at the deepest moment if `freeze` isn't None, at rest otherwise); `"needs"` {"bones": [...], "points": [...], "files": [...]} (checked when it loads); `"pictures"` {name: {"file": path, "crop": "rig", "cut": [x, y, w, h]} or {"frames": "path{:02d}.webp", "count": n, "at": [x, y]}} (a path without a folder is the rig's folder; a set of frames: the first at rest, the last all the way in); `"layers"` [{"for": {"image" | "image_prefix" | "file" | "file_prefix": name}, "when": ..., "draw": draw}] (a layer's own `"when"`: drawn by the rig only while it holds too). A draw is one of `{"skin": picture}`, `{"ride": bone, "picture": picture, "bend": true, "move": "translate", "follow": point, "edge": [x0, x1], "grid": knob}`, `{"mask": draw, "shape": draw or {"ref": n}}`, `{"cut": picture}`, `{"frames": set, "ride": bone}` (the frame for how deep the stroke is now, riding the bone if given), `{"group": [draw, ...]}`, each with an optional `"tier": knob` (drawn only where that quality knob is true) and `"when"` (only while that holds), `"else": draw` otherwise. The picture `"self"` is the game's own. `active`: a function, the mod's own gate (its switches, where it may run). `clock`: a `scmk.motion.Clock` (one stroke = the animation). `amount`: a function, the moves' force (1 = as made). None, with one line in `mod`'s log naming the problem, when anything in it is wrong: the game's pictures then show as they are.
 ## api: RigScene.on() -> bool
 ## True while the rig draws the scene: `active()`, the descriptor's `when`, and a renderer with shaders.
+## api: RigScene.ready() -> bool
+## True while the rig may draw here, whatever the scene's phase: `active()` and a renderer with shaders (`on()` adds the descriptor's `when`). For a mod that picks the game's picture itself and must know beforehand whether the rig will draw it.
 
 init -870 python:
 
     import json as _scmk_rs_json
+    import math as _scmk_rs_math
     import builtins as _scmk_rs_builtins
 
     _SCMK_RS_LIST, _SCMK_RS_DICT = _scmk_rs_builtins.list, _scmk_rs_builtins.dict
     _SCMK_RS_FOR = ("image", "image_prefix", "file", "file_prefix")
-    _SCMK_RS_DRAWS = ("skin", "ride", "mask", "cut", "group")
+    _SCMK_RS_DRAWS = ("skin", "ride", "mask", "cut", "group", "frames")
     # the keys each kind of draw may have (any other is a misspelling, found when the scene loads)
     _SCMK_RS_KEYS = {"skin": ("skin",), "cut": ("cut",), "group": ("group",), "mask": ("mask", "shape"),
+                     "frames": ("frames", "ride"),
                      "ride": ("ride", "picture", "bend", "move", "follow", "edge", "grid")}
     _SCMK_RS_NO_EDGE = (1.0e9, 2.0e9)        # a slide with no "edge": apart in float32 too, so it never fades
     SCMK_RIG_HOLD_POLL = 0.1                 # seconds between redraws while a pose is held
@@ -41,6 +45,17 @@ init -870 python:
 
     def _scmk_rs_str(v):
         return isinstance(v, str) and v != ""
+
+    _SCMK_RS_WHEN_RULE = '{"store": "dotted.name", "is": value} or {"store": "dotted.name", "in": [values]}'
+
+    def _scmk_rs_when_ok(when):
+        # a condition on one store value: equal to one value ("is"), or one of several ("in")
+        if not isinstance(when, _SCMK_RS_DICT) or not _scmk_rs_str(when.get("store")):
+            return False
+        keys = set(when) - {"store"}
+        if keys == {"is"}:
+            return True
+        return keys == {"in"} and isinstance(when["in"], _SCMK_RS_LIST)
 
     class _SCMKRigSceneReader(object):
         # reads a descriptor and checks all of it, so a frame never meets a wrong one
@@ -55,6 +70,24 @@ init -870 python:
             return p if "/" in p else self.folder + p
 
         def read_picture(self, name, spec):
+            if isinstance(spec, _SCMK_RS_DICT) and "frames" in spec:
+                # a set of pictures (baked frames, the first at rest, the last all the way in), placed at "at"
+                pattern, count, at = spec.get("frames"), spec.get("count"), spec.get("at")
+                if not (_scmk_rs_str(pattern) and isinstance(count, int) and not isinstance(count, bool)
+                        and count > 0 and isinstance(at, _SCMK_RS_LIST) and len(at) == 2
+                        and all(_scmk_rs_num(v) for v in at)):
+                    raise ValueError('picture "{}": {{"frames": "path{{:02d}}.webp", "count": n, "at": [x, y]}}'.format(
+                        name))
+                files = []
+                for i in range(count):
+                    try:
+                        path = self.path(pattern.format(i))
+                    except (IndexError, KeyError, ValueError):
+                        raise ValueError('picture "{}": "frames" is a path with one {{}} for the number'.format(name))
+                    if not self.mod.loadable(path):
+                        raise ValueError('picture "{}": {} not found'.format(name, path))
+                    files.append(path)
+                return {"frames": files, "at": (at[0], at[1])}
             if not isinstance(spec, _SCMK_RS_DICT) or not _scmk_rs_str(spec.get("file")):
                 raise ValueError('picture "{}" has no "file"'.format(name))
             out = {"file": self.path(spec["file"])}
@@ -71,10 +104,13 @@ init -870 python:
                 out["cut"] = tuple(cut)
             return out
 
-        def picture(self, name, where):
-            if name == "self" or name in self.pictures:
+        def picture(self, name, where, frames=False):
+            # a picture by name ("self": the game's): a set of frames only for a "frames" draw, and only there
+            if name == "self" and not frames:
                 return name
-            raise ValueError('{}: no picture "{}"'.format(where, name))
+            if name in self.pictures and ("frames" in self.pictures[name]) == frames:
+                return name
+            raise ValueError('{}: no {} "{}"'.format(where, "set of frames" if frames else "picture", name))
 
         def bone(self, name, where):
             if name not in self.rig.parent:
@@ -99,11 +135,13 @@ init -870 python:
             if not isinstance(d, _SCMK_RS_DICT):
                 raise ValueError("{}: a draw is an object".format(where))
             kinds = [t for t in _SCMK_RS_DRAWS if t in d]
+            if "frames" in kinds:
+                kinds = ["frames"]                  # its "ride" is the bone it rides, not a second kind
             if len(kinds) != 1:
                 raise ValueError("{}: a draw is one of {}, not {}".format(where, ", ".join(_SCMK_RS_DRAWS),
                                                                        ", ".join(sorted(d)) or "nothing"))
             t = kinds[0]
-            unknown = sorted(k for k in d if k not in _SCMK_RS_KEYS[t] + ("tier", "else"))
+            unknown = sorted(k for k in d if k not in _SCMK_RS_KEYS[t] + ("tier", "when", "else"))
             if unknown:
                 raise ValueError('{}: a "{}" draw has no key {}'.format(where, t, ", ".join(
                     '"{}"'.format(k) for k in unknown)))
@@ -111,9 +149,17 @@ init -870 python:
             node = {"type": t, "id": self.ids}
             if "tier" in d:
                 node["tier"] = self.knob(d["tier"], where)
+            if "when" in d:
+                if not _scmk_rs_when_ok(d["when"]):
+                    raise ValueError('{}: "when" is {}'.format(where, _SCMK_RS_WHEN_RULE))
+                node["when"] = d["when"]
             if "else" in d:
                 node["else"] = self.draw(d["else"], where + ' "else"')
-            if t in ("skin", "cut"):
+            if t == "frames":
+                node["picture"] = self.picture(d["frames"], where, frames=True)
+                if "ride" in d:
+                    node["bone"] = self.bone(d["ride"], where)
+            elif t in ("skin", "cut"):
                 node["picture"] = self.picture(d[t], where)
             elif t == "ride":
                 node["bone"] = self.bone(d["ride"], where)
@@ -169,7 +215,12 @@ init -870 python:
             need = "images" if key.startswith("image") else "files"
             if not _scmk_rs_str(self.data.get(need)):
                 raise ValueError('{}: "for" {} needs "{}" in the scene'.format(where, key, need))
-            return {"for": {key: f[key]}, "draw": self.draw(entry.get("draw"), where)}
+            out = {"for": {key: f[key]}, "draw": self.draw(entry.get("draw"), where)}
+            if "when" in entry:
+                if not _scmk_rs_when_ok(entry["when"]):
+                    raise ValueError('{}: "when" is {}'.format(where, _SCMK_RS_WHEN_RULE))
+                out["when"] = entry["when"]
+            return out
 
     def _scmk_rs_check(data, rig, mod):
         # what the scene says it needs, its phase and its hold
@@ -185,9 +236,8 @@ init -870 python:
             if not mod.loadable(path):
                 raise ValueError('"needs": {} not found'.format(path))
         when = data.get("when")
-        if when is not None and not (isinstance(when, _SCMK_RS_DICT) and _scmk_rs_str(when.get("store"))
-                                     and "is" in when):
-            raise ValueError('"when" is {"store": "dotted.name", "is": value}')
+        if when is not None and not _scmk_rs_when_ok(when):
+            raise ValueError('"when" is ' + _SCMK_RS_WHEN_RULE)
         if "when_fn" in data and not _scmk_rs_str(data["when_fn"]):
             raise ValueError('"when_fn" is the name of a function')
         hold = data.get("hold")
@@ -218,8 +268,18 @@ init -870 python:
             self.when, self.when_fn = data.get("when"), data.get("when_fn")
             self.hold = data.get("hold")
             self.offset = float((data.get("clock") or {}).get("offset", 0.0))
+            self.anims = []
+            for i, entry in enumerate(data.get("anims") or []):
+                if not isinstance(entry, _SCMK_RS_DICT) or not _scmk_rs_str(entry.get("anim")):
+                    raise ValueError('"anims" {}: {{"when": ..., "anim": name}}'.format(i))
+                if entry["anim"] not in rig.durations:
+                    raise ValueError('"anims" {}: the skeleton has no animation "{}"'.format(i, entry["anim"]))
+                if "when" in entry and not _scmk_rs_when_ok(entry["when"]):
+                    raise ValueError('"anims" {}: "when" is {}'.format(i, _SCMK_RS_WHEN_RULE))
+                self.anims.append(entry)
+            self._deeps = {}
             self.duration = rig.durations[self.anim]
-            self.deep = rig.deep if self.anim == rig.anim else rig._furthest(self.anim)
+            self.deep = self.deep_of(self.anim)
             self.active, self.amount = active, amount
             self.clock = clock if clock is not None else SCMKClock(self.duration)
             self._frame = {"frame": None, "pose": None, "knobs": None, "held": False}
@@ -228,6 +288,13 @@ init -870 python:
             self.failed = {}
             self._done = {}                  # the game's image names handed to the kit
             self._hooked = False
+
+        def deep_of(self, anim):
+            # an animation's deepest moment (the skin's "deep" for the skeleton's first, worked out for the others)
+            d = self._deeps.get(anim)
+            if d is None:
+                d = self._deeps[anim] = self.rig.deep if anim == self.rig.anim else self.rig._furthest(anim)
+            return d
 
         # ---- hooking into the game -------------------------------------------------------------------------------
         def layer_for(self, kind, name):
@@ -285,28 +352,71 @@ init -870 python:
                         self.path, self.when_fn))
                     return False
                 return bool(fn())
-            if self.when:
-                return self._store(self.when["store"]) == self.when["is"]
-            return True
+            return self.cond(self.when)
 
-        def on(self):
-            # the mod's gate, the phase and the renderer; a gate that fails is a "no", never the game's crash window
+        def cond(self, when):
+            # one condition of the descriptor (None: always)
+            if not when:
+                return True
+            value = self._store(when["store"])
+            return value == when["is"] if "is" in when else value in when["in"]
+
+        def layer_on(self, i):
+            # a layer's own condition, if it has one; one that fails is a "no", logged once
+            when = self.layers[i].get("when")
+            if not when:
+                return True
+            try:
+                return self.cond(when)
+            except Exception as e:
+                self._once("rig scene {}: layer {}'s check failed, the picture from before instead ({}: {})".format(
+                    self.path, i, type(e).__name__, e))
+                return False
+
+        def anim_now(self):
+            # the animation for now: the first of "anims" whose condition holds (one without a condition always
+            # does), the scene's "anim" otherwise or if a check fails
+            try:
+                for entry in self.anims:
+                    if self.cond(entry.get("when")):
+                        return entry["anim"]
+            except Exception as e:
+                self._once("rig scene {}: an animation's check failed, the first animation instead ({}: {})".format(
+                    self.path, type(e).__name__, e))
+            return self.anim
+
+        def ready(self):
+            # the rig may draw here, whatever the scene's phase: the mod's gate and the renderer (a viewer asks before
+            # it picks the picture the phase reads); a gate that fails is a "no", never the game's crash window
             try:
                 if self.active is not None and not self.active():
                     return False
-                return bool(self.phase_on() and _scmk_rig_models())
+                return bool(_scmk_rig_models())
             except Exception as e:
                 self._once("rig scene {}: its check failed, the picture from before instead ({}: {})".format(
                     self.path, type(e).__name__, e))
                 return False
 
-        def held_at(self):
+        def on(self):
+            # ready, and in the scene's phase: the rig draws now
+            if not self.ready():
+                return False
+            try:
+                return bool(self.phase_on())
+            except Exception as e:
+                self._once("rig scene {}: its check failed, the picture from before instead ({}: {})".format(
+                    self.path, type(e).__name__, e))
+                return False
+
+        def held_at(self, anim=None):
             # the moment a held pose stays at, or None while it plays: at rest, or the deepest moment if frozen
             hold = self.hold
             if not hold or getattr(renpy.store, hold["run"], True):
                 return None
             freeze = hold.get("freeze")
-            return self.deep if freeze and getattr(renpy.store, freeze, None) is not None else 0.0
+            if freeze and getattr(renpy.store, freeze, None) is not None:
+                return self.deep_of(anim or self.anim)
+            return 0.0
 
         # ---- once a frame: the pose and the quality tier ---------------------------------------------------------
         def _now(self):
@@ -314,15 +424,25 @@ init -870 python:
             frame = getattr(getattr(renpy.display, "interface", None), "frame_time", None)
             if frame is None or now["frame"] != frame or now["pose"] is None:
                 knobs = _scmk_motion_knobs_now()
-                held = self.held_at()
-                t = held if held is not None else ((self.clock.phase() - self.offset) % 1.0) * self.duration
+                anim = self.anim_now()
+                held = self.held_at(anim)
+                duration = self.rig.durations[anim]
+                t = held if held is not None else ((self.clock.phase() - self.offset) % 1.0) * duration
                 amount = _scmk_rig_call(self.amount) if self.amount is not None else 1.0
-                pose = self.rig.pose(t, self.anim, amount, samples=knobs["samples"])
-                now.update(frame=frame, knobs=knobs, held=held is not None, pose=pose)
+                pose = self.rig.pose(t, anim, amount, samples=knobs["samples"])
+                now.update(frame=frame, knobs=knobs, held=held is not None, pose=pose, anim=anim, t=t,
+                           duration=duration)
             return now
 
         def pose_now(self):
             return self._now()["pose"]
+
+        def depth_now(self):
+            # how deep the stroke is now: 0 at rest, 1 at the deepest moment (half way), eased as the clock's stroke
+            now = self._now()
+            if not now["duration"]:
+                return 0.0
+            return 0.5 - 0.5 * _scmk_rs_math.cos(2 * _scmk_rs_math.pi * now["t"] / now["duration"])
 
         def knobs_now(self):
             return self._now()["knobs"]
@@ -342,7 +462,7 @@ init -870 python:
             node, kept, scene = self.layers[i]["draw"], {}, self
 
             def frame(st, at):
-                if scene.on():
+                if scene.on() and scene.layer_on(i):
                     try:
                         mine = []
 
@@ -375,6 +495,35 @@ init -870 python:
                 self._pics[name] = d
             return d
 
+        def _frames(self, name):
+            # a set of frames as displayables, each placed where it goes on the rig's picture (made once)
+            shots = self._pics.get(name)
+            if shots is None:
+                spec, size = self.pictures[name], self.rig.size
+                shots = self._pics[name] = [Fixed(Transform(Image(f), pos=spec["at"]), xysize=size)
+                                            for f in spec["frames"]]
+                try:
+                    # all of them loaded now: Ren'Py predicts only the frame shown, the next strokes would wait
+                    renpy.start_predict(*[Image(f) for f in spec["frames"]])
+                except Exception:
+                    pass
+            return shots
+
+        def _rider(self, kept, key, bone, picture):
+            # one Transform, kept, moved by the bone's matrix each time Ren'Py draws it; a new picture goes in as its
+            # child. Unique: Ren'Py's DynamicDisplayable would show a copy of it, made once, so a new picture never
+            # showed.
+            rider = kept.get(key)
+            if rider is None:
+                t = Transform(child=picture, function=self._place(bone), matrixanchor=(0, 0), xysize=self.rig.size)
+                t._unique()
+                rider = kept[key] = [t, picture]
+            elif not (picture is rider[1] or picture == rider[1]):
+                rider[0].set_child(picture)
+                rider[1] = picture
+                _scmk_rig_redraw(rider[0])          # Ren'Py keeps a kept Transform's render: a new picture must say so
+            return rider[0]
+
         def _bent(self, keep, key, picture):
             # a picture bent by the skin on this frame's pose: one layer, kept, its picture changed in place
             layer = keep.get(key)
@@ -406,15 +555,7 @@ init -870 python:
             picture = self._picture(node["picture"], me)
             if node["move"] == "translate":
                 return self._slide(node, kept, picture)
-            key = ("ride", node["id"])
-            rider = kept.get(key)
-            if rider is None:
-                t = Transform(child=picture, function=self._place(bone), matrixanchor=(0, 0), xysize=self.rig.size)
-                rider = kept[key] = [t, picture]
-            elif not (picture is rider[1] or picture == rider[1]):
-                rider[0].set_child(picture)
-                rider[1] = picture
-            return rider[0]
+            return self._rider(kept, ("ride", node["id"]), bone, picture)
 
         def _slide(self, node, kept, picture):
             # a picture moved (not turned) with its bone against the skeleton's first, up and down with a point of
@@ -454,9 +595,13 @@ init -870 python:
             return d
 
         def _draw(self, node, kept, me, group=None):
-            if "tier" in node and not self.knobs_now()[node["tier"]]:
+            if ("tier" in node and not self.knobs_now()[node["tier"]]) or ("when" in node and not self.cond(node["when"])):
                 return self._draw(node["else"], kept, me) if "else" in node else None
             t = node["type"]
+            if t == "frames":
+                shots = self._frames(node["picture"])
+                shot = shots[int(round(self.depth_now() * (len(shots) - 1)))]
+                return self._rider(kept, ("frames", node["id"]), node["bone"], shot) if "bone" in node else shot
             if t == "skin":
                 return self._skin(node["picture"], kept, me, ("skin", node["id"]))
             if t == "cut":

@@ -375,6 +375,7 @@ init -880 python:
         pos_cls = getattr(getattr(disp, "layout", None), "Position", ())
         tf = getattr(disp, "transform", None)
         tr_cls, atl_cls = getattr(tf, "Transform", ()), getattr(tf, "ATLTransform", ())
+        anim_cls = getattr(getattr(disp, "anim", None), "TransitionAnimation", ())
         img_cls = disp.im.Image
         for _ in range(32):                                  # a switch that shows itself: given up on
             if isinstance(d, str):
@@ -409,6 +410,20 @@ init -880 python:
                     if not statements or any(type(x).__name__ != "RawFunction" for x in statements):
                         return d
                 nxt = d.child
+            elif anim_cls and isinstance(d, anim_cls):
+                # an Animation with no transitions (a blink): the picture it shows now, as Ren'Py works it out
+                try:
+                    if any(x is not None for x in d.transitions):
+                        return d
+                    t = (at if d.anim_timebase else st) % sum(d.delays)
+                    nxt = None
+                    for pic, delay in zip(d.images, d.delays):
+                        if t < delay:
+                            nxt = pic
+                            break
+                        t -= delay
+                except Exception:
+                    return d
             else:
                 return d
             if nxt is None:

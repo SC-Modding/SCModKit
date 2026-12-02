@@ -2884,7 +2884,9 @@ class FakeDD(object):
 
 
 class FakeTransform(object):
-    """Ren'Py's Transform: a child, an optional function, and its properties (kept in .kwargs, as Ren'Py does)."""
+    """Ren'Py's Transform: a child, an optional function, and its properties (kept in .kwargs, as Ren'Py does).
+    Duplicatable, as Ren'Py's: a DynamicDisplayable shows a copy of it, unless it was made unique."""
+    _duplicatable = True
 
     def __init__(self, child=None, function=None, **kw):
         self.child, self.function, self.kwargs = child, function, kw
@@ -2893,6 +2895,9 @@ class FakeTransform(object):
 
     def set_child(self, child):
         self.child = child
+
+    def _unique(self):
+        self._duplicatable = False
 
 
 class RawFunction(object):
@@ -2921,6 +2926,15 @@ class FakePosition(object):
                 p.get("yoffset", 0), False)
 
 
+class FakeAnimation(object):
+    """Ren'Py's Animation (renpy.display.anim.TransitionAnimation): pictures, their times, transitions (None)."""
+
+    def __init__(self, images, delays, transitions=None, timebase=True):
+        self.images, self.delays = images, delays
+        self.transitions = transitions or [None] * len(images)
+        self.anim_timebase = timebase
+
+
 class FakeImageReference(object):
     def __init__(self, name):
         self.name = name
@@ -2938,6 +2952,7 @@ def fake_display(k):
     disp.image = types.SimpleNamespace(images={}, ImageReference=FakeImageReference)
     disp.layout = types.SimpleNamespace(DynamicDisplayable=FakeDD, Position=FakePosition)
     disp.transform = types.SimpleNamespace(Transform=FakeTransform, ATLTransform=FakeATLTransform)
+    disp.anim = types.SimpleNamespace(TransitionAnimation=FakeAnimation)
     k["Image"] = disp.im.Image
     k["ImageReference"] = FakeImageReference
     k["ConditionSwitch"] = fake_condition_switch
@@ -3158,6 +3173,19 @@ class Motion(unittest.TestCase):
         moved = k["Transform"](img, function=lambda t, st, at: None, yoffset=2)
         self.assertIs(motion.plain(moved), img)
         self.assertIs(motion.plain(FakePosition(img)), img)               # a head loop's wrapper, placed nowhere
+
+    def test_plain_picks_an_animations_picture(self):
+        # Ren'Py's Animation (a blink: open 3 s, closed 0.1 s, looping on the animation timebase): the picture showing
+        # now, so a bent layer blinks too; one with transitions comes back whole
+        k, motion, now = self.kit()
+        opened, closed = k["Image"]("open.png"), k["Image"]("closed.png")
+        blink = FakeAnimation([opened, closed], [3.0, 0.1])
+        self.assertIs(motion.plain(blink, 0, 1.0), opened)
+        self.assertIs(motion.plain(blink, 0, 3.05), closed)
+        self.assertIs(motion.plain(blink, 0, 3.2), opened)                # round again
+        self.assertIs(motion.plain(FakeAnimation([opened, closed], [3.0, 0.1], timebase=False), 3.05, 0), closed)
+        faded = FakeAnimation([opened, closed], [3.0, 0.1], transitions=[None, "dissolve"])
+        self.assertIs(motion.plain(faded, 0, 3.05), faded)
 
     def test_plain_leaves_what_it_cant_unwrap(self):
         # Review Focus 4: a mod's own displayable, or a wrapper that changes the look, comes back as it was (still
@@ -3967,7 +3995,8 @@ class RigScene(unittest.TestCase):
                 {"skin": "pink"}]}},
         ],
     }
-    PICTURES = ("images/scenes/x/body.png", "img/x/his.webp", "img/x/clip.webp", "rig/fold.png",
+    PICTURES = ("img/x/f00.webp", "img/x/f01.webp", "img/x/f02.webp",
+                "images/scenes/x/body.png", "img/x/his.webp", "img/x/clip.webp", "rig/fold.png",
                 "img/x/static.webp")
 
     def scene_kit(self, scene=None, drop=(), raw_scene=None, **kw):
@@ -3976,8 +4005,8 @@ class RigScene(unittest.TestCase):
         k, motion = self.kit(raw=raw, skin=kw.pop("skin", self.SKIN), **kw)
         return k, motion, k["scmk"].register("SceneTest")
 
-    def load_scene(self, scene=None, drop=(), raw_scene=None, skin=None, **kw):
-        k, motion, m = self.scene_kit(scene, drop, raw_scene, skin=skin or self.SKIN)
+    def load_scene(self, scene=None, drop=(), raw_scene=None, skin=None, skeleton=None, **kw):
+        k, motion, m = self.scene_kit(scene, drop, raw_scene, skin=skin or self.SKIN, skeleton=skeleton)
         return k, m, motion.rig_scene("rig/scene.json", mod=m, apply=False, **kw)
 
     def ready(self, quality="high", **kw):
@@ -4034,6 +4063,12 @@ class RigScene(unittest.TestCase):
             ("for what", dict(scene=self.scene(lambda s: s["layers"][3].__setitem__("for", {"who": "x"}))), "for"),
             ("no skeleton", dict(scene=self.scene(lambda s: s.__setitem__("skeleton", "none.json"))), "none.json"),
             ("no animation", dict(scene=self.scene(lambda s: s.__setitem__("anim", "dance"))), "dance"),
+            ("anims: no such animation", dict(scene=self.scene(lambda s: s.__setitem__(
+                "anims", [{"anim": "waltz"}]))), "waltz"),
+            ("when: is and in", dict(scene=self.scene(lambda s: s.__setitem__(
+                "when", {"store": "current_scene.mode", "is": "in", "in": ["in"]}))), "when"),
+            ("layer when: no store", dict(scene=self.scene(lambda s: s["layers"][3].__setitem__(
+                "when", {"is": 1}))), "layer 3"),
             ("freeze a name", dict(scene=self.scene(lambda s: s["hold"].__setitem__("freeze", 5))), "freeze"),
             ("a misspelt key", dict(scene=self.scene(layer3({"ride": "arm", "pciture": "pink"}))), "pciture"),
             ("edge backwards", dict(scene=self.scene(lambda s: s["layers"][4]["draw"]["group"][0]["mask"].__setitem__(
@@ -4175,6 +4210,31 @@ class RigScene(unittest.TestCase):
         k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
         self.assertEqual(body.fn(0, 0), ("game body", None))
 
+    def test_ready_is_on_without_the_phase(self):
+        # ready(): the rig may draw here whatever the scene's phase (a viewer asks before it picks the picture the
+        # phase reads): the mod's gate and the renderer; on() adds the phase. A gate that fails: no, logged once.
+        flag = [True]
+        k, m, s = self.ready(active=lambda: flag[0])
+        self.assertTrue(s.ready())
+        k["store"].current_scene.mode = "out"                                # not the rigged phase
+        self.assertTrue(s.ready())
+        self.assertFalse(s.on())
+        k["store"].current_scene.mode = "in"
+        self.assertTrue(s.on())
+        flag[0] = False
+        self.assertFalse(s.ready())
+        flag[0] = True
+        k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
+        self.assertFalse(s.ready())
+        self.assertFalse(s.on())
+
+        def broken():
+            raise RuntimeError("gate")
+        s.active = broken
+        self.assertFalse(s.ready())
+        self.assertFalse(s.ready())
+        self.assertEqual(self.log(k).count("gate"), 1)
+
     def test_frame_error_once_in_the_log(self):
         k, m, s = self.ready()
 
@@ -4274,6 +4334,107 @@ class RigScene(unittest.TestCase):
             self.assertIsNotNone(motion.rig_scene("rig/scene.json", mod=m))
         hooks = [h for h in k["SCMK_HOOKS"] if h.mod_obj is m and h.attr == "displayable"]
         self.assertEqual(len(hooks), 1)
+
+    # ---- conditions and animations by the scene's state (Task 22) ------------------------------------------------
+    TWO_ANIMS = dict(Rig.SKELETON, animations=dict(Rig.SKELETON["animations"], other={"bones": {
+        "root": {"translate": [{"time": 0, "x": 20}, {"time": 1, "x": 30}, {"time": 2, "x": 20}]}}}))
+
+    def test_when_in(self):
+        # the scene's phase as one of several values (a picture and its cum version)
+        k, m, s = self.ready(scene=self.scene(lambda s: s.__setitem__(
+            "when", {"store": "current_scene.mode", "in": ["in", "deep"]})))
+        body = s.wrap(0, "game body")
+        for mode, drawn in (("in", True), ("deep", True), ("out", False)):
+            k["store"].current_scene.mode = mode
+            self.assertEqual(isinstance(body.fn(0, 0)[0], k["SCMKRigLayer"]), drawn, mode)
+
+    def test_layer_when(self):
+        # a layer of its own condition: the rig draws it only while that holds too, the rest of the scene as before
+        k, m, s = self.ready(scene=self.scene(lambda s: s["layers"][3].__setitem__(
+            "when", {"store": "current_scene.hand", "is": "up"})))
+        hand, body = s.wrap(3, "the hand"), s.wrap(0, "game body")
+        k["store"].current_scene.hand = "down"
+        self.assertEqual(hand.fn(0, 0), ("the hand", None))
+        self.assertIsInstance(body.fn(0, 0)[0], k["SCMKRigLayer"])
+        k["store"].current_scene.hand = "up"
+        self.assertIsInstance(hand.fn(0, 0)[0], FakeTransform)
+
+    def test_anims_pick_by_condition(self):
+        # the animation each frame: the first entry whose condition holds, the last (no condition) otherwise; held
+        # at rest, the two animations' rest poses differ
+        def change(s):
+            s["anims"] = [{"when": {"store": "current_scene.hole", "is": "b"}, "anim": "other"}, {"anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=self.TWO_ANIMS)
+        k["store"].X_RUN = False
+        k["store"].current_scene.hole = "a"
+        s.wrap(0, "game body").fn(0, 0)
+        self.assertEqual(s.anim_now(), "move")
+        self.assertEqual(s.pose_now(), s.rig.pose(0.0, "move", 1.0, samples=240))
+        k["store"].current_scene.hole = "b"
+        self.next_frame(k)
+        self.assertEqual(s.anim_now(), "other")
+        self.assertEqual(s.pose_now(), s.rig.pose(0.0, "other", 1.0, samples=240))
+        self.assertNotEqual(s.pose_now()["root"], s.rig.pose(0.0, "move", 1.0, samples=240)["root"])
+
+    # ---- baked frames on a rig, and a draw's own condition (Task 26) -----------------------------------------------
+    def frames_scene(self, draw):
+        def change(s):
+            s["pictures"]["fr"] = {"frames": "img/x/f{:02d}.webp", "count": 3, "at": [10, 20]}
+            s["layers"][3]["draw"] = draw
+        return self.scene(change)
+
+    def test_frames_draw(self):
+        # a set of pictures (a hole's baked frames, the first at rest, the last all the way in) picked by how deep the
+        # stroke is now, riding a bone as she bends; at rest the first, held at the deepest moment the last
+        k, m, s = self.ready(scene=self.frames_scene({"frames": "fr", "ride": "arm"}))
+        k["store"].X_RUN, k["store"].X_FREEZE = False, None
+        predicted = []
+        k["renpy"].start_predict = lambda *d: predicted.extend(d)
+        hand = s.wrap(3, "the hand")
+        shown = hand.fn(0, 0)[0]
+        self.assertIsInstance(shown, FakeTransform)
+        self.assertEqual([d.filename for d in predicted],                   # all loaded before the strokes need them
+                         ["img/x/f00.webp", "img/x/f01.webp", "img/x/f02.webp"])
+        self.assertEqual(shown.function(shown, 0, 0), 0.1)                  # its matrix from the bone, held: polls
+        first = shown.child
+        self.assertEqual(first.children[0].child.filename, "img/x/f00.webp")
+        self.assertEqual(first.children[0].kwargs["pos"], (10, 20))
+        k["store"].X_FREEZE = 1.0
+        self.next_frame(k)
+        del self.invalidated[:]
+        self.assertIs(hand.fn(0, 0)[0], shown)                              # the same rider, its picture changed
+        self.assertEqual(shown.child.children[0].child.filename, "img/x/f02.webp")
+        self.assertIn(shown, self.invalidated)                              # and Ren'Py is told: it keeps renders
+        self.assertFalse(shown._duplicatable)                               # shown itself, never a copy of it
+        k2, m2, s2 = self.ready(scene=self.frames_scene({"frames": "fr"}))   # without "ride": where they were drawn
+        k2["store"].X_RUN, k2["store"].X_FREEZE = False, None
+        self.assertEqual(s2.wrap(3, "x").fn(0, 0)[0].children[0].child.filename, "img/x/f00.webp")
+
+    def test_riders_are_shown_not_copied(self):
+        # Ren'Py's DynamicDisplayable shows a copy of a duplicatable Transform, made once: a picture changed on the
+        # kept rider would never show (a riding picture of the game's that changes, a set of frames)
+        k, m, s = self.ready()
+        hand = s.wrap(3, "the hand").fn(0, 0)[0]
+        self.assertIsInstance(hand, FakeTransform)
+        self.assertFalse(hand._duplicatable)
+
+    def test_frames_need_their_files(self):
+        def change(s):
+            s["pictures"]["fr"] = {"frames": "img/x/f{:02d}.webp", "count": 4, "at": [0, 0]}
+        k, m, s = self.load_scene(scene=self.scene(change))
+        self.assertIsNone(s)
+        self.assertIn("f03.webp", self.log(k))
+
+    def test_draw_when(self):
+        # a draw's own condition (which body: the one with the holes in use cut out), "else" otherwise
+        k, m, s = self.ready(scene=self.scene(lambda s: s["layers"][0].__setitem__("draw", {
+            "skin": "pink", "when": {"store": "current_scene.hole", "is": "a"}, "else": {"skin": "self"}})))
+        body = s.wrap(0, "game body")
+        k["store"].current_scene.hole = "b"
+        self.assertEqual(body.fn(0, 0)[0].picture, "game body")
+        k["store"].current_scene.hole = "a"
+        self.next_frame(k)
+        self.assertIs(body.fn(0, 0)[0].picture, s._picture("pink", None))
 
     def test_kit_names_no_scene(self):
         # the kit stays generic: its motion, rig and rig scene files name no scene of the game
