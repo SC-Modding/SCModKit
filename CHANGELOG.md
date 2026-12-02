@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.2 (2026-12-02, no download)
+Extreme's live springs and smooth keys, and a way to keep a part from parting from the body.
+
+**For players**
+- At **Extreme** (Animation quality), parts of a scene made to swing (Battle: Vaginal Sex's breasts, with SC Motion
+  0.2.2) swing live on springs: faster or harder strokes make them swing more.
+- **Auto** measures a tier that stutters once more before settling lower: a moment of loading at the start of a
+  scene no longer sends a fast PC to Light.
+
+**For programmers**
+- A skin's `"springs"`: secondary motion on a damped spring at Extreme, on real time (so speed and force change it),
+  matching keys made with the same spring at speed 1. `Rig.pose(..., smooth=None, springs=None)`.
+- Smooth keys at Extreme: Catmull-Rom curves through the keys (a stepped key stays stepped).
+- A skin bone's fourth number is its strength: a strong bone centred on a part (a head) lets that part be drawn bent
+  by the skin like the body, so where they overlap they move as one. [Motion](docs/code/API.md#motion).
+- `scmk.motion.plain` also looks through a Position that places nothing (a loop's wrapper).
+- Tests: 212.
+
 ## 0.9.1 (2026-12-02, no download)
 Quality tiers for rigs: Light, Medium, High, Ultra and Extreme, and Auto, the default, which finds the best one for
 the PC by itself.

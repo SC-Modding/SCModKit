@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.9.1)
+# SC Mod Kit by topic (0.9.2)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -187,6 +187,13 @@ if RIG:
 - The kit's rig follows the tier by itself: the mesh (`grid`), the skin's bones (`"detail": ["bone", ...]` in the skin lists the ones a low tier may leave out), the pose tables and the redraw rate, changed mid-scene too.
 - For your own layers: `scmk.motion.quality()` is the tier now, `scmk.motion.knobs()` its settings (`cum_skinned`: bend layers on the body or let them ride a bone; `outline`: draw fine outlines; `rate`: frames a second, 0 = every frame; `shaft_grid` for a smaller mesh of your own).
 - Read them once a frame, not once a scene: the player may change the tier, or Auto may lower it for the rest of the session when the game stays slow.
+
+**Extreme: live springs and smooth keys.** At Extreme a skin's `"springs"` swing live and the keys play on curves:
+
+- `"springs": {"breast": {"follow": "chest", "k": 180, "c": 11, "scale": [1.6, -1.1], "lag": 0.016}}`: the bone swings on a damped spring behind the sideways move of the bone it follows (against the skeleton's first bone), `scale` times how far it lags, as a local move; `lag` (seconds) makes it chase where that bone was a moment ago. It runs on real time, so the player's speed and force change how it swings. Below Extreme the bone's own keys play: make them with the same spring, so the two agree at speed 1 (within half a pixel for the bandit).
+- `RIG.pose(t, smooth=..., springs=...)` to choose yourself; left out, the tier decides.
+
+**A part that must not part from the body.** A picture riding a bone drifts from the body where they overlap (a head over a collar), since the body is bent by the skin's other bones there. Put the bone in the skin with a strength (`"neck": [x, y, radius, 40]`, centred on the face) and draw the part with `RIG.skinned` like the body: where they overlap they move as one, and the face still moves almost as its bone.
 
 ## Events
 

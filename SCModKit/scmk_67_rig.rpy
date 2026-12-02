@@ -17,9 +17,9 @@
 
 ## api-section: Motion
 ## api: scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None
-## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels, the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
-## api: Rig.pose(t, anim=None, amount=1.0, samples=240) -> dict
-## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives.
+## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels (a fourth number, the bone's strength, 1 if left out: 40 makes the points near it follow it almost alone, as a head must), the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `springs` {bone: {"follow": bone, "k": stiffness, "c": damping, "scale": [x, y], "lag": seconds}} for secondary motion: at Extreme the bone swings live on a damped spring behind the sideways move of the bone it follows (its keys below Extreme; make the keys with the same spring), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
+## api: Rig.pose(t, anim=None, amount=1.0, samples=240, smooth=None, springs=None) -> dict
+## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives. `smooth`: curves through the keys instead of straight lines; `springs`: the skin's live springs; both as the quality tier says (Extreme) when not given.
 ## api: Rig.at(pose, x, y) -> (x, y)
 ## Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
 ## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=None) -> displayable
@@ -37,6 +37,7 @@ init -880 python:
     import math as _scmk_rig_math
     import types as _scmk_rig_types
     import functools as _scmk_rig_functools
+    import time as _scmk_rig_time
     import builtins as _scmk_rig_builtins
 
     # JSON gives plain lists and dicts; in the store, list and dict are Ren'Py's revertable kinds
@@ -67,7 +68,9 @@ init -880 python:
         return a * x + b * y + tx, c * x + d * y + ty
 
     # ---- keys ------------------------------------------------------------------------------------------------
-    def _scmk_rig_sample(keys, t, fields):
+    def _scmk_rig_sample(keys, t, fields, smooth=False):
+        # the keys' value at t: straight between two keys, or (smooth) on a Catmull-Rom curve through them; a
+        # stepped key holds until the next
         def val(k, f):
             v = k.get(f)
             if v is None and f == "value":
@@ -75,13 +78,22 @@ init -880 python:
             return float(v or 0.0)
         if t <= keys[0].get("time", 0.0):
             return [val(keys[0], f) for f in fields]
-        for a, b in zip(keys, keys[1:]):
+        for j in range(len(keys) - 1):
+            a, b = keys[j], keys[j + 1]
             ta, tb = a.get("time", 0.0), b.get("time", 0.0)
             if ta <= t < tb:
                 if a.get("curve") == "stepped":
                     return [val(a, f) for f in fields]
-                k = (t - ta) / (tb - ta)
-                return [val(a, f) + (val(b, f) - val(a, f)) * k for f in fields]
+                u = (t - ta) / (tb - ta)
+                if not smooth:
+                    return [val(a, f) + (val(b, f) - val(a, f)) * u for f in fields]
+                k0, k3 = keys[max(j - 1, 0)], keys[min(j + 2, len(keys) - 1)]
+                out = []
+                for f in fields:
+                    p0, p1, p2, p3 = val(k0, f), val(a, f), val(b, f), val(k3, f)
+                    out.append(0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u +
+                                      (3 * p1 - p0 - 3 * p2 + p3) * u * u * u))
+                return out
         return [val(keys[-1], f) for f in fields]
 
     # ---- the shaders -----------------------------------------------------------------------------------------
@@ -90,8 +102,8 @@ init -880 python:
         var = "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\n"
         code = "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\n"
         for i in range(n):
-            var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\nuniform vec3 u_c{0};\n".format(i)
-            code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z));\n".format(i)
+            var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\nuniform vec4 u_c{0};\n".format(i)
+            code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i)
             if i == 0:
                 code += "w = max(w, u_floor);\n"
             code += "acc += w * (mat2(u_m{0}.xy, u_m{0}.zw) * p + u_t{0});\ntot += w;\n".format(i)
@@ -220,16 +232,20 @@ init -880 python:
                 raise ValueError('the skin needs "skin": {bone: [x, y, radius]}')
             if len(sk) > SCMK_RIG_MAX_BONES:
                 raise ValueError("the skin has {} bones, {} at most".format(len(sk), SCMK_RIG_MAX_BONES))
-            self.skin = []
+            self.skin, self.strength = [], {}
             for bone, v in sk.items():
                 if bone not in self.parent:
                     raise ValueError("the skin names bone {}, which the skeleton doesn't have".format(bone))
-                if not isinstance(v, _SCMK_RIG_LIST) or len(v) != 3:
-                    raise ValueError("the skin of {} is not [x, y, radius]".format(bone))
-                cx, cy, r = (_scmk_rig_num(x, "the skin of " + bone) for x in v)
+                if not isinstance(v, _SCMK_RIG_LIST) or len(v) not in (3, 4):
+                    raise ValueError("the skin of {} is not [x, y, radius] or [x, y, radius, strength]".format(bone))
+                nums = [_scmk_rig_num(x, "the skin of " + bone) for x in v]
+                cx, cy, r = nums[:3]
                 if r <= 0:
                     raise ValueError("the radius of {} is not above 0".format(bone))
+                if len(nums) == 4 and nums[3] <= 0:
+                    raise ValueError("the strength of {} is not above 0".format(bone))
                 self.skin.append((bone, cx, cy, r))
+                self.strength[bone] = nums[3] if len(nums) == 4 else 1.0
             self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
             if self.floor <= 0:
                 raise ValueError("root_floor is not above 0")
@@ -248,11 +264,26 @@ init -880 python:
             if self.skin[0][0] in detail:
                 raise ValueError('"detail" names the first bone, which holds the rest')
             self.detail = tuple(detail)
+            springs = skin.get("springs", {})
+            if not isinstance(springs, _SCMK_RIG_DICT):
+                raise ValueError('"springs" is not {bone: {"follow": bone, "k": ..., "c": ..., "scale": [x, y]}}')
+            self.springs = {}
+            for bone, sp in springs.items():
+                if bone not in self.parent or not isinstance(sp, _SCMK_RIG_DICT) or sp.get("follow") not in self.parent:
+                    raise ValueError('"springs": {} or what it follows is not a bone of the skeleton'.format(bone))
+                k, c = _scmk_rig_num(sp.get("k"), "springs k"), _scmk_rig_num(sp.get("c"), "springs c")
+                scale, lag = sp.get("scale"), _scmk_rig_num(sp.get("lag", 0), "springs lag")
+                if k <= 0 or c < 0 or lag < 0 or not isinstance(scale, _SCMK_RIG_LIST) or len(scale) != 2:
+                    raise ValueError('"springs" of {}: k above 0, c and lag 0 or more, "scale": [x, y]'.format(bone))
+                self.springs[bone] = (sp["follow"], k, c, tuple(_scmk_rig_num(v, "springs scale") for v in scale), lag)
+            self._setup_world = world
+            self._spring_state = {}          # anim -> {"now": real time, "S", "V", "X": {bone: ...}}
+            self.spring_time = _scmk_rig_time.time
             self._skins = {}                 # (max_bones, detail_bones) -> the skin drawn at that tier
             self.data = skin
             self.shader = None
             self.pose_calls = 0              # poses worked out (not from the cache), for tests
-            self._tables = {}                # (anim, samples) -> {bone: (translate samples, rotate samples)}
+            self._tables = {}                # (anim, samples, smooth) -> {bone: (translate, rotate samples)}
             self._last = (None, None)        # the last pose asked for: (its key, the pose)
             deep = skin.get("deep")
             self.deep = _scmk_rig_num(deep, "deep") if deep is not None else self._furthest(self.anim)
@@ -267,7 +298,7 @@ init -880 python:
                                for keys in kinds.values() if isinstance(keys, _SCMK_RIG_LIST) for k in keys))
             best, best_t = -1.0, 0.0
             for t in times:
-                pose = self.pose(t, anim, samples=None)
+                pose = self.pose(t, anim, samples=None, smooth=False, springs=False)
                 far = 0.0
                 for bone, cx, cy, r in self.skin:
                     x, y = _scmk_rig_apply(pose[bone], cx, cy)
@@ -276,10 +307,10 @@ init -880 python:
                     best, best_t = far, t
             return best_t
 
-        def _table(self, anim, samples):
+        def _table(self, anim, samples, smooth=False):
             # each moving bone's keys sampled at samples + 1 even steps over the stroke (made once, when first
             # asked for): a pose is then a lookup and a straight step between two samples
-            key = (anim, samples)
+            key = (anim, samples, smooth)
             table = self._tables.get(key)
             if table is None:
                 tl, end = self.anims[anim], self.durations[anim]
@@ -287,35 +318,25 @@ init -880 python:
                 table = {}
                 for n in self.bones:
                     kinds = tl.get(n, {})
-                    tr = [_scmk_rig_sample(kinds["translate"], t, ("x", "y")) for t in times] \
+                    tr = [_scmk_rig_sample(kinds["translate"], t, ("x", "y"), smooth) for t in times] \
                         if kinds.get("translate") else None
-                    ro = [_scmk_rig_sample(kinds["rotate"], t, ("value",))[0] for t in times] \
+                    ro = [_scmk_rig_sample(kinds["rotate"], t, ("value",), smooth)[0] for t in times] \
                         if kinds.get("rotate") else None
                     if tr or ro:
                         table[n] = (tr, ro)
                 self._tables[key] = table
             return table
 
-        def pose(self, t, anim=None, amount=1.0, samples=240):
-            # amount: the animation's moves scaled (0 none, 1 as made), the setup pose untouched.
-            # samples: from baked tables of that many samples a stroke (None: the keys themselves, exact).
-            # The last pose is kept: the layers of one frame all ask for the same one.
-            anim = anim or self.anim
-            if anim not in self.anims:
-                raise ValueError("the rig has no animation {}".format(anim))
+        def _locals(self, t, anim, amount, samples, smooth):
+            # each bone's (x, y, degrees) at t (already within the stroke), from the keys or the tables
             tl, end = self.anims[anim], self.durations[anim]
-            t = (t % end) if end > 0 else 0.0
-            key = (anim, round(t, 4), amount, samples)
-            if self._last[0] == key:
-                return self._last[1]
-            self.pose_calls += 1
             table = None
             if samples and end > 0:
-                table = self._table(anim, samples)
+                table = self._table(anim, samples, smooth)
                 f = t / end * samples
                 i = min(int(f), samples - 1)
                 w = f - i
-            world, out = {}, {}
+            out = {}
             for n in self.bones:
                 x, y, rot = self._setup[n]
                 if table is not None:
@@ -328,13 +349,96 @@ init -880 python:
                 else:
                     kinds = tl.get(n, {})
                     if kinds.get("translate"):
-                        dx, dy = _scmk_rig_sample(kinds["translate"], t, ("x", "y"))
+                        dx, dy = _scmk_rig_sample(kinds["translate"], t, ("x", "y"), smooth)
                         x, y = x + dx * amount, y + dy * amount
                     if kinds.get("rotate"):
-                        rot += _scmk_rig_sample(kinds["rotate"], t, ("value",))[0] * amount
-                local = _scmk_rig_local(x, y, rot)
+                        rot += _scmk_rig_sample(kinds["rotate"], t, ("value",), smooth)[0] * amount
+                out[n] = (x, y, rot)
+            return out
+
+        def _worlds(self, locs):
+            world = {}
+            for n in self.bones:
+                local = _scmk_rig_local(*locs[n])
                 p = self.parent[n]
                 world[n] = _scmk_rig_mul(world[p], local) if p else local
+            return world
+
+        def _follow_x(self, bone, world):
+            # how far a bone has moved sideways from where it's set up, against the skeleton's first bone (the
+            # body's own move, as the spike's spring followed it)
+            root = self.bones[0]
+            return (world[bone][4] - world[root][4]) - (self._setup_world[bone][4] - self._setup_world[root][4])
+
+        def _spring_offsets(self, t, anim, amount, samples, smooth, locs):
+            # Extreme's live secondary motion: each spring bone chases what it follows on a damped spring, stepped
+            # in real seconds (so the speed and force of the stroke change how it swings), in steps of 1/240 of a
+            # stroke as the baked keys were made. A clock jump of over half a stroke (a load, a new scene) starts
+            # it again from the baked keys.
+            end = self.durations[anim]
+            targets, here = {}, {}
+            worlds = {0.0: self._worlds(locs)}
+            for bone, (follow, k, c, scale, lag) in self.springs.items():
+                if lag not in worlds:
+                    worlds[lag] = self._worlds(self._locals((t - lag) % end, anim, amount, samples, smooth))
+                targets[bone] = self._follow_x(follow, worlds[lag])       # what the spring chases
+                here[bone] = self._follow_x(follow, worlds[0.0])          # where it is now: the offset is from here
+            now = self.spring_time()
+            st = self._spring_state.get(anim)
+            if st is None or not 0 <= now - st["now"] <= end / 2.0:
+                st = self._spring_state[anim] = {"now": now, "S": {}, "V": {}, "X": dict(targets)}
+                tl = self.anims[anim]
+                for bone, (follow, k, c, scale, lag) in self.springs.items():
+                    keys = tl.get(bone, {}).get("translate")
+                    baked = _scmk_rig_sample(keys, t, ("x",), smooth)[0] * amount if keys else 0.0
+                    st["S"][bone] = here[bone] + (baked / scale[0] if scale[0] else 0.0)
+                    st["V"][bone] = 0.0
+            else:
+                dt = now - st["now"]
+                if dt > 0:
+                    steps = max(1, int(_scmk_rig_math.ceil(dt / (end / 240.0))))
+                    h = dt / steps
+                    for bone, (follow, k, c, scale, lag) in self.springs.items():
+                        x0, x1 = st["X"][bone], targets[bone]
+                        s, v = st["S"][bone], st["V"][bone]
+                        for j in range(1, steps + 1):
+                            v += (k * (x0 + (x1 - x0) * j / float(steps) - s) - c * v) * h
+                            s += v * h
+                        st["S"][bone], st["V"][bone] = s, v
+                st["now"], st["X"] = now, dict(targets)
+            out = {}
+            for bone, (follow, k, c, scale, lag) in self.springs.items():
+                d = st["S"][bone] - here[bone]
+                out[bone] = (scale[0] * d, scale[1] * d)
+            return out
+
+        def pose(self, t, anim=None, amount=1.0, samples=240, smooth=None, springs=None):
+            # amount: the animation's moves scaled (0 none, 1 as made), the setup pose untouched.
+            # samples: from baked tables of that many samples a stroke (None: the keys themselves, exact).
+            # smooth, springs: curves through the keys, the skin's live springs (None: as the quality tier says).
+            # The last pose is kept: the layers of one frame all ask for the same one.
+            anim = anim or self.anim
+            if anim not in self.anims:
+                raise ValueError("the rig has no animation {}".format(anim))
+            end = self.durations[anim]
+            t = (t % end) if end > 0 else 0.0
+            if smooth is None or springs is None:
+                row = _scmk_motion_knobs_now()
+                smooth = row["smooth_keys"] if smooth is None else smooth
+                springs = row["springs"] if springs is None else springs
+            springs = bool(springs and self.springs and end > 0)
+            key = (anim, round(t, 4), amount, samples, bool(smooth), springs)
+            if self._last[0] == key:
+                return self._last[1]
+            self.pose_calls += 1
+            locs = self._locals(t, anim, amount, samples, smooth)
+            if springs:
+                for bone, (dx, dy) in self._spring_offsets(t, anim, amount, samples, smooth, locs).items():
+                    x, y, rot = self._setup[bone]
+                    locs[bone] = (x + dx, y + dy, locs[bone][2])
+            world = self._worlds(locs)
+            out = {}
+            for n in self.bones:
                 out[n] = _scmk_rig_mul(self._C, _scmk_rig_mul(world[n], self._post[n]))
             self._last = (key, out)
             return out
@@ -360,7 +464,7 @@ init -880 python:
         def at(self, pose, x, y):
             ax = ay = tot = 0.0
             for i, (bone, cx, cy, r) in enumerate(self.drawn_skin()):
-                w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r))
+                w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * self.strength[bone]
                 if i == 0:
                     w = max(w, self.floor)
                 px, py = _scmk_rig_apply(pose[bone], x, y)
@@ -486,7 +590,7 @@ init -880 python:
             self._skin = rig.drawn_skin(tier)
             self.u = {"u_floor": rig.floor, "u_pin": rig.pin, "u_size": (float(rig.size[0]), float(rig.size[1]))}
             for i, (bone, cx, cy, r) in enumerate(self._skin):
-                self.u["u_c{}".format(i)] = (cx, cy, r)
+                self.u["u_c{}".format(i)] = (cx, cy, r, rig.strength[bone])
             if self._pose is not None:
                 self._write_pose(self._pose)
             if self._use_model:

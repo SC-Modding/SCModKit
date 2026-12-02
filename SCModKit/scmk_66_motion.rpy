@@ -33,11 +33,11 @@
 ## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable
 ## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
 ## api: scmk.motion.quality() -> str
-## How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, then 3 s a tier from Medium up, while the frames keep at 95% of the screen's rate (or the frame cap) and 95% of them come on time; the first that doesn't settles one below. The pick is kept per graphics card, screen size and rate; if the game then runs under 80% of the rate for 5 s, one tier lower for the rest of the session.
+## How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, then 3 s a tier from Medium up, while the frames keep at 95% of the screen's rate (or the frame cap) and 95% of them come on time; a tier that doesn't is measured once more, and failing twice settles one below. The pick is kept per graphics card, screen size and rate; if the game then runs under 80% of the rate for 5 s, one tier lower for the rest of the session.
 ## api: scmk.motion.knobs(tier=None) -> dict
 ## The settings of a tier (the one now if not given), a copy: `grid` and `shaft_grid` (mesh points across and down), `max_bones` (skin bones drawn), `detail_bones` (a skin's "detail" bones drawn), `rate` (frames a second, 0 = every frame), `samples` (pose table samples a stroke, None = exact), `smooth_keys`, `cum_skinned` (layers on the body bent, or riding a bone), `outline` (fine outlines drawn), `springs` (live secondary motion). The kit's rig follows them by itself; read them for your own layers.
 ## api: scmk.motion.plain(d, st=0, at=0) -> displayable
-## The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
+## The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), a Position that places nothing, and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
 
 init -880 python:
 
@@ -180,14 +180,14 @@ init -880 python:
     class SCMKAutoQuality(object):
         # fed the frame times of a rig being drawn: 1 s to warm up, then 3 s a tier from Medium up (half a second
         # skipped after each change, while the new meshes are made). A tier passes when the frames come at 95% of
-        # the target rate or more and 95% of them within 1.25 frames' time; then the next tier is tried. The first
-        # that doesn't pass settles one below it.
+        # the target rate or more and 95% of them within 1.25 frames' time; then the next tier is tried. A tier that
+        # doesn't pass is measured once more (pictures still loading spoil a window); failing twice settles one below.
         WARM, SETTLE, WINDOW = 1.0, 0.5, 3.0
         WATCH_CHUNK, WATCH_SLOW = 0.5, 5.0
 
         def __init__(self, target_hz):
             self.target = float(target_hz)
-            self.tier, self.done, self.last = "medium", False, None
+            self.tier, self.done, self.last, self._failed = "medium", False, None, None
             self._skip, self._times = self.WARM, []
             self._chunk, self._slow = [], 0.0
 
@@ -206,10 +206,13 @@ init -880 python:
             i = SCMK_TIERS.index(self.tier)
             self.last = (self.tier, fps, p95)            # the window just judged: for the log
             if fps >= 0.95 * self.target and p95 <= 1.25 / self.target:
+                self._failed = None
                 if i + 1 < len(SCMK_TIERS):
                     self.tier, self._skip = SCMK_TIERS[i + 1], self.SETTLE
                 else:
                     self.done = True
+            elif self._failed != self.tier:
+                self._failed = self.tier                 # once: the same tier again
             else:
                 self.tier, self.done = SCMK_TIERS[max(0, i - 1)], True
 
@@ -359,6 +362,7 @@ init -880 python:
         images = getattr(image, "images", {})
         ref_cls = getattr(image, "ImageReference", ())
         dd_cls = getattr(getattr(disp, "layout", None), "DynamicDisplayable", ())
+        pos_cls = getattr(getattr(disp, "layout", None), "Position", ())
         tf = getattr(disp, "transform", None)
         tr_cls, atl_cls = getattr(tf, "Transform", ()), getattr(tf, "ATLTransform", ())
         img_cls = disp.im.Image
@@ -378,6 +382,15 @@ init -880 python:
                     nxt = d.function(st, at, *d.args, **d.kwargs)[0]
                 except Exception:
                     return d
+            elif pos_cls and isinstance(d, pos_cls):
+                # a Position that places nothing (a loop's wrapper): its child
+                try:
+                    placement = d.get_placement()
+                except Exception:
+                    return d
+                if any(v not in (None, 0, False) for v in placement):
+                    return d
+                nxt = d.child
             elif tr_cls and isinstance(d, tr_cls):
                 if set(getattr(d, "kwargs", None) or ()) - _SCMK_PLAIN_MOVES:
                     return d

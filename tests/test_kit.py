@@ -10,6 +10,7 @@ the update check and the new-mod generator. The window and the game itself are t
 import copy
 import io
 import json
+import math
 import os
 import pickle
 import re
@@ -2908,6 +2909,18 @@ class FakeATLTransform(FakeTransform):
         self.atl = types.SimpleNamespace(statements=statements)
 
 
+class FakePosition(object):
+    """Ren'Py's Position: a child and where it's placed (None everywhere: placed as the child is)."""
+
+    def __init__(self, child, **placement):
+        self.child, self.placement = child, placement
+
+    def get_placement(self):
+        p = self.placement
+        return (p.get("xpos"), p.get("ypos"), p.get("xanchor"), p.get("yanchor"), p.get("xoffset", 0),
+                p.get("yoffset", 0), False)
+
+
 class FakeImageReference(object):
     def __init__(self, name):
         self.name = name
@@ -2923,7 +2936,7 @@ def fake_display(k):
     """renpy.display's image table, DynamicDisplayable, Transform and ATLTransform (as Ren'Py names them)."""
     disp = k["renpy"].display
     disp.image = types.SimpleNamespace(images={}, ImageReference=FakeImageReference)
-    disp.layout = types.SimpleNamespace(DynamicDisplayable=FakeDD)
+    disp.layout = types.SimpleNamespace(DynamicDisplayable=FakeDD, Position=FakePosition)
     disp.transform = types.SimpleNamespace(Transform=FakeTransform, ATLTransform=FakeATLTransform)
     k["Image"] = disp.im.Image
     k["ImageReference"] = FakeImageReference
@@ -2997,7 +3010,7 @@ class Motion(unittest.TestCase):
         self.assertEqual((auto.tier, auto.done), ("ultra", True))
         # too slow from the start: Light
         slow = k["SCMKAutoQuality"](60)
-        self.feed(slow, 1 / 30.0, 6)
+        self.feed(slow, 1 / 30.0, 8)                                       # twice too slow: 1 + 3 + 3 s
         self.assertEqual((slow.tier, slow.done), ("light", True))
         # smooth everywhere: Extreme
         fast = k["SCMKAutoQuality"](60)
@@ -3012,6 +3025,25 @@ class Motion(unittest.TestCase):
         for i in range(600):
             auto.feed(1 / 25.0 if i % 10 == 0 else 1 / 120.0)
         self.assertEqual((auto.tier, auto.done), ("light", True))
+
+    def test_auto_one_bad_window_is_measured_again(self):
+        # a window spoiled once (pictures loading as the scene starts) is measured again before Auto settles lower;
+        # the same tier failing twice settles one below
+        k, motion, now = self.kit()
+        auto = k["SCMKAutoQuality"](60)
+        self.feed(auto, 1 / 120.0, 1.0)                                   # warm-up
+        for i in range(360):                                               # medium's first window: stutters
+            auto.feed(1 / 25.0 if i % 10 == 0 else 1 / 120.0)
+        self.assertEqual((auto.tier, auto.done), ("medium", False))
+        tried = []
+        for _ in range(4000):
+            if auto.done:
+                break
+            if not tried or tried[-1] != auto.tier:
+                tried.append(auto.tier)
+            auto.feed(1 / 50.0 if auto.tier == "extreme" else 1 / 120.0)
+        self.assertEqual(tried, ["medium", "high", "ultra", "extreme"])
+        self.assertEqual((auto.tier, auto.done), ("ultra", True))
 
     def auto_kit(self, gpu="GPU A", hz=60, saved=None):
         k, motion, now = self.kit()
@@ -3100,6 +3132,7 @@ class Motion(unittest.TestCase):
         self.assertIs(motion.plain(pushed), img)
         moved = k["Transform"](img, function=lambda t, st, at: None, yoffset=2)
         self.assertIs(motion.plain(moved), img)
+        self.assertIs(motion.plain(FakePosition(img)), img)               # a head loop's wrapper, placed nowhere
 
     def test_plain_leaves_what_it_cant_unwrap(self):
         # Review Focus 4: a mod's own displayable, or a wrapper that changes the look, comes back as it was (still
@@ -3111,6 +3144,8 @@ class Motion(unittest.TestCase):
         self.assertIs(motion.plain(zoomed), zoomed)
         timed = FakeATLTransform([RawFunction(), RawTime()], k["Image"]("a.png"))
         self.assertIs(motion.plain(timed), timed)
+        placed = FakePosition(k["Image"]("a.png"), xpos=100)               # a Position that places: kept
+        self.assertIs(motion.plain(placed), placed)
         self.assertEqual(motion.plain("not_an_image"), "not_an_image")    # no such image: as given
         self.assertEqual(motion.plain("#fff"), "#fff")
 
@@ -3271,6 +3306,24 @@ class FakeMesh2(object):
         return ("grid mesh",) + args
 
 
+def spike_spring(lagged, stroke=0.8, k=180.0, c=11.0):
+    """tools/GalleryMotion/interp_test/skel_bandit.py's spring(), as it baked the bandit's breast keys: a value that
+    follows lagged(phase) on a damped spring, its steady state over one stroke (240 steps)."""
+    n = 240
+    dt = stroke / n
+    x = v = 0.0
+    out = []
+    for loop in range(4):
+        for i in range(n):
+            target = lagged(i / float(n))
+            a = k * (target - x) - c * v
+            v += a * dt
+            x += v * dt
+            if loop == 3:
+                out.append(x)
+    return lambda t: out[int((t % 1.0) * n) % n]
+
+
 class Rig(unittest.TestCase):
     # scmk.motion.rig: a Spine-style skeleton and its skin, bent on the graphics card (synthetic rigs only)
     # three bones in a 400 x 200 picture, origin at its centre, y up as in Spine: root at (200, 100) in the
@@ -3406,7 +3459,7 @@ class Rig(unittest.TestCase):
         drawn = d.fn(0, 0)[0].children[0]
         self.assertEqual(drawn.picture, "body.png")
         self.assertEqual(drawn.shaders, ["renpy.texture", "scmk.rig.skin2"])
-        self.assertEqual(drawn.u["u_c1"], (350.0, 100.0, 30.0))            # the skin's bones, in order
+        self.assertEqual(drawn.u["u_c1"], (350.0, 100.0, 30.0, 1.0))       # the skin's bones, in order (strength 1)
         self.assertEqual(drawn.u["u_floor"], 0.001)
         # one shader per bone count, made once
         k["scmk"].motion.rig("rig/skeleton.json", "rig/skin.json")
@@ -3501,6 +3554,25 @@ class Rig(unittest.TestCase):
         layer.set_picture("other.png")
         self.assertEqual(self.invalidated, [layer, layer])
 
+    def test_skin_strength(self):
+        # a skin bone's fourth number: how strongly it pulls, near its centre, against the others (a head that
+        # must move with its bone, in a skin whose first bone reaches everywhere)
+        weak = dict(self.SKIN, skin={"root": [200, 100, 300], "hand": [350, 100, 60]})
+        strong = dict(weak, skin={"root": [200, 100, 300], "hand": [350, 100, 60, 40]})
+        k, rig_weak = self.rig(skin=weak)
+        k2, rig_strong = self.rig(skin=strong)
+        pose = rig_weak.pose(1)
+        hand = self.apply(pose["hand"], 350, 100)
+        far_weak = abs(rig_weak.at(pose, 350, 100)[1] - hand[1])
+        far_strong = abs(rig_strong.at(pose, 350, 100)[1] - hand[1])
+        self.assertGreater(far_weak, 10)                                   # the root's pull: half way
+        self.assertLess(far_strong, 2)                                     # strong: with the hand
+        self.assertPoint(rig_strong.at(pose, 0, 0), self.apply(pose["root"], 0, 0), delta=0.5)   # far: the root
+        self.assertEqual(rig_strong.skinned("b.png", pose).u["u_c1"], (350.0, 100.0, 60.0, 40.0))
+        self.assertIn("u_c0.w", self.registered[-1][1]["vertex_50"])
+        for bad in ([350, 100, 60, 0], [350, 100, 60, -1], [350, 100, 60, "x"], [350, 100]):
+            self.assertIsNone(self.rig(skin=dict(weak, skin={"root": [200, 100, 300], "hand": bad}))[1])
+
     def test_detail_bones_dropped_keep_floor(self):
         # Light leaves out the skin's "detail" bones: their points fall to the bones left, the root keeps its floor
         skin = dict(self.SKIN, detail=["hand"])
@@ -3580,6 +3652,123 @@ class Rig(unittest.TestCase):
         k["persistent"].scmk_g_quality = "medium"
         self.assertAlmostEqual(rig.displayable("body.png").fn(0, 0)[1], 1 / 30.0)
         self.assertEqual(rig.displayable("body.png", redraw=0.5).fn(0, 0)[1], 0.5)
+
+    # ---- Extreme: live springs and smooth keys ---------------------------------------------------------------
+    SPRING_STROKE = 0.8
+
+    @staticmethod
+    def chest_x(phase):
+        return -10.0 * (0.5 - 0.5 * math.cos(2 * math.pi * phase))
+
+    def spring_rig(self, scale=(1.6, 1.1), lag=0.0):
+        # root, a chest that moves sideways, a breast on it whose keys the spike's spring made (17 keys a stroke,
+        # as the bandit's), and the skin's "springs" saying how. lag (of a stroke): the spring chases the chest as
+        # it was that much earlier, the breast's offset is from where the chest is now (the spike's lower breast)
+        spr = spike_spring(lambda p: self.chest_x(p - lag), self.SPRING_STROKE)
+        times = [round(i * 0.05, 4) for i in range(17)]
+        skeleton = {"bones": [{"name": "root"}, {"name": "chest", "parent": "root", "x": 100},
+                              {"name": "breast", "parent": "chest", "x": 50}],
+                    "animations": {"move": {"bones": {
+                        "chest": {"translate": [{"time": t, "x": self.chest_x(t / 0.8)} for t in times]},
+                        "breast": {"translate": [{"time": t, "x": scale[0] * (spr(t / 0.8) - self.chest_x(t / 0.8)),
+                                                  "y": scale[1] * (spr(t / 0.8) - self.chest_x(t / 0.8))}
+                                                 for t in times]}}}}}
+        skin = dict(self.SKIN, skin={"root": [200, 100, 30], "breast": [350, 100, 30]}, deep=0.4,
+                    springs={"breast": {"follow": "chest", "k": 180, "c": 11, "scale": list(scale),
+                                        "lag": lag * self.SPRING_STROKE}})
+        k, rig = self.rig(skeleton=skeleton, skin=skin)
+        now = [100.0]
+        rig.spring_time = lambda: now[0]
+        return k, rig, now, times
+
+    def test_live_spring_settles_on_baked_keys(self):
+        # at Extreme the breast follows the chest on a live spring; at speed 1, after 3 strokes, it's where the keys
+        # the spike baked put it (within 0.5 px); a jump of the clock (a load) starts it from the keys again
+        k, rig, now, times = self.spring_rig()
+        self.assertIsNotNone(rig)
+        k["persistent"].scmk_g_quality = "extreme"
+        t = 0.0
+        for _ in range(3 * 48):                                          # 3 strokes at 60 frames a second
+            now[0] += 1 / 60.0
+            t += 1 / 60.0
+            rig.pose(t, samples=None)
+        live_moved = False
+        for _ in range(48):
+            now[0] += 1 / 60.0
+            t += 1 / 60.0
+            live = self.apply(rig.pose(t, samples=None)["breast"], 350, 100)
+            baked = self.apply(rig.pose(t, samples=None, springs=False, smooth=False)["breast"], 350, 100)
+            self.assertPoint(live, baked, delta=0.5)
+            live_moved = live_moved or abs(live[0] - 350) > 1
+        self.assertTrue(live_moved)
+        now[0] += 30.0                                                    # a load: the clock jumped
+        live = self.apply(rig.pose(t + 0.3, samples=None)["breast"], 350, 100)
+        baked = self.apply(rig.pose(t + 0.3, samples=None, springs=False, smooth=False)["breast"], 350, 100)
+        self.assertPoint(live, baked, delta=0.5)
+
+    def test_spring_lag_follows_later(self):
+        # a spring with a lag chases the chest as it was a moment ago; its offset is from where the chest is now
+        k, rig, now, times = self.spring_rig(lag=0.05)
+        k["persistent"].scmk_g_quality = "extreme"
+        t = 0.0
+        for i in range(4 * 48):
+            now[0] += 1 / 60.0
+            t += 1 / 60.0
+            live = self.apply(rig.pose(t, samples=None)["breast"], 350, 100)
+            if i >= 3 * 48:
+                baked = self.apply(rig.pose(t, samples=None, springs=False, smooth=False)["breast"], 350, 100)
+                self.assertPoint(live, baked, delta=0.5)
+
+    def test_spring_reacts_to_speed(self):
+        # the spring runs on real time: the stroke twice as fast, the breast lags further behind than its keys
+        k, rig, now, times = self.spring_rig()
+        k["persistent"].scmk_g_quality = "extreme"
+        t, worst = 0.0, 0.0
+        for i in range(6 * 48):
+            now[0] += 1 / 60.0
+            t += 2 / 60.0                                                 # speed 200%
+            live = self.apply(rig.pose(t, samples=None)["breast"], 350, 100)
+            if i > 3 * 48:
+                baked = self.apply(rig.pose(t, samples=None, springs=False, smooth=False)["breast"], 350, 100)
+                worst = max(worst, abs(live[0] - baked[0]))
+        self.assertGreater(worst, 1.0)
+
+    def test_springs_off_below_extreme(self):
+        k, rig, now, times = self.spring_rig()
+        k["persistent"].scmk_g_quality = "high"
+        for i in range(30):
+            now[0] += 1 / 60.0
+            got = rig.pose(i / 60.0, samples=None)["breast"]
+            want = rig.pose(i / 60.0, samples=None, springs=False, smooth=False)["breast"]
+            for a, b in zip(got, want):
+                self.assertAlmostEqual(a, b, places=9)
+
+    def test_bad_springs_give_none(self):
+        k, rig, now, times = self.spring_rig()
+        skin = json.loads(json.dumps(dict(self.SKIN, skin={"root": [200, 100, 30], "hand": [350, 100, 30]})))
+        for bad in ({"hand": {"follow": "tail", "k": 180, "c": 11, "scale": [1, 1]}},
+                    {"tail": {"follow": "arm", "k": 180, "c": 11, "scale": [1, 1]}},
+                    {"hand": {"follow": "arm", "k": -1, "c": 11, "scale": [1, 1]}},
+                    {"hand": {"follow": "arm", "k": 180, "c": 11, "scale": [1]}},
+                    ["hand"]):
+            with self.subTest(bad=bad):
+                self.assertIsNone(self.rig(skin=dict(skin, springs=bad))[1])
+
+    def test_catmull_rom_passes_keys(self):
+        # Extreme's smooth keys: a curve through every key (the key itself at its time), not straight between
+        k, rig = self.rig()
+        exact = {t: rig.pose(t, samples=None, smooth=False) for t in (0.0, 1.0, 1.999)}
+        k["persistent"].scmk_g_quality = "extreme"
+        for t in (0.0, 1.0):
+            for bone in ("root", "arm", "hand"):
+                for got, want in zip(rig.pose(t, samples=None)[bone], exact[t][bone]):
+                    self.assertAlmostEqual(got, want, places=6)
+        linear = self.apply(rig.pose(0.5, samples=None, smooth=False)["root"], 200, 100)
+        curved = self.apply(rig.pose(0.5, samples=None)["root"], 200, 100)
+        self.assertPoint(linear, (205, 100))
+        self.assertGreater(abs(curved[0] - linear[0]), 0.3)
+        # a stepped key stays stepped
+        self.assertEqual(rig.pose(0.9, samples=None)["hand"], rig.pose(0.9, samples=None)["arm"])
 
     def test_layer_falls_back_without_mesh_api(self):
         # a Ren'Py whose mesh internals differ: the layer draws through a Model, as 0.8 did, with the same numbers
