@@ -20,6 +20,8 @@
 ## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels (a fourth number, the bone's strength, 1 if left out: 40 makes the points near it follow it almost alone, as a head must), the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `springs` {bone: {"follow": bone, "k": stiffness, "c": damping, "scale": [x, y], "lag": seconds}} for secondary motion: at Extreme the bone swings live on a damped spring behind the sideways move of the bone it follows (its keys below Extreme; make the keys with the same spring), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
 ## api: Rig.pose(t, anim=None, amount=1.0, samples=240, smooth=None, springs=None) -> dict
 ## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives. `smooth`: curves through the keys instead of straight lines; `springs`: the skin's live springs; both as the quality tier says (Extreme) when not given.
+## api: Rig.pose_mix(parts, amount=1.0, samples=240, smooth=None) -> dict
+## Several animations at once, `parts` = `[(anim, t), ...]` (each its own time, looping): each one's moves from the setup pose (translate, rotate) added up, then one pose, as `pose` gives it. Two animations keying different bones move both; two keying one bone add up. No springs in a mix. Since 0.9.15.
 ## api: Rig.at(pose, x, y) -> (x, y)
 ## Where the picture's point (x, y) is in `pose`, weighted as the graphics card does: to put something on a spot of the bent picture.
 ## api: Rig.displayable(picture, parts=None, overlays=None, clock=None, hold=None, anim=None, extra=None, fallback=None, amount=1.0, redraw=None) -> displayable
@@ -455,6 +457,36 @@ init -880 python:
                 for bone, (dx, dy) in self._spring_offsets(t, anim, amount, samples, smooth, locs).items():
                     x, y, rot = self._setup[bone]
                     locs[bone] = (x + dx, y + dy, locs[bone][2])
+            world = self._worlds(locs)
+            out = {}
+            for n in self.bones:
+                out[n] = _scmk_rig_mul(self._C, _scmk_rig_mul(world[n], self._post[n]))
+            self._last = (key, out)
+            return out
+
+        def pose_mix(self, parts, amount=1.0, samples=240, smooth=None):
+            # several animations at once (parts: [(anim, t)], each its own time): each one's moves from the setup
+            # pose (translate, rotate) added up, then one pose. No springs in a mix. The last pose is kept, as pose's.
+            if smooth is None:
+                smooth = _scmk_motion_knobs_now()["smooth_keys"]
+            norm = []
+            for anim, t in parts:
+                if anim not in self.anims:
+                    raise ValueError("the rig has no animation {}".format(anim))
+                end = self.durations[anim]
+                norm.append((anim, (t % end) if end > 0 else 0.0))
+            key = ("mix", tuple((a, round(t, 4)) for a, t in norm), amount, samples, bool(smooth))
+            if self._last[0] == key:
+                return self._last[1]
+            self.pose_calls += 1
+            locs = dict(self._setup)
+            for anim, t in norm:
+                part = self._locals(t, anim, amount, samples, smooth)
+                for n in self.bones:
+                    x, y, rot = locs[n]
+                    px, py, pr = part[n]
+                    sx, sy, sr = self._setup[n]
+                    locs[n] = (x + px - sx, y + py - sy, rot + pr - sr)
             world = self._worlds(locs)
             out = {}
             for n in self.bones:

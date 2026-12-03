@@ -3496,6 +3496,29 @@ class Rig(unittest.TestCase):
         self.assertAlmostEqual(got[0], want[0], delta=delta)
         self.assertAlmostEqual(got[1], want[1], delta=delta)
 
+    def test_pose_mix_adds_moves(self):
+        # several animations at once (0.9.15): each one's moves from the setup pose added up, then one pose. Two that
+        # key different bones give what one animation with both sets of keys gives; two moving one bone add up
+        sk = json.loads(json.dumps(self.SKELETON))
+        a = {"root": {"translate": [{"time": 0, "x": 0}, {"time": 1, "x": 3}, {"time": 2, "x": 0}]}}
+        b = {"arm": {"rotate": [{"time": 0, "value": 0}, {"time": 1, "value": 90}, {"time": 2, "value": 0}]}}
+        c = {"root": {"translate": [{"time": 0, "x": 0}, {"time": 1, "x": 4}, {"time": 2, "x": 0}]}}
+        sk["animations"] = {"a": {"bones": a}, "b": {"bones": b}, "c": {"bones": c},
+                            "ab": {"bones": dict(a, **b)}}
+        k, rig = self.rig(skeleton=sk)
+        mix, one = rig.pose_mix, rig.pose
+        self.assertEqual(mix([("a", 0.5)], samples=None, smooth=False), one(0.5, "a", samples=None, smooth=False))
+        both = mix([("a", 1.0), ("b", 1.0)], samples=None, smooth=False)
+        whole = one(1.0, "ab", samples=None, smooth=False)
+        for bone in ("root", "arm", "hand"):
+            for got, want in zip(both[bone], whole[bone]):
+                self.assertAlmostEqual(got, want, places=6, msg=bone)
+        rest = one(0.0, "a", samples=None, smooth=False)["root"]
+        added = mix([("a", 1.0), ("c", 1.0)], samples=None, smooth=False)["root"]
+        self.assertPoint(self.apply(added, 0, 0), (self.apply(rest, 0, 0)[0] + 7, self.apply(rest, 0, 0)[1]))
+        with self.assertRaises(ValueError):
+            mix([("nope", 0.0)])
+
     def test_setup_pose_at_zero(self):
         k, rig = self.rig()
         self.assertIsNotNone(rig)
@@ -4075,14 +4098,15 @@ class RigScene(unittest.TestCase):
                 "images/scenes/x/body.png", "img/x/his.webp", "img/x/clip.webp", "rig/fold.png",
                 "img/x/static.webp")
 
-    def scene_kit(self, scene=None, drop=(), raw_scene=None, **kw):
+    def scene_kit(self, scene=None, drop=(), raw_scene=None, extra=None, **kw):
         raw = {p: b"" for p in self.PICTURES if p not in drop}
+        raw.update(extra or {})
         raw["rig/scene.json"] = raw_scene if raw_scene is not None else json.dumps(scene or self.SCENE).encode("utf-8")
         k, motion = self.kit(raw=raw, skin=kw.pop("skin", self.SKIN), **kw)
         return k, motion, k["scmk"].register("SceneTest")
 
-    def load_scene(self, scene=None, drop=(), raw_scene=None, skin=None, skeleton=None, **kw):
-        k, motion, m = self.scene_kit(scene, drop, raw_scene, skin=skin or self.SKIN, skeleton=skeleton)
+    def load_scene(self, scene=None, drop=(), raw_scene=None, skin=None, skeleton=None, extra=None, **kw):
+        k, motion, m = self.scene_kit(scene, drop, raw_scene, extra=extra, skin=skin or self.SKIN, skeleton=skeleton)
         return k, m, motion.rig_scene("rig/scene.json", mod=m, apply=False, **kw)
 
     def ready(self, quality="high", **kw):
@@ -4135,6 +4159,8 @@ class RigScene(unittest.TestCase):
              "pace"),
             ("pace 1.5", dict(scene=self.scene(lambda sc: sc.__setitem__("anims", [{"anim": "move", "pace": 1.5}]))),
              "pace"),
+            ("mix a word", dict(scene=self.scene(lambda sc: sc.__setitem__(
+                "anims", [{"anim": "move", "mix": "yes"}, {"anim": "move"}]))), "mix"),
             ("no such bone", dict(scene=self.scene(layer3({"ride": "tail"}))), "tail"),
             ("no such picture", dict(scene=self.scene(layer3({"skin": "nope"}))), "nope"),
             ("no such knob", dict(scene=self.scene(layer3({"ride": "arm", "tier": "sparkle"}))), "sparkle"),
@@ -4466,6 +4492,109 @@ class RigScene(unittest.TestCase):
         self.assertEqual(s.anim_now(), "other")
         self.assertEqual(s.pose_now(), s.rig.pose(0.0, "other", 1.0, samples=240))
         self.assertNotEqual(s.pose_now()["root"], s.rig.pose(0.0, "move", 1.0, samples=240)["root"])
+
+    def test_anims_mix(self):
+        # 0.9.15: "mix" entries whose condition holds are added on top of the first plain entry that holds, each at
+        # its own pace; held, each part at its own deepest moment (frozen) or at rest
+        def change(s):
+            s["anims"] = [{"when": {"store": "current_scene.hole", "is": "b"}, "anim": "other", "mix": True},
+                          {"when": {"store": "current_scene.mix2", "is": True}, "anim": "other", "mix": True,
+                           "pace": 2},
+                          {"anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=self.TWO_ANIMS)
+        s.clock, s.offset = types.SimpleNamespace(phase=lambda: 0.25), 0.0
+        cs = k["store"].current_scene
+        cs.hole, cs.mix2 = "a", False
+        self.assertEqual(s.anims_now(), [("move", 1)])
+        self.assertEqual(s.pose_now(), s.rig.pose(0.25 * s.rig.durations["move"], "move", 1.0, samples=240))
+        cs.hole = "b"
+        self.next_frame(k)
+        self.assertEqual(s.anims_now(), [("move", 1), ("other", 1)])
+        d = s.rig.durations
+        self.assertEqual(s.pose_now(), s.rig.pose_mix([("move", 0.25 * d["move"]), ("other", 0.25 * d["other"])],
+                                                      1.0, samples=240))
+        self.assertEqual(s.anim_now(), "move")                           # the frames follow the base
+        k["store"].X_RUN, k["store"].X_FREEZE = False, 1.0
+        self.next_frame(k)
+        self.assertEqual(s.pose_now(), s.rig.pose_mix([("move", s.deep_of("move")), ("other", s.deep_of("other"))],
+                                                      1.0, samples=240))
+
+    # ---- rigs inside a scene (0.9.15): a tongue on a skin of its own ------------------------------------------------
+    TONGUE_SKELETON = {
+        "skeleton": {"spine": "4.1.00"},
+        "bones": [{"name": "root"}, {"name": "tip", "parent": "root", "x": 40}],
+        "animations": {"lick": {"bones": {
+            "tip": {"translate": [{"time": 0, "y": 0}, {"time": 1, "y": 10}, {"time": 2, "y": 0}]}}}},
+    }
+    TONGUE_SKIN = {"size": [400, 200], "root_floor": 0.001, "skin": {"root": [200, 100, 30], "tip": [240, 100, 30]}}
+
+    def tongue_scene(self, draw=None, needs=None, rigs=None):
+        def change(s):
+            s["rigs"] = rigs if rigs is not None else {
+                "tongue": {"skeleton": "tongue/skeleton.json", "skin": "tongue/skin.json", "anim": "lick"}}
+            s["pictures"]["t"] = {"file": "img/x/his.webp"}
+            s["layers"][3]["draw"] = draw or {"rig": "tongue", "picture": "t", "ride": "arm"}
+            if needs is not None:
+                s["needs"]["rigs"] = needs
+        return self.scene(change)
+
+    def tongue_files(self, drop=()):
+        files = {"rig/tongue/skeleton.json": json.dumps(self.TONGUE_SKELETON).encode("utf-8"),
+                 "rig/tongue/skin.json": json.dumps(self.TONGUE_SKIN).encode("utf-8")}
+        return {p: v for p, v in files.items() if p not in drop}
+
+    def test_subrig_bends_its_picture(self):
+        # a draw {"rig": name, "picture": ..., "ride": bone}: the picture bent by that rig's own skin, posed by its own
+        # animation at the scene's clock ("offset" strokes on), riding the main rig's bone; held, held too
+        k, m, s = self.ready(scene=self.tongue_scene(), extra=self.tongue_files())
+        self.assertIsNotNone(s, self.log(k))
+        sub = s.subrigs["tongue"]
+        s.clock, s.offset = types.SimpleNamespace(phase=lambda: 0.25), 0.0
+        k["store"].current_scene.hand = "x"
+        shown = s.wrap(3, "game hand").fn(0, 0)[0]
+        self.assertIsInstance(shown, FakeTransform)                     # riding the main rig's "arm"
+        self.assertIsInstance(shown.child, k["SCMKRigLayer"])           # bent by the tongue's own skin
+        shown.function(shown, 0.0, 0.0)
+        self.assertEqual(shown.matrixtransform, s.rig.matrix(s.pose_now()["arm"]))
+        d = sub.durations["lick"]
+        self.assertEqual(s.subpose_now("tongue"), sub.pose(0.25 * d, "lick", 1.0, samples=240))
+        self.assertEqual(s.subpose_now("tongue", 0.35), sub.pose(0.6 * d, "lick", 1.0, samples=240))
+        k["store"].X_RUN, k["store"].X_FREEZE = False, 1.0
+        self.next_frame(k)
+        self.assertEqual(s.subpose_now("tongue"), sub.pose(sub.deep, "lick", 1.0, samples=240))
+
+    def test_picture_at(self):
+        # 0.9.15: a picture smaller than the rig's, placed at "at" (a man's head, a tongue); a wrong "at" refuses
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc["pictures"].__setitem__(
+            "small", {"file": "img/x/his.webp", "at": [30, 40]})))
+        d = s._picture("small", lambda: None)
+        self.assertEqual((d.xysize, d.children[0].pos), ((400, 200), (30, 40)))
+        k, m, s = self.load_scene(scene=self.scene(lambda sc: sc["pictures"].__setitem__(
+            "small", {"file": "img/x/his.webp", "at": [30]})))
+        self.assertIsNone(s)
+        self.assertIn('"at" is [x, y]', self.log(k))
+
+    def test_subrig_checked(self):
+        # a scene's own rig is checked when it loads: its files, a draw naming one it hasn't, "needs" "rigs"
+        cases = [
+            ("no skeleton", dict(scene=self.tongue_scene(), extra=self.tongue_files(drop=("rig/tongue/skeleton.json",))),
+             "tongue/skeleton.json"),
+            ("unknown rig", dict(scene=self.tongue_scene(draw={"rig": "nope", "picture": "t"}), extra=self.tongue_files()),
+             "nope"),
+            ("needs a rig", dict(scene=self.tongue_scene(needs=["tongue", "lips_rig"]), extra=self.tongue_files()),
+             "lips_rig"),
+            ("no such animation", dict(scene=self.tongue_scene(rigs={"tongue": {
+                "skeleton": "tongue/skeleton.json", "skin": "tongue/skin.json", "anim": "kiss"}}),
+                extra=self.tongue_files()), "kiss"),
+            # 0.9.15's review: a scene's own rig made on a smaller picture would be drawn at the screen's top left
+            ("another size", dict(scene=self.tongue_scene(), extra=dict(self.tongue_files(), **{
+                "rig/tongue/skin.json": json.dumps(dict(self.TONGUE_SKIN, size=[100, 50])).encode("utf-8")})),
+             "its picture is 100x50, the scene's is 400x200"),
+        ]
+        for name, kw, said in cases:
+            k, m, s = self.load_scene(**kw)
+            self.assertIsNone(s, name)
+            self.assertIn(said, self.log(k), name)
 
     # ---- baked frames on a rig, and a draw's own condition (Task 26) -----------------------------------------------
     def frames_scene(self, draw):

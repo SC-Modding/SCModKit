@@ -20,7 +20,7 @@
 # the mod's log; the player sees a short notice, and that mod stays off.
 #
 # The checker (scmk_json_check) is plain Python with no Ren'Py in it, so the
-# Mod Maker app and the self-tests use the very same one.
+# in-game Mod Maker, SC Mod Studio and the self-tests use the very same one.
 
 ## api-section: Data mods (scmk.json)
 ## api: scmk.json_check(text, known_events=None, known_statuses=None) -> (data, errors)

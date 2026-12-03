@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.15 (2026-12-04, no download)
+What Battle: Breast Sucking needed (SC Motion 0.2.8): several animations at once, and small rigs inside a scene.
+
+**For modders**
+- Rig scenes (API.md, "Rig scenes"):
+  - an `"anims"` entry with `"mix": true` is added on top of the animation picked while its own condition holds:
+    several parts of a scene moving at once, each its own animation, their moves added up where they share a bone. A
+    held pose holds each part at its own deepest moment, or at rest. `Rig.pose_mix(parts, ...)`, and
+    `SCMKRigScene.anims_now()`;
+  - `"rigs"`: small rigs of the scene's own (their own bones, skin and animation, files in its folder), and a draw
+    `{"rig": name, "picture": ..., "ride": bone, "offset": strokes}` that bends a picture with one of them, posed at
+    the scene's clock and riding a bone of the main rig: a tongue that licks on a skin of its own. Each is made on a
+    picture the size of the scene's; one of another size is refused when the scene loads. `"needs"` checks
+    them by name;
+  - a picture smaller than the rig's takes `"at": [x, y]`.
+- Battle: Breast Sucking was rigged in SC Mod Studio: the main rig and each tongue's own rig, made in its window like
+  any rig; only `scene.json` by hand. The Studio's canvas can't zoom in, so a small rig (a tongue) is tiny on it: for
+  its next steps.
+- The comment in `scmk_70_datamods.rpy` names SC Mod Studio.
+- Tests: 257 (mixed animations, rigs inside a scene, a picture's "at").
+
 ## 0.9.14 (2026-12-03, no download)
 Battle: Titjob on a skeleton (SC Motion 0.2.7), the first scene rigged in SC Mod Studio. The kit needed nothing new
 for it.

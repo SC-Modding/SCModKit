@@ -428,6 +428,36 @@ class SCMKRig(object):
         self._last = (key, out)
         return out
 
+    def pose_mix(self, parts, amount=1.0, samples=240, smooth=None):
+        # several animations at once (parts: [(anim, t)], each its own time): each one's moves from the setup
+        # pose (translate, rotate) added up, then one pose. No springs in a mix. The last pose is kept, as pose's.
+        if smooth is None:
+            smooth = _scmk_motion_knobs_now()["smooth_keys"]
+        norm = []
+        for anim, t in parts:
+            if anim not in self.anims:
+                raise ValueError("the rig has no animation {}".format(anim))
+            end = self.durations[anim]
+            norm.append((anim, (t % end) if end > 0 else 0.0))
+        key = ("mix", tuple((a, round(t, 4)) for a, t in norm), amount, samples, bool(smooth))
+        if self._last[0] == key:
+            return self._last[1]
+        self.pose_calls += 1
+        locs = dict(self._setup)
+        for anim, t in norm:
+            part = self._locals(t, anim, amount, samples, smooth)
+            for n in self.bones:
+                x, y, rot = locs[n]
+                px, py, pr = part[n]
+                sx, sy, sr = self._setup[n]
+                locs[n] = (x + px - sx, y + py - sy, rot + pr - sr)
+        world = self._worlds(locs)
+        out = {}
+        for n in self.bones:
+            out[n] = _scmk_rig_mul(self._C, _scmk_rig_mul(world[n], self._post[n]))
+        self._last = (key, out)
+        return out
+
     def drawn_skin(self, tier=None):
         # the skin's bones drawn at a quality tier (now if not given): the "detail" bones left out where the
         # tier says so, then, over its bone count, the detail bones first and the last ones next; the first
