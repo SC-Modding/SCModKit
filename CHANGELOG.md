@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.14 (2026-12-03, no download)
+Battle: Titjob on a skeleton (SC Motion 0.2.7), the first scene rigged in SC Mod Studio. The kit needed nothing new
+for it.
+
+**For players**
+- The skills help in the game's Mod Maker (all six languages) points to SC Mod Studio, which replaced the desktop Mod
+  Maker in 0.9.13.
+
+**For modders**
+- Battle: Titjob's rig was made in SC Mod Studio 0.6.0, through its window:
+  - the bones, reach circles and pinned edge on the game's own picture;
+  - two animations made with generators;
+  - the mouth's two masks as polygons along her lips' outline.
+  Only `scene.json` was written by hand (the Studio has no form for it yet). What it uses was already there: a cut of
+  a picture bent by the skin, baked frames by the stroke's depth, masks, and a cum layer shown by a store value
+  (`hero.cum.hand`).
+- Found on the way, for SC Mod Studio's next steps:
+  - its Mask tool draws over the rig's own picture only, so a mask for another picture (a mouth drawn on its own
+    layer) has to be placed by its coordinates;
+  - on a large picture, a polygon point clicked close to another picks that one up, and the canvas can't zoom in.
+- Tests: 252 (the skills help names SC Mod Studio in every language).
+
 ## 0.9.13 (2026-12-03, test build)
 SC Mod Studio 0.6.0: the Rigs section's masks, import and export, and rigs with a rotation. Its preview matches the
 kit's own drawing of the same rig, checked against a screenshot of the game.

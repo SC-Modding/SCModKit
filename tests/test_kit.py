@@ -832,6 +832,14 @@ class Texts(unittest.TestCase):
                 self.assertEqual(set(re.findall(r"{(\w+)}", value)), set(re.findall(r"{(\w+)}", texts["en"][key])),
                                  "{} {}".format(lang, key))
 
+    def test_game_texts_name_the_studio(self):
+        # the in-game skills help points to the desktop app, which is SC Mod Studio since 0.9.13
+        texts = load_kit()["SCMK_TEXTS_BUILTIN"]
+        self.assertEqual(len(texts), 6)
+        for lang, d in texts.items():
+            self.assertIn("SC Mod Studio", d["mk_skills_help"], lang)
+            self.assertNotIn("Mod Maker", d["mk_skills_help"], lang)
+
 
 class DataMods(unittest.TestCase):
     def setUp(self):

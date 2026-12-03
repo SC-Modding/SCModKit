@@ -22,7 +22,7 @@
 # - Skills and statuses: the mod's skills and statuses in one line each, what
 #   the checker says about them, and a short form for a new skill (name, menu,
 #   cost, one change to the enemy or to her, a wait of N turns). Every field is
-#   in the desktop Mod Maker; both make entries with the same functions
+#   in SC Mod Studio, the desktop app; both make entries with the same functions
 #   (scmk_form_skill, in scmk_70_datamods.rpy).
 # - Check my mods: every scmk.json checked, mistakes in plain words.
 #
