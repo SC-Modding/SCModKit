@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.13 (2026-12-03, no download)
+## 0.9.13 (2026-12-03, test build)
 SC Mod Studio 0.6.0: the Rigs section's masks, import and export, and rigs with a rotation. Its preview matches the
 kit's own drawing of the same rig, checked against a screenshot of the game.
 
