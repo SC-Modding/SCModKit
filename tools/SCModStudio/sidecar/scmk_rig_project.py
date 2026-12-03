@@ -12,6 +12,9 @@ in isn't written. The kit's own checks (kitmath, the game's code) say what the g
     new_rig(folder, picture, size)
     preview_rig(folder, model) -> what the kit would play after a save (written nowhere)
 
+The model's "motion" holds the animations (their length, keys in the picture's terms, and, for those made with
+generators, their recipe: scmk_rig_motion.py), kept in motion.json beside the rig; the kit ignores that file.
+
 A model the files can't take raises ValueError with a plain message. Nothing here reads or writes a picture.
 """
 import io
@@ -26,6 +29,8 @@ _SCRIG = os.path.join(core.BASE, "tools", "SCRig")
 if os.path.isdir(_SCRIG) and _SCRIG not in sys.path:
     sys.path.insert(0, _SCRIG)
 from scrig_core import rigfile  # noqa: E402
+
+import scmk_rig_motion as motion  # noqa: E402
 
 NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
 SIDES = ("left", "right", "top", "bottom")
@@ -92,6 +97,19 @@ class _Rig(object):
         self.by = {b["name"]: b for b in bones}
         self.pivots = self._pivots()
         self.used = self._used()
+        mp = os.path.join(self.folder, "motion.json")
+        self.motion_file, self.motion_end, notes = None, "\n", []
+        self.motion_aside = False            # a motion.json the Studio can't read: it's never written over unasked
+        if os.path.isfile(mp):
+            try:
+                self.motion_file, end = _load(mp)
+                self.motion_end = end or "\n"
+            except ValueError as e:
+                notes.append("{}: it's left aside".format(e))
+                self.motion_aside = True
+        self.anim_used = self._anim_used()
+        self.motion = self._motion(notes)
+        self.built_recipes = None
 
     def _pivots(self):
         # each bone's pivot on the picture: its parents' offsets added up (y flipped), the first against the centre;
@@ -144,6 +162,64 @@ class _Rig(object):
                 used[n].append("detail")
         return used
 
+    def _anim_used(self):
+        # the animations scene.json names ("anim", and each of "anims"): they can't go
+        names = set()
+        if isinstance(self.scene.get("anim"), str):
+            names.add(self.scene["anim"])
+        for e in self.scene.get("anims") or []:
+            if isinstance(e, dict) and isinstance(e.get("anim"), str):
+                names.add(e["anim"])
+        return names
+
+    def _motion(self, notes):
+        # the model's motion: each animation as the keys table and the generator panel show it; motion.json's recipes
+        # checked against the skeleton (what it names that isn't there is left out, with a note)
+        anims = self.sk.get("animations") if isinstance(self.sk.get("animations"), dict) else {}
+        recipes = {}
+        raw = self.motion_file
+        if raw is not None:
+            ra = raw.get("animations") if isinstance(raw, dict) else None
+            if not isinstance(ra, dict) or raw.get("format") != 1:
+                notes.append('motion.json isn\'t {"format": 1, "animations": {...}}: it\'s left aside')
+                self.motion_aside = True
+                ra = {}
+            for name, r in ra.items():
+                if name not in anims:
+                    notes.append('motion.json: there is no animation "{}"'.format(name))
+                    continue
+                bones = r.get("bones") if isinstance(r, dict) and isinstance(r.get("bones"), dict) else {}
+                per = r.get("per_stroke", 16) if isinstance(r, dict) else 16
+                if not (isinstance(per, int) and not isinstance(per, bool) and 2 <= per <= 120):
+                    notes.append("motion.json, {}: keys a stroke is a whole number, 2 to 120: its keys are edited by "
+                                 "hand".format(name))
+                    continue
+                keep = {}
+                for b, chans in bones.items():
+                    if b not in self.by:
+                        notes.append('motion.json: bone "{}" isn\'t in the rig: its moves are left out'.format(b))
+                        continue
+                    keep[b] = chans
+                try:
+                    baked = motion.bake_recipe(keep, motion.duration(anims[name]), per)
+                except Exception as e:                       # a recipe the bake can't take: keys by hand, said why
+                    notes.append("motion.json, {}: {}: its keys are edited by hand".format(name, e))
+                    continue
+                if baked != anims[name]:
+                    notes.append("{}: its keys aren't what its generators make (changed outside the Studio); "
+                                 "changing its generators bakes them again".format(name))
+                recipes[name] = (keep, per)
+        out = []
+        for name, a in anims.items():
+            rec = recipes.get(name)
+            length = _clean(motion.duration(a))
+            if rec and not length > 0:
+                length = 0.8                                 # generators with nothing moving yet: a stroke to start
+            out.append({"name": name, "length": length, "made": "generators" if rec else "keys",
+                        "per_stroke": rec[1] if rec else None, "used": ["scene.json"] if name in self.anim_used else [],
+                        "keys": motion.to_picture(a), "generators": rec[0] if rec else None})
+        return {"animations": out, "notes": notes}
+
     def locked(self):
         turned = [n for n, b in self.by.items() if _num(b.get("rotation", 0)) and b.get("rotation", 0) != 0]
         if turned:
@@ -164,7 +240,8 @@ class _Rig(object):
                 "bones": [{"name": n, "parent": b.get("parent"), "px": _clean(self.pivots[n][0]),
                            "py": _clean(self.pivots[n][1]), "used": list(self.used[n])} for n, b in self.by.items()],
                 "skin": circles, "root_floor": floor if _num(floor) else None,
-                "pin": {k: v for k, v in pin.items() if k in SIDES and _num(v)}, "locked": self.locked()}
+                "pin": {k: v for k, v in pin.items() if k in SIDES and _num(v)}, "locked": self.locked(),
+                "motion": json.loads(json.dumps(self.motion))}
 
     def picture(self):
         sp = os.path.join(self.folder, "studio.json")
@@ -253,7 +330,74 @@ class _Rig(object):
                         e[k] = v
                 out.append(e)
             sk["bones"] = out
+        anims = self._build_animations(model, set(names))
+        if anims is not self.sk.get("animations"):
+            sk["animations"] = anims
         return sk, self._build_skin(model, set(names))
+
+    def _build_animations(self, model, names):
+        # the model's motion as skeleton.json's animations: an animation the model didn't change keeps its dict; a
+        # generator one whose recipe, length or keys a stroke changed is baked again; keys by hand are written as they
+        # are, each number the file had kept as its text. The recipes made go to built_recipes (for motion.json).
+        orig = self.sk.get("animations") if isinstance(self.sk.get("animations"), dict) else {}
+        mot = model.get("motion")
+        if mot is None:
+            return self.sk.get("animations")
+        anims = mot.get("animations") if isinstance(mot, dict) else None
+        if not isinstance(anims, list):
+            raise ValueError("the motion's animations are a list")
+        if not anims:
+            raise ValueError("a rig needs at least one animation")
+        view = {a["name"]: a for a in self.motion["animations"]}
+        out, recipes = {}, {}
+        for a in anims:
+            name = a.get("name") if isinstance(a, dict) else None
+            if not isinstance(name, str) or not name:
+                raise ValueError("an animation needs a name")
+            if name in out:
+                raise ValueError('two animations are called "{}"'.format(name))
+            if name not in orig and not NAME.match(name):
+                raise ValueError('"{}" can\'t be an animation\'s name: a to z, 0 to 9 and _, starting with a '
+                                 'letter'.format(name))
+            made = a.get("made")
+            if made not in ("generators", "keys"):
+                raise ValueError('animation "{}" is made with "generators" or "keys"'.format(name))
+            moved = a.get("generators") if made == "generators" else a.get("keys")
+            if not isinstance(moved, dict):
+                raise ValueError('animation "{}": its {} are {{bone: ...}}'.format(name, made))
+            for b in moved:
+                if b not in names:
+                    raise ValueError('animation "{}" moves bone "{}", which this rig doesn\'t have'.format(name, b))
+            v = view.get(name)
+            if made == "generators":
+                length, per = a.get("length"), a.get("per_stroke")
+                if (v is not None and v["made"] == "generators" and name in orig and _same(length, v["length"]) and
+                        per == v["per_stroke"] and _same(moved, v["generators"])):
+                    recipes[name] = {"per_stroke": per, "bones": moved}
+                    out[name] = orig[name]                   # as it was: kept, whatever its length reads
+                    continue
+                if not (_num(length) and 0.05 <= length <= 30):
+                    raise ValueError('animation "{}": its length is 0.05 to 30 seconds'.format(name))
+                if not (isinstance(per, int) and not isinstance(per, bool) and 2 <= per <= 120):
+                    raise ValueError('animation "{}": keys a stroke is a whole number, 2 to 120'.format(name))
+                for b, chans in moved.items():
+                    if not isinstance(chans, dict):
+                        raise ValueError("{}: its moves are {{\"x\": [...], \"y\": [...], \"turn\": [...]}}".format(b))
+                recipes[name] = {"per_stroke": per, "bones": moved}
+                baked = motion.bake_recipe(moved, length, per)
+                out[name] = orig[name] if name in orig and baked == orig[name] else baked
+            elif v is not None and v["made"] == "keys" and name in orig and _same(moved, v["keys"]):
+                out[name] = orig[name]                       # its keys as opened: the file's, untouched
+            else:
+                built = motion.from_picture(moved, orig.get(name))
+                out[name] = orig[name] if name in orig and built == orig[name] else built
+        for name in orig:
+            if name not in out and name in self.anim_used:
+                raise ValueError('animation "{}" can\'t go: scene.json names it'.format(name))
+        self.built_recipes = recipes
+        if list(out) == list(orig) and all(out[n] is orig[n] for n in out):
+            return self.sk.get("animations")
+        return out
 
     def _build_skin(self, model, names):
         old = self.skin.get("skin") if isinstance(self.skin.get("skin"), dict) else {}
@@ -299,6 +443,29 @@ class _Rig(object):
             ordered = {k: _clean(pin[k]) for k in (list(oldpin or {}) + list(SIDES)) if k in pin}
             skin = _put_after(skin, "pin", ordered, "root_floor" if "root_floor" in skin else "skin")
         return skin
+
+
+def _same(a, b):
+    # JSON values the same, numbers within 1e-6 (the window's JSON turns 2.0 into 2)
+    if isinstance(a, dict) and isinstance(b, dict):
+        return list(a) == list(b) and all(_same(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b))
+    if _num(a) and _num(b):
+        return _close(a, b)
+    return a == b
+
+
+def _kept(new, old):
+    # new JSON with each number old has in the same place, and the same within 1e-6, kept as old wrote it (the
+    # window's JSON turns 10.0 into 10): a recipe changed and changed back writes the same text
+    if isinstance(new, dict) and isinstance(old, dict):
+        return {k: _kept(v, old.get(k)) for k, v in new.items()}
+    if isinstance(new, list) and isinstance(old, list):
+        return [_kept(v, old[i] if i < len(old) else None) for i, v in enumerate(new)]
+    if _num(new) and _num(old) and _close(new, old):
+        return old
+    return new
 
 
 def _same_number(a, b):
@@ -369,6 +536,11 @@ def save_rig(folder, model, picture=None):
         rigfile.write_json(os.path.join(r.folder, "skin.json"), skin, r.skin_end)
     if picture is not None and picture != r.picture():
         rigfile.write_json(os.path.join(r.folder, "studio.json"), {"format": 1, "picture": picture})
+    rec = r.built_recipes
+    if rec is not None and (rec or (r.motion_file is not None and not r.motion_aside)):
+        data = _kept({"format": 1, "animations": rec}, r.motion_file)
+        if not (isinstance(r.motion_file, dict) and _same(data, r.motion_file)):
+            rigfile.write_json(os.path.join(r.folder, "motion.json"), data, r.motion_end)
     return {"errors": _check(sk, skin)}
 
 

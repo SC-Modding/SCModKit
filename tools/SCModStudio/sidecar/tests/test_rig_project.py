@@ -327,5 +327,266 @@ class Preview(Rigs):
         self.assertGreater(p["deep"], 0)
 
 
+class Motion(Rigs):
+    """0.9.12: the rig's motion in the model (keys by hand, or generators kept in motion.json) and back."""
+
+    def anim(self, model, name):
+        return next(a for a in model["motion"]["animations"] if a["name"] == name)
+
+    def test_six_rigs_keep_their_motion(self):
+        for key in RIGS:
+            with self.subTest(key):
+                folder = self.copy(key)
+                before = self.files(folder)
+                o = self.rp.open_rig(folder)
+                sk = json.loads(raw(folder, "skeleton.json"))
+                self.assertEqual([a["name"] for a in o["model"]["motion"]["animations"]], list(sk["animations"]))
+                self.assertTrue(all(a["made"] == "keys" for a in o["model"]["motion"]["animations"]))
+                self.rp.save_rig(folder, json.loads(json.dumps(o["model"])))
+                self.assertEqual(self.files(folder), before, key)
+                self.assertFalse(os.path.exists(os.path.join(folder, "motion.json")))
+
+    def test_one_key_edited(self):
+        folder = self.copy("robber")
+        before = json.loads(raw(folder, "skeleton.json"))
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        idle = self.anim(model, "idle")
+        bone_name = next(iter(idle["keys"]))
+        idle["keys"][bone_name]["translate"][1]["x"] += 3
+        self.rp.save_rig(folder, model)
+        after = json.loads(raw(folder, "skeleton.json"))
+        before["animations"]["idle"]["bones"][bone_name]["translate"][1]["x"] += 3
+        self.assertEqual(after, before)                                         # that key's x, nothing else
+
+    def test_length_scaled_and_back(self):
+        folder = self.copy("robber")
+        original = raw(folder, "skeleton.json")
+        for factor in (2.0, 0.5):
+            model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+            idle = self.anim(model, "idle")
+            idle["length"] *= factor
+            for track in idle["keys"].values():
+                for keys in track.values():
+                    for k in keys:
+                        k["time"] *= factor
+            self.rp.save_rig(folder, model)
+        self.assertEqual(raw(folder, "skeleton.json"), original)                 # keyed: scaled and back
+        folder = self.copy("bandit")
+        self.rp.save_rig(folder, self.with_recipe(folder))
+        original = raw(folder, "skeleton.json")
+        for length in (1.6, 0.8):
+            model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+            self.anim(model, "thrust")["length"] = length
+            self.rp.save_rig(folder, model)
+        self.assertEqual(raw(folder, "skeleton.json"), original)                 # generators: baked again, and back
+
+    def with_recipe(self, folder):
+        from test_rig_motion import bandit_recipe
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        thrust = self.anim(model, "thrust")
+        thrust.update({"made": "generators", "per_stroke": 16, "generators": bandit_recipe()})
+        return model
+
+    def test_generators_saved_and_reopened(self):
+        from test_rig_motion import bandit_recipe
+        folder = self.copy("bandit")
+        original = raw(folder, "skeleton.json")
+        self.assertEqual(self.rp.save_rig(folder, self.with_recipe(folder))["errors"], [])
+        self.assertEqual(raw(folder, "skeleton.json"), original)                 # the recipe bakes the shipped keys
+        self.assertEqual(json.loads(raw(folder, "motion.json")),
+                         {"format": 1, "animations": {"thrust": {"per_stroke": 16, "bones": bandit_recipe()}}})
+        o = self.rp.open_rig(folder)
+        thrust = self.anim(o["model"], "thrust")
+        self.assertEqual((thrust["made"], thrust["per_stroke"]), ("generators", 16))
+        self.assertEqual(thrust["generators"], bandit_recipe())
+        self.assertEqual(o["model"]["motion"]["notes"], [])
+        recipe_text = raw(folder, "motion.json")
+        for lag in (0.1, 0.08):
+            model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+            self.anim(model, "thrust")["generators"]["chest"]["x"][0]["lag"] = lag
+            self.rp.save_rig(folder, model)
+            if lag == 0.1:
+                changed = json.loads(raw(folder, "skeleton.json"))
+                self.assertNotEqual(changed["animations"]["thrust"], json.loads(original)["animations"]["thrust"])
+                changed["animations"] = json.loads(original)["animations"]
+                self.assertEqual(changed, json.loads(original))                   # only the thrust changed
+        self.assertEqual(raw(folder, "skeleton.json"), original)
+        self.assertEqual(raw(folder, "motion.json"), recipe_text)
+
+    def test_recipe_numbers_through_the_window(self):
+        # the window's JSON writes 2.0 as 2 and -0.0 as 0: a recipe changed and changed back keeps motion.json's bytes
+        def as_window(v):
+            if isinstance(v, float) and v.is_integer():
+                return int(v)
+            if isinstance(v, dict):
+                return {k: as_window(x) for k, x in v.items()}
+            if isinstance(v, list):
+                return [as_window(x) for x in v]
+            return v
+        folder = self.copy("bandit")
+        self.rp.save_rig(folder, self.with_recipe(folder))
+        recipe_text = raw(folder, "motion.json")
+        for lag in (0.05, 0.08):
+            model = as_window(self.rp.open_rig(folder)["model"])
+            self.anim(model, "thrust")["generators"]["chest"]["x"][0]["lag"] = lag
+            self.rp.save_rig(folder, model)
+        self.assertEqual(raw(folder, "motion.json"), recipe_text)
+
+    def test_recipe_out_of_step(self):
+        from test_rig_motion import bandit_recipe
+        folder = self.copy("bandit")
+        recipe = bandit_recipe()
+        recipe["ghost"] = {"x": [{"kind": "push", "amount": 3, "lag": 0}]}
+        recipe["chest"]["turn"][0]["amount"] = 9.0
+        with open(os.path.join(folder, "motion.json"), "w", encoding="utf-8") as f:
+            json.dump({"format": 1, "animations": {"thrust": {"per_stroke": 16, "bones": recipe},
+                                                   "nope": {"per_stroke": 16, "bones": {}}}}, f)
+        notes = self.rp.open_rig(folder)["model"]["motion"]["notes"]
+        self.assertIn('motion.json: bone "ghost" isn\'t in the rig: its moves are left out', notes)
+        self.assertIn('motion.json: there is no animation "nope"', notes)
+        self.assertIn("thrust: its keys aren't what its generators make (changed outside the Studio); changing its "
+                      "generators bakes them again", notes)
+        model = self.rp.open_rig(folder)["model"]
+        self.assertNotIn("ghost", self.anim(model, "thrust")["generators"])
+
+    def test_animation_rules(self):
+        folder = self.copy("robber")
+        model = self.rp.open_rig(folder)["model"]
+        model["motion"]["animations"] = [a for a in model["motion"]["animations"] if a["name"] != "idle"]
+        with self.assertRaises(ValueError) as e:
+            self.rp.save_rig(folder, model)
+        self.assertEqual(str(e.exception), 'animation "idle" can\'t go: scene.json names it')
+        new = os.path.join(self.tmp, "MyRig")
+        self.rp.new_rig(new, {"game": "images/x.png"}, [800, 600])
+        model = self.rp.open_rig(new)["model"]
+        model["motion"]["animations"] = []
+        with self.assertRaises(ValueError) as e:
+            self.rp.save_rig(new, model)
+        self.assertEqual(str(e.exception), "a rig needs at least one animation")
+        model = self.rp.open_rig(new)["model"]
+        walk = {"name": "Two words", "length": 0.8, "made": "generators", "per_stroke": 16, "used": [], "keys": {},
+                "generators": {"root": {"x": [{"kind": "push", "amount": 5, "lag": 0}]}}}
+        model["motion"]["animations"].append(walk)
+        with self.assertRaises(ValueError) as e:
+            self.rp.save_rig(new, model)
+        self.assertEqual(str(e.exception), '"Two words" can\'t be an animation\'s name: a to z, 0 to 9 and _, '
+                                           'starting with a letter')
+        walk["name"] = "walk"
+        self.assertEqual(self.rp.save_rig(new, model)["errors"], [])
+        o = self.rp.open_rig(new)["model"]
+        self.assertEqual([a["name"] for a in o["motion"]["animations"]], ["still", "walk"])
+        self.assertEqual(self.anim(o, "walk")["made"], "generators")
+        self.assertEqual(self.anim(o, "still")["length"], 0)
+
+    def test_bone_moved_only_by_unsaved_motion(self):
+        new = os.path.join(self.tmp, "MyRig")
+        self.rp.new_rig(new, {"game": "images/x.png"}, [800, 600])
+        model = self.rp.open_rig(new)["model"]
+        model["bones"].append({"name": "hip", "parent": "root", "px": 500, "py": 350, "used": []})
+        still = self.anim(model, "still")
+        still.update({"made": "generators", "length": 0.8, "per_stroke": 16,
+                      "generators": {"hip": {"x": [{"kind": "push", "amount": 25, "lag": 0}]}}})
+        model["bones"] = [b for b in model["bones"] if b["name"] != "hip"]
+        before = self.files(new)
+        with self.assertRaises(ValueError) as e:
+            self.rp.save_rig(new, model)
+        self.assertEqual(str(e.exception), 'animation "still" moves bone "hip", which this rig doesn\'t have')
+        self.assertEqual(self.files(new), before)
+
+
+class MotionReview(Rigs):
+    """0.9.12's review: what a save keeps, what a recipe or motion.json may hold."""
+
+    def anim(self, model, name):
+        return next(a for a in model["motion"]["animations"] if a["name"] == name)
+
+    def edit_json(self, folder, name, change):
+        path = os.path.join(folder, name)
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        change(data)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+
+    def test_empty_new_animation_doesnt_block_saves(self):
+        new = os.path.join(self.tmp, "MyRig")
+        self.rp.new_rig(new, {"game": "images/x.png"}, [800, 600])
+        model = self.rp.open_rig(new)["model"]
+        model["motion"]["animations"].append({"name": "walk", "length": 0.8, "made": "generators", "per_stroke": 16,
+                                              "used": [], "keys": {}, "generators": {}})
+        self.rp.save_rig(new, model)
+        model = self.rp.open_rig(new)["model"]
+        self.assertEqual(self.anim(model, "walk")["length"], 0.8)
+        model["bones"][0]["px"] += 1
+        self.assertEqual(self.rp.save_rig(new, model)["errors"], [])          # a later save isn't refused
+
+    def test_untouched_keys_keep_curves_and_omissions(self):
+        folder = self.copy("robber")
+
+        def curved(sk):
+            k = sk["animations"]["idle"]["bones"]["root"]["translate"]
+            k[1]["curve"] = [0.25, 0, 0.75, 1]
+            del k[0]["time"]
+        self.edit_json(folder, "skeleton.json", curved)
+        before = self.files(folder)
+        self.rp.save_rig(folder, json.loads(json.dumps(self.rp.open_rig(folder)["model"])))
+        self.assertEqual(self.files(folder), before)
+        # a locked rig (a rotation) with such keys: its picture can still be saved
+        self.edit_json(folder, "skeleton.json", lambda sk: sk["bones"][1].update(rotation=10))
+        o = self.rp.open_rig(folder)
+        self.assertTrue(o["model"]["locked"])
+        self.rp.save_rig(folder, o["model"], {"game": "images/x.png"})
+        self.assertEqual(json.loads(raw(folder, "studio.json"))["picture"], {"game": "images/x.png"})
+
+    def test_unstable_wobble_refused(self):
+        new = os.path.join(self.tmp, "MyRig")
+        self.rp.new_rig(new, {"game": "images/x.png"}, [800, 600])
+        for length, c in ((0.8, 700), (25, 11)):
+            model = self.rp.open_rig(new)["model"]
+            still = self.anim(model, "still")
+            still.update({"made": "generators", "length": length, "per_stroke": 16, "generators": {"root": {"x": [
+                {"kind": "wobble", "amount": 10, "lag": 0, "shift": 0, "k": 180, "c": c, "gain": 1}]}}})
+            before = self.files(new)
+            with self.assertRaises(ValueError) as e:
+                self.rp.save_rig(new, model)
+            self.assertTrue(str(e.exception).startswith("root x: this wobble's spring can't settle at a "), str(e.exception))
+            self.assertEqual(self.files(new), before)
+
+    def test_bad_per_stroke_in_motion_json(self):
+        for per in (0, 1000, True):
+            with self.subTest(per):
+                folder = self.copy("robber")
+                with open(os.path.join(folder, "motion.json"), "w", encoding="utf-8") as f:
+                    json.dump({"format": 1, "animations": {"idle": {"per_stroke": per, "bones": {"root": {}}}}}, f)
+                o = self.rp.open_rig(folder)
+                self.assertEqual(self.anim(o["model"], "idle")["made"], "keys")
+                self.assertIn("motion.json, idle: keys a stroke is a whole number, 2 to 120: its keys are edited by "
+                              "hand", o["model"]["motion"]["notes"])
+                shutil.rmtree(folder)
+
+    def test_motion_json_left_aside_is_kept(self):
+        for text in ("not json", '{"format": 2, "animations": {}}', '{"format": 1, "animations": []}'):
+            with self.subTest(text):
+                folder = self.copy("robber")
+                with open(os.path.join(folder, "motion.json"), "w", encoding="utf-8") as f:
+                    f.write(text)
+                model = self.rp.open_rig(folder)["model"]
+                self.assertTrue(any("left aside" in n for n in model["motion"]["notes"]), model["motion"]["notes"])
+                model["bones"][1]["px"] += 1
+                self.rp.save_rig(folder, model)
+                self.assertEqual(raw(folder, "motion.json").decode("utf-8"), text)       # not written over
+                shutil.rmtree(folder)
+
+    def test_broken_keys_open_with_the_kit_s_words(self):
+        folder = self.copy("robber")
+        self.edit_json(folder, "skeleton.json",
+                       lambda sk: sk["animations"]["idle"]["bones"]["root"].update(translate=[5]))
+        before = self.files(folder)
+        o = self.rp.open_rig(folder)
+        self.assertEqual(o["errors"], ["idle translate of root is not a list of keys"])
+        self.rp.save_rig(folder, json.loads(json.dumps(o["model"])))
+        self.assertEqual(self.files(folder), before)
+
+
 if __name__ == "__main__":
     unittest.main()

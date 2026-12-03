@@ -6,7 +6,7 @@ fn selftest_passes() {
     let out = Command::new(env!("CARGO_BIN_EXE_sc-mod-studio")).arg("--selftest").output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert!(lines.len() >= 10, "{}", text);
+    assert!(lines.len() >= 11, "{}", text);
     for l in &lines {
         assert!(l.ends_with(": ok"), "{}", text);
     }
@@ -17,6 +17,8 @@ fn selftest_passes() {
     assert!(lines.contains(&"rig: ok"), "{}", text);
     // its preview: the kit's own rig reads the new rig, and its shader comes back
     assert!(lines.contains(&"preview: ok"), "{}", text);
+    // its motion: a generator saved, its keys baked, the recipe given back
+    assert!(lines.contains(&"motion: ok"), "{}", text);
     assert!(out.status.success(), "{}", text);
     let file = std::env::temp_dir().join("scmk_studio_selftest.txt");
     assert_eq!(std::fs::read_to_string(file).unwrap().trim(), text.trim());

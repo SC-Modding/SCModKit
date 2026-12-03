@@ -3,7 +3,8 @@
 A desktop app for making Saintly Corruption mods, and later scenes on a rig. It will replace the Mod Maker
 (`tools/SCModMaker`); until its packaged download comes (kit 0.9.13) both are here.
 
-**0.4.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section's bones (since 0.3.0) and live preview. The files it makes are the
+**0.5.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section's bones (since 0.3.0), live preview
+(since 0.4.0) and motion. The files it makes are the
 Mod Maker's, byte for byte (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with
   mistakes too, as the Mod Maker: the game keeps such a mod off), recent mods.
@@ -37,13 +38,28 @@ Mod Maker's, byte for byte (the forms are one Python module both apps use, `side
   pose) marked. Without a picture it bends a plain grid. Only the skin's picture plays; a scene's other layers wait
   for 0.9.13.
 
-Next: motion (0.9.12), masks and import (0.9.13).
+- Rigs, Motion: each animation's moves, made and played at once (the preview plays the motion being edited).
+  An animation is made one of two ways:
+  - with generators: each bone's x, y (pixels, y down) and turn (degrees, clockwise) is a sum of moves, baked into
+    the skeleton's keys by `tools/SCRig`'s `scrig_core.gen`, the code SC Motion's rig scripts use (bandit's motion
+    written as these moves bakes its shipped keys byte for byte). A push (`amount`, `lag`: the most at the deepest
+    moment, a part of a stroke later), a wobble (`amount`, `lag`, `shift`, stiffness `k`, damping `c`, `gain`: a
+    spring's swing round the push it follows) and points (`[[t, value], ...]`, straight between, round the loop).
+    The recipe is kept in `motion.json` beside the rig: `{"format": 1, "animations": {name: {"per_stroke": 16,
+    "bones": {bone: {"x": [move...], "y": [...], "turn": [...]}}}}}`; the kit ignores it;
+  - by hand: the keys table (time, x, y, turn, stepped).
+
+  Each animation has its stroke length (seconds; keys by hand have their times scaled), and generators their keys a
+  stroke. New animations; one `scene.json` names, or the last one, can't go. Each channel's curve over the stroke is
+  drawn under the canvas. Saving changes only what changed, every number left as it was keeping its text.
+
+Next: masks and import (0.9.13).
 
 ## Its parts
 
 | Folder | What | Tests |
 |---|---|---|
-| `sidecar/` | Python: `scmk_sidecar.py`, a JSON-over-stdio server around `scmk_maker_core.py` (the Mod Maker's core, moved here unchanged) and `scmk_maker_forms.py` (its forms; `tests/golden_forms.json` holds cases recorded from the Mod Maker's window) and `scmk_rig_project.py` (a rig's files as the Rigs section's model, and back, with `tools/SCRig`'s `scrig_core`). `build_sidecar.ps1` makes `dist/scmk-sidecar.exe` (PyInstaller, with the translation libraries, the translate and convert tools and `scrig_core`). | `python -I -m unittest discover -s tools/SCModStudio/sidecar/tests` |
+| `sidecar/` | Python: `scmk_sidecar.py`, a JSON-over-stdio server around `scmk_maker_core.py` (the Mod Maker's core, moved here unchanged) and `scmk_maker_forms.py` (its forms; `tests/golden_forms.json` holds cases recorded from the Mod Maker's window) and `scmk_rig_project.py` (a rig's files as the Rigs section's model, and back, with `tools/SCRig`'s `scrig_core`) and `scmk_rig_motion.py` (motion recipes baked with `scrig_core.gen`, keys in the picture's terms). `build_sidecar.ps1` makes `dist/scmk-sidecar.exe` (PyInstaller, with the translation libraries, the translate and convert tools and `scrig_core`). | `python -I -m unittest discover -s tools/SCModStudio/sidecar/tests` |
 | `core/` | Rust (`studio_core`): the game's `.rpa` archives read in memory (never written), the game's pictures for previews, the rigs (refused inside a game folder; their pictures read, never copied), game profiles, the sidecar process (restarted after a crash or a hang; long jobs wait from their last progress line), the mod being worked on. | `cargo test` in `core/` |
 | `src-tauri/` | Rust: the Tauri 2 app, its commands, `--selftest`. | `cargo test` in `src-tauri/` (runs `--selftest`) |
 | `ui/` | Svelte 5 + TypeScript + Vite: the window. | `npm test` and `npm run check` in `ui/` |
@@ -60,7 +76,8 @@ keeps nothing. Methods:
 - the game and the zip: `mod.install`, `mod.zip`;
 - `convert.run`, `translate.status`, `translate.download`, `translate.run`;
 - rigs: `rig.open` (the model, the picture's path, the kit's mistakes, the scene's picture folder), `rig.new`,
-  `rig.save` (only what changed), `rig.check`, `rig.preview` (what the kit would play after a save: the files,
+  `rig.save` (only what changed; the model's `motion` too, with `motion.json`), `rig.check`, `rig.preview` (what
+  the kit would play after a save, the motion baked: the files,
   the animation, the deepest moment, each tier's knobs and drawn bones, the kit's skin shader; or the kit's
   refusal).
 
@@ -78,8 +95,9 @@ src-tauri/target/debug/sc-mod-studio.exe --selftest
 
 A build made in this repo runs the sidecar's script with the PC's Python; next to `scmk-sidecar.exe` it runs that
 instead. `--selftest` checks the sidecar, the three templates, opening a mod, that a game folder is refused, that
-machine translation can run, that Convert makes its copy, that a new rig is made and saved and that its preview
-comes back with the kit's shader, without a window; its lines also go to
+machine translation can run, that Convert makes its copy, that a new rig is made and saved, that its preview
+comes back with the kit's shader and that a generator given to it is baked and kept, without a window; its lines
+also go to
 `%TEMP%\scmk_studio_selftest.txt`. `cargo test` in `src-tauri/` builds the app without its window files (it would
 look for the development server): build it with the Tauri CLI again before running it.
 

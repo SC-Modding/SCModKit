@@ -3,6 +3,7 @@
 // the sidecar writes only what changed when it's saved.
 
 import type { Skeleton, Skin } from "./kitrig";
+import { movedBy, renameInMotion, type Motion } from "./motion";
 import type { Shader } from "./skingl";
 
 export type Side = "left" | "right" | "top" | "bottom";
@@ -31,6 +32,7 @@ export interface RigModel {
   root_floor: number | null;
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at
+  motion?: Motion;         // the animations (0.9.12): lengths, keys, generators
 }
 
 export type Picture = { game: string } | { file: string };
@@ -100,11 +102,11 @@ export function renameBone(m: RigModel, name: string, to: string, saved: string[
   if (to === name) return m;
   const why = nameProblem(m, to);
   if (why) throw new Error(why);
-  return {
+  return renameInMotion({
     ...m,
     bones: m.bones.map((b) => ({ ...b, name: b.name === name ? to : b.name, parent: b.parent === name ? to : b.parent })),
     skin: m.skin.map((c) => (c.bone === name ? { ...c, bone: to } : c)),
-  };
+  }, name, to);
 }
 
 /** A press becomes a drag only once the pointer has gone 3 of the window's pixels: a click selects, it doesn't move. */
@@ -134,7 +136,8 @@ export function removeBone(m: RigModel, name: string): RigModel {
   editable(m);
   const b = bone(m, name);
   if (b.parent === null) throw new Error(`"${name}" holds the rest: it can't go.`);
-  if (b.used.length) throw new Error(`"${name}" can't go: ${b.used.join(", ")} name it.`);
+  const uses = [...b.used, ...movedBy(m, name).map((a) => `animation ${a}`).filter((u) => !b.used.includes(u))];
+  if (uses.length) throw new Error(`"${name}" can't go: ${uses.join(", ")} name it.`);
   return {
     ...m,
     bones: m.bones.filter((x) => x.name !== name).map((x) => (x.parent === name ? { ...x, parent: b.parent } : x)),

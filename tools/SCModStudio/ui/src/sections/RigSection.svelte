@@ -10,6 +10,10 @@
   import Card from "../lib/Card.svelte";
   import RigCanvas from "../lib/RigCanvas.svelte";
   import RigPreview from "../lib/RigPreview.svelte";
+  import MotionPanel from "../lib/MotionPanel.svelte";
+  import KeysTable from "../lib/KeysTable.svelte";
+  import Curves from "../lib/Curves.svelte";
+  import { addKey, bakedKeys, keyRows, removeKey, setKey } from "../lib/motion";
   import { previewClock as clock, previewLook, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
@@ -45,6 +49,8 @@
   $effect(() => previewLook.set({ ...look }));
   let shown = $state<PreviewData | null>(null);
   let asked = 0;                 // the preview request answered last counts only if nothing changed meanwhile
+  let motionError = $state("");
+  let shownFor = $state.raw<RigModel | null>(null);   // the model the preview shown was made from  // why the motion can't be baked now (the preview keeps playing the last good one)
   let phase = $state(0);
   let paused = $state(clock.paused);
   const TIERS: Record<string, string> = { light: "Light", medium: "Medium", high: "High", ultra: "Ultra", extreme: "Extreme" };
@@ -60,6 +66,14 @@
   const length = $derived(animLength(shown?.skeleton, anim));
   const mark = $derived(shown?.deep !== undefined ? deepMark(shown.deep, length) : null);
   const said = $derived(shown ? previewNote(shown, anim) : "");
+  const playing = $derived(look.view === "preview" || look.view === "motion");
+  // the Motion view's animation: the one chosen, if the model has it (a new one before the preview knows it)
+  const motionNames = $derived(model?.motion?.animations.map((a) => a.name) ?? []);
+  const manim = $derived(look.anim && motionNames.includes(look.anim) ? look.anim
+                         : shown?.anim && motionNames.includes(shown.anim) ? shown.anim : (motionNames[0] ?? ""));
+  const ma = $derived(model?.motion?.animations.find((a) => a.name === manim) ?? null);
+  const baked = $derived(bakedKeys(shown?.skeleton, manim));
+  const rows = $derived(ma && selected ? keyRows(ma.made === "keys" ? ma : { ...ma, keys: baked }, selected) : []);
 
   function depth(name: string): number {
     let d = 0;
@@ -98,7 +112,9 @@
     });
   });
 
-  function took(o: { model: RigModel; picture: Picture | null; errors: string[]; scene_files: string | null }, at: string) {
+  // again: the same rig read back after a save: the view, the bone chosen, the preview and the picture stay
+  function took(o: { model: RigModel; picture: Picture | null; errors: string[]; scene_files: string | null }, at: string,
+                again = false) {
     try {
       localStorage.setItem(LAST, at);
     } catch {
@@ -111,6 +127,10 @@
     savedPicture = JSON.stringify(o.picture);
     errors = o.errors;
     sceneFiles = o.scene_files;
+    if (again) {
+      if (selected && !o.model.bones.some((b) => b.name === selected)) selected = null;
+      return;
+    }
     selected = null;
     look.view = "edit";
     shown = null;
@@ -232,7 +252,7 @@
     if (!r.ok) return push("error", r.error);
     errors = r.value;
     const again = await api.rigOpen(folder);
-    if (again.ok) took(again.value, folder);
+    if (again.ok) took(again.value, folder, true);
     push(errors.length ? "error" : "ok", errors.length ? `Saved the rig. The kit says: ${errors[0]}` : "Saved the rig");
   }
 
@@ -245,18 +265,32 @@
   }
 
   // Preview: what the kit would play after a save of the model being edited (written nowhere)
-  async function startPreview() {
+  async function startPreview(view: "preview" | "motion" = "preview") {
     if (!model) return;
     const n = ++asked, m = model, at = folder;
     const r = await api.rigPreview(at, m);
     if (n !== asked || model !== m || folder !== at) return;     // Move chosen, or another rig opened, meanwhile
     if (!r.ok) {
+      if (view === "motion" && look.view === "motion" && shown) {
+        motionError = r.error;                                    // the last good motion keeps playing
+        return;
+      }
       look.view = "edit";
       return push("error", r.error);
     }
+    motionError = "";
     shown = r.value;
-    look.view = "preview";
+    shownFor = m;
+    look.view = view;
   }
+
+  // the Motion view: each change is baked and played again a moment after the last one
+  $effect(() => {
+    const m = model;
+    if (look.view !== "motion" || !m) return;
+    const t = setTimeout(() => untrack(() => startPreview("motion")), 300);
+    return () => clearTimeout(t);
+  });
 
   function edit(t: "move" | "add" | "circle") {
     asked++;
@@ -291,7 +325,7 @@
   // the rig shown again after leaving the section: its preview again, from the model kept
   $effect(() => {
     untrack(() => {
-      if (look.view === "preview" && model && !shown) startPreview();
+      if ((look.view === "preview" || look.view === "motion") && model && !shown) startPreview(look.view);
     });
   });
 
@@ -334,25 +368,26 @@
       <button class:on={look.view === "edit" && tool === id} onclick={() => edit(id as typeof tool)}>{label}</button>
     {/each}
     <span class="sep"></span>
-    <button class:on={look.view === "preview"} onclick={startPreview}>Preview</button>
-    {#if look.view === "preview" && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
+    <button class:on={look.view === "motion"} onclick={() => startPreview("motion")}>Motion</button>
+    <button class:on={look.view === "preview"} onclick={() => startPreview()}>Preview</button>
+    {#if playing && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
   </div>
   <div class="work">
     <div class="left">
       <div class="canvas">
-        {#if look.view === "preview" && shown && !shown.errors.length}
+        {#if playing && shown && !shown.errors.length}
           <RigPreview preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones}
                       ontick={(p) => (phase = p)} />
-        {:else if look.view === "preview" && shown}
+        {:else if playing && shown}
           <p class="refused">{said}</p>
-        {:else if look.view === "preview"}
+        {:else if playing}
           <p class="loading">Getting the preview…</p>
         {:else}
           <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => (model = m)}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)} />
         {/if}
       </div>
-      {#if look.view === "preview" && shown && !shown.errors.length && length > 0}
+      {#if playing && shown && !shown.errors.length && length > 0}
         <div class="transport">
           <button class="play" onclick={playPause}>{paused ? "Play" : "Pause"}</button>
           <div class="bar">
@@ -366,9 +401,26 @@
           <span class="time">{(phase * look.period).toFixed(2)} s of {look.period.toFixed(2)}</span>
         </div>
       {/if}
+      {#if look.view === "motion" && ma}
+        <div class="under">
+          {#if selected}
+            <Curves keys={ma.made === "keys" ? ma.keys[selected] : baked[selected]} length={ma.length} {mark} />
+            <KeysTable {rows} editable={ma.made === "keys"} length={ma.length}
+                       onset={(time, field, value) => change(() => setKey(model!, manim, selected!, time, field, value))}
+                       onadd={(time) => change(() => addKey(model!, manim, selected!, time))}
+                       onremove={(time) => change(() => removeKey(model!, manim, selected!, time))} />
+          {:else}
+            <p class="muted">Choose a bone to see its moves and keys.</p>
+          {/if}
+        </div>
+      {/if}
     </div>
     <aside class="side">
-    {#if look.view === "preview"}
+    {#if look.view === "motion"}
+      <MotionPanel model={model} anim={manim} bone={selected} baked={shownFor === model ? baked : {}} error={motionError}
+                   onchange={(m) => (model = m)} onanim={(n) => (look.anim = n)} onbone={(n) => (selected = n)}
+                   onerror={(t) => push("error", t)} />
+    {:else if look.view === "preview"}
       <section>
         <h3 class="label">Preview</h3>
         {#if !shown?.errors.length}
@@ -554,6 +606,14 @@
   .loading {
     margin: var(--space-4);
     color: var(--muted);
+  }
+  .under {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    background: var(--surface);
+    border-radius: var(--radius-big);
+    padding: var(--space-2) var(--space-3);
   }
   .transport {
     display: flex;

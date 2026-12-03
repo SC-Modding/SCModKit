@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.12 (2026-12-03, no download)
+SC Mod Studio 0.5.0: the Rigs section makes a rig's motion.
+
+**For modders**
+- SC Mod Studio, Rigs, Motion: each animation's moves, made while the rig plays them. With generators, each bone's x,
+  y and turn is a sum of moves (a push, a wobble: a spring's swing round the push it follows, or points by hand),
+  baked into the skeleton's keys by the same code SC Motion's rig scripts use; or keys by hand in a table. Each
+  animation has its stroke length (and, with generators, its keys a stroke); new animations; each channel's curve over
+  the stroke. Saving changes only what changed: a rig opened and saved keeps every file byte for byte.
+- `motion.json` beside a rig: its generators (the recipe), written only when an animation uses them; the kit ignores
+  it.
+- Saving in the Motion or Preview view stays there, with the bone you chose.
+- A wobble whose spring can't settle at its stroke (too stiff or too damped) is refused with its bone and channel; a
+  `motion.json` the Studio can't read is left as it is.
+
+**For programmers**
+- `sidecar/scmk_rig_motion.py`: generator terms (push, wobble, points) as data, baked by `scrig_core.gen`; keys in
+  the picture's terms and back, each unchanged number kept as the file wrote it. The model's `motion`, carried by
+  `rig.open`, `rig.save`, `rig.check` and `rig.preview`; the sidecar's build bundles `scrig_core.gen`.
+- The window: `motion.ts` (the edits), `MotionPanel.svelte`, `KeysTable.svelte`, `Curves.svelte`, the Motion view.
+- `--selftest` adds `motion`.
+- Tests: kit 249; Studio: sidecar 72 (rig project 31, motion 6), core 49, app 2 (`--selftest`, 11 lines), interface
+  63 (motion 12); SC Motion's bandit motion written as the Studio's terms bakes its shipped keys byte for byte; in the
+  built app, motion made and edited in the Motion view plays where the kit puts it and saves only what changed.
+
 ## 0.9.11 (2026-12-03, no download)
 SC Mod Studio 0.4.0: the Rigs section's live preview, with the kit's own shader.
 

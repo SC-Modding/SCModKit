@@ -17,7 +17,7 @@ fn sidecar() -> Sidecar {
 fn ping_answers() {
     let mut s = sidecar();
     let r = s.call("ping", json!({}), Duration::from_secs(10)).unwrap();
-    assert_eq!(r["studio_sidecar"], "0.4.0");
+    assert_eq!(r["studio_sidecar"], "0.5.0");
 }
 
 #[test]

@@ -23,7 +23,7 @@ export const rigDirty = derived(rigState, (s) =>
 
 /** The Preview's settings and its clock, kept too: leaving the section and coming back plays on where it was. */
 export interface PreviewLook {
-  view: "edit" | "preview";
+  view: "edit" | "preview" | "motion";
   anim: string | null;     // null: the scene's own (scene.json's "anim"), else the skeleton's first
   tier: string;
   period: number;          // seconds a stroke

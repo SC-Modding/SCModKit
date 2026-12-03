@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.4.0")
+        self.assertEqual(r["studio_sidecar"], "0.5.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -377,6 +377,25 @@ class Rigs(unittest.TestCase):
         e = self.s.call("rig.preview", folder=folder, model=m)["error"]
         self.assertEqual((e["kind"], e["message"]), ("failed", 'two bones are called "hip"'))
 
+    def test_motion_through_the_protocol(self):
+        # 0.9.12: a new rig's bone given a push through rig.save; rig.preview bakes it, rig.open gives it back
+        folder = os.path.join(self.tmp, "MyRig")
+        m = self.s.call("rig.new", folder=folder, picture={"game": "images/x.png"}, size=[800, 600])["result"]["model"]
+        m["bones"].append({"name": "hip", "parent": "root", "px": 500, "py": 350, "used": []})
+        still = m["motion"]["animations"][0]
+        still.update({"made": "generators", "length": 0.8, "per_stroke": 16,
+                      "generators": {"hip": {"x": [{"kind": "push", "amount": 25, "lag": 0}]}}})
+        p = self.s.call("rig.preview", folder=folder, model=m)["result"]
+        keys = p["skeleton"]["animations"]["still"]["bones"]["hip"]["translate"]
+        self.assertEqual((keys[8]["time"], keys[8]["x"]), (0.4, 25.0))                  # the deepest moment
+        self.assertEqual(self.s.call("rig.save", folder=folder, model=m, picture=None)["result"], {"errors": []})
+        o = self.s.call("rig.open", folder=folder)["result"]["model"]["motion"]["animations"][0]
+        self.assertEqual((o["made"], o["generators"]), ("generators", still["generators"]))
+        bad = dict(still, generators={"hip": {"x": [{"kind": "push", "amount": 25, "lag": 7}]}})
+        m["motion"]["animations"][0] = bad
+        e = self.s.call("rig.save", folder=folder, model=m, picture=None)["error"]
+        self.assertEqual((e["kind"], e["message"]), ("failed", "hip x: a lag is a part of a stroke, -1 to 1"))
+
     def test_kitrig_fixture_current(self):
         # the window's rig maths (ui/src/lib/kitrig.ts) is tested against numbers the kit's own maths gave: a change in
         # the kit not exported again fails here (python -I tools/SCModStudio/sidecar/kitrig_fixture.py)
@@ -438,7 +457,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.4.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.5.0")
         finally:
             s.close()
 
@@ -450,6 +469,11 @@ class BuiltSidecar(unittest.TestCase):
             self.assertEqual(o["result"]["errors"], [], o)
             p = s.call("rig.preview", folder=os.path.join(tmp, "R"), model=o["result"]["model"])["result"]
             self.assertIn("gl_Position", p["shaders"]["1"]["code"])           # the kit's shader, bundled
+            m = o["result"]["model"]
+            m["motion"]["animations"][0].update({"made": "generators", "length": 0.8, "per_stroke": 4,
+                                                 "generators": {"root": {"x": [{"kind": "push", "amount": 5, "lag": 0}]}}})
+            p = s.call("rig.preview", folder=os.path.join(tmp, "R"), model=m)["result"]
+            self.assertEqual(p["skeleton"]["animations"]["still"]["bones"]["root"]["translate"][2]["x"], 5.0)   # gen, bundled
         finally:
             s.close()
             shutil.rmtree(tmp, True)

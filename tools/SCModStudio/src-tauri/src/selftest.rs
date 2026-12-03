@@ -109,6 +109,31 @@ pub fn run() -> i32 {
         });
     step(&mut lines, "preview", previewed);
 
+    // its motion: a push given to the new rig's root through the generators, saved, baked into its keys, given back
+    let moved = studio_core::rig::open(&mut sc, &root.join("SelfRig"))
+        .map_err(|e| e.message)
+        .and_then(|o| {
+            let mut m = o["model"].clone();
+            let still = &mut m["motion"]["animations"][0];
+            still["made"] = json!("generators");
+            still["length"] = json!(0.8);
+            still["per_stroke"] = json!(16);
+            still["generators"] = json!({"root": {"x": [{"kind": "push", "amount": 5, "lag": 0}]}});
+            let errors = studio_core::rig::save(&mut sc, &[], &root.join("SelfRig"), &m, &json!(null))
+                .map_err(|e| e.message)?;
+            if !errors.is_empty() {
+                return Err(errors.join("; "));
+            }
+            let again = studio_core::rig::open(&mut sc, &root.join("SelfRig")).map_err(|e| e.message)?;
+            let a = &again["model"]["motion"]["animations"][0];
+            if a["made"] == "generators" && a["keys"]["root"]["translate"][8]["x"] == json!(5.0) {
+                Ok(())
+            } else {
+                Err(format!("the push came back as {}", a))
+            }
+        });
+    step(&mut lines, "motion", moved);
+
     drop(sc);
     let _ = fs::remove_dir_all(&root);
     let text = lines.join("\n") + "\n";

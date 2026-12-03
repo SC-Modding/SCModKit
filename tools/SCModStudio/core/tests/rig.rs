@@ -133,3 +133,29 @@ fn preview_writes_nothing() {
     assert!(p["shaders"]["1"]["code"].as_str().unwrap().contains("u_c0"));
     assert_eq!(files(dir.path()), before);
 }
+
+#[test]
+fn saving_motion_writes_the_rig_and_motion_json_only() {
+    // 0.9.12: a generator given to a new rig's bone: skeleton.json gets its keys, motion.json its recipe, nothing else
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("MyRig");
+    let mut s = sidecar();
+    let o = rig::new(&mut s, &[], &folder, &json!({"game": "images/scenes/body.png"}), &json!([800, 600])).unwrap();
+    let before = files(dir.path());
+    let mut model = o["model"].clone();
+    let still = &mut model["motion"]["animations"][0];
+    still["made"] = json!("generators");
+    still["length"] = json!(0.8);
+    still["per_stroke"] = json!(16);
+    still["generators"] = json!({"root": {"x": [{"kind": "push", "amount": 25, "lag": 0}]}});
+    assert_eq!(rig::save(&mut s, &[], &folder, &model, &json!(null)).unwrap(), Vec::<String>::new());
+    let after = files(dir.path());
+    let changed: Vec<String> = after
+        .iter()
+        .filter(|a| !before.iter().any(|b| b.0 == a.0 && b.1 == a.1))
+        .map(|a| a.0.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(changed, ["motion.json", "skeleton.json"]);
+    let recipe: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("motion.json")).unwrap()).unwrap();
+    assert_eq!(recipe["animations"]["still"]["bones"]["root"]["x"][0]["amount"], 25);
+}
