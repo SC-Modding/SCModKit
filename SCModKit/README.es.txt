@@ -1,4 +1,4 @@
-SC Mod Kit 0.9.8 de gAmb1t (en desarrollo, versión de prueba)
+SC Mod Kit 0.9.9 de gAmb1t (en desarrollo, versión de prueba)
 
 Instálalo primero: por sí solo añade algunas comodidades a Saintly Corruption, y es la base sobre la que se construyen otros mods. Ayuda ante cierres inesperados que nombra al mod culpable y guarda la partida antes, guardados automáticos en el mapa y después de dormir, teclas de guardado y carga rápidos, pasar el aviso inicial con un clic, pausas largas más cortas y más memoria para imágenes. Todas las opciones están en su página Juego (Modificaciones > SC Mod Kit > Opciones).
 

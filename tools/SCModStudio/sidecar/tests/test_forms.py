@@ -1,0 +1,168 @@
+"""The form logic shared by the Mod Maker and SC Mod Studio (scmk_maker_forms.py) against golden cases recorded
+from the Mod Maker's window (tools/SCModKit/record_forms.py, outside the repo): the same forms, the same data,
+the same scmk.json bytes and the same rows.
+
+    python -I -m unittest discover -s tools/SCModStudio/sidecar/tests
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+SIDECAR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, SIDECAR)
+import scmk_maker_core as core  # noqa: E402
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden_forms.json"), encoding="utf-8") as f:
+    GOLDEN = json.load(f)
+SAYS_OF_THE_WINDOW = ("Not saved yet.", "Opened ", "Text used.")
+
+
+def jsonish(v):
+    return json.loads(json.dumps(v, ensure_ascii=False, default=str))
+
+
+class Forms(unittest.TestCase):
+    def setUp(self):
+        import scmk_maker_forms
+        self.forms = scmk_maker_forms
+        self.tmp = tempfile.mkdtemp(prefix="test_forms_")
+        self.folder = os.path.join(self.tmp, GOLDEN["mod_id"])
+        os.makedirs(os.path.join(self.folder, "assets", GOLDEN["mod_id"], "images", "sub"))
+        with open(os.path.join(self.folder, "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": "Form Test", "author": "me", "version": "0.1.0"}, f)
+        with open(os.path.join(self.folder, "assets", GOLDEN["mod_id"], "images", "sub", "a.png"), "wb") as f:
+            f.write(b"not a picture, only a name")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def placeholder(self, text):
+        return text.replace(self.folder, "<MOD>") if isinstance(text, str) else text
+
+    def rows_cells(self, m, lang):
+        rows = self.forms.rows(m, lang)
+        out = {part: [jsonish([self.placeholder(c) for c in r["cells"]]) for r in rs]
+               for part, rs in rows.items() if part != "pictures_state"}
+        out["pictures_state"] = jsonish(rows["pictures_state"])
+        return out
+
+    def expect_rows(self, m, lang, case):
+        got = self.rows_cells(m, lang)
+        want = case["after"]["rows"]
+        self.assertEqual(sorted(got), sorted(want))
+        for part in want:
+            self.assertEqual(got[part], want[part], part)
+
+    def replay(self, case):
+        op, before = case["op"], case["before"]
+        lang, index = before["lang"], before["index"]
+        m = core.Mod(self.folder)
+        bad = [s["text"] for s in case["said"] if s["bad"] and not s["text"].startswith(SAYS_OF_THE_WINDOW)]
+        notes = [s["text"] for s in case["said"] if not s["bad"] and not s["text"].startswith(SAYS_OF_THE_WINDOW)]
+        if op["op"] == "open":
+            self.forms.touch(m, lang)
+        else:
+            m.data = json.loads(before["data"])
+        if op["op"] == "form":
+            if case["form"]:
+                sp = self.forms.spec(op["kind"], m, op["at"], index, lang)
+                self.assertEqual(sp["title"], case["form"]["title"])
+                self.assertEqual([[f["key"], f["label"], f["kind"], f.get("choices")] for f in sp["fields"]],
+                                 case["form"]["fields"])
+                self.assertEqual(jsonish(sp["values"]), case["form"]["values"])
+            answer = case["answer"] if op["kind"] != "pictures" else op["values"]
+            if bad and json.loads(before["data"]) == json.loads(case["after"]["data"]):
+                if not case["form"]:
+                    with self.assertRaises(ValueError) as e:
+                        self.forms.spec(op["kind"], m, op["at"], index, lang)
+                    self.assertEqual(str(e.exception), bad[0])
+                with self.assertRaises(ValueError) as e:
+                    self.forms.apply(op["kind"], m, answer or {}, op["at"], lang, index)
+                self.assertEqual(self.placeholder(str(e.exception)), bad[0])
+            elif answer is not None:
+                note = self.forms.apply(op["kind"], m, answer, op["at"], lang, index)
+                if json.loads(before["data"]) == json.loads(case["after"]["data"]) and not case["said"]:
+                    self.assertIsNone(note)                      # the Mod Maker did nothing with it
+                else:
+                    self.assertEqual(self.placeholder(note) or None, notes[-1] if notes else None)
+        elif op["op"] == "move":
+            self.forms.move(m, op["part"], op["at"], op["by"])
+        elif op["op"] == "remove":
+            self.forms.remove(m, op["part"], op["at"], lang)
+        elif op["op"] == "use_text":
+            if bad:
+                with self.assertRaises(ValueError) as e:
+                    self.forms.use_text(m, op["text"], lang)
+                self.assertEqual(str(e.exception), bad[0])
+            else:
+                errors = self.forms.use_text(m, op["text"], lang)
+                said = case["said"][0]["text"]
+                self.assertEqual("Text used." + ("" if not errors else " Mistakes:\n" + "\n".join(errors)), said)
+        elif op["op"] == "rows":
+            self.forms.rows(m, lang)
+        self.assertEqual(json.dumps(m.data, ensure_ascii=False), case["after"]["data"])
+        self.assertEqual(m.json_text(), case["after"]["text"])
+        self.expect_rows(m, lang, case)
+
+    def test_golden_cases(self):
+        self.assertGreaterEqual(len(GOLDEN["cases"]), 60)
+        for case in GOLDEN["cases"]:
+            with self.subTest(case["name"]):
+                self.replay(case)
+
+    def test_parse_gives_what_the_window_gave(self):
+        # ask_form's OK, as the Studio's raw strings go through parse()
+        n = 0
+        for case in GOLDEN["cases"]:
+            if case["form"] and case["answer"]:
+                fields = [{"key": k, "label": label, "kind": kind} for k, label, kind, _ in case["form"]["fields"]]
+                raw = {k: v if isinstance(v, bool) else str(v) for k, v in case["answer"].items()}
+                with self.subTest(case["name"]):
+                    self.assertEqual(self.forms.parse(fields, raw), case["answer"])
+                n += 1
+        self.assertGreater(n, 30)
+
+    def test_parse_numbers(self):
+        p = self.forms.parse
+        f = [{"key": "cost", "label": "Cost", "kind": "num"}]
+        self.assertEqual(p(f, {"cost": " 3 "}), {"cost": 3})
+        self.assertEqual(p(f, {"cost": "2.5"}), {"cost": 2.5})
+        self.assertEqual(p(f, {"cost": ""}), {"cost": ""})
+        self.assertEqual(p([{"key": "t", "label": "Turns", "kind": "int"}], {"t": "2.5"}), {"t": 2})
+        for bad in ("x", "nan", "inf", "-inf", "1e999"):
+            with self.assertRaises(ValueError) as e:
+                p(f, {"cost": bad})
+            self.assertEqual(str(e.exception), '"Cost" must be a number.')
+
+    def test_parse_fills_what_is_missing(self):
+        fields = [{"key": "on", "label": "On", "kind": "check"}, {"key": "1", "label": "Change", "kind": "change"},
+                  {"key": "name", "label": "Name", "kind": "text"}]
+        self.assertEqual(self.forms.parse(fields, {"how1": " add ", "on": True}),
+                         {"on": True, "how1": "add", "what1": "", "by1": "", "name": ""})
+
+    def test_rows_say_which_form_edits_them(self):
+        m = core.Mod(self.folder)
+        m.data = {"game": ">=0.15", "settings": [{"toggle": "formtest_a", "label": "A", "default": True},
+                                                 {"section": "Head"}],
+                  "statuses": ["not a dict"], "numbers": {"MAX": 1, "switch": "formtest_a"},
+                  "texts": {"ru": {"k": "т"}}, "pictures": {"link": {"images/a.png": "a.png"},
+                                                            "edit": {"images/b.png": {"flip": "both"}}}}
+        rows = self.forms.rows(m, "ru")
+        self.assertEqual([(r["form"], r["at"]) for r in rows["settings"]], [("toggle", 0), ("section", 1)])
+        self.assertEqual([(r["form"], r["at"]) for r in rows["statuses"]], [(None, 0)])
+        self.assertEqual([(r["form"], r["at"]) for r in rows["numbers"]], [("number", "MAX")])
+        self.assertEqual([(r["form"], r["at"]) for r in rows["texts"]], [("text", "k")])
+        self.assertEqual([(r["form"], r["at"]) for r in rows["pictures"]],
+                         [("link", "images/a.png"), ("edit", "images/b.png")])
+
+    def test_unknown_form(self):
+        m = core.Mod(self.folder)
+        with self.assertRaises(KeyError):
+            self.forms.spec("nope", m, None, None, "en")
+
+
+if __name__ == "__main__":
+    unittest.main()

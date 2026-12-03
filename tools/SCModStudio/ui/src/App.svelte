@@ -1,25 +1,60 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { ask, open } from "@tauri-apps/plugin-dialog";
-  import { makeApi, type Profile, type Template } from "./lib/api";
+  import { progressView, toolState, type Progress } from "./lib/actions";
+  import { makeApi, toBytes, type Converted, type Edited, type Profile, type Template, type TranslateStatus } from "./lib/api";
+  import type { Edit } from "./lib/preview";
+  import ConvertSection from "./sections/ConvertSection.svelte";
+  import PicturesSection from "./sections/PicturesSection.svelte";
+  import TranslateSection from "./sections/TranslateSection.svelte";
   import { counts as countParts } from "./lib/counts";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { guarded, mayClose } from "./lib/flow";
+  import Form from "./lib/Form.svelte";
   import Inspector from "./lib/Inspector.svelte";
+  import { runForm, type Row, type Rows, type Spec, type Values } from "./lib/lists";
   import { SECTIONS } from "./lib/sections";
   import Sidebar from "./lib/Sidebar.svelte";
   import { createState, type Project } from "./lib/state";
   import Toasts from "./lib/Toasts.svelte";
   import Toolbar from "./lib/Toolbar.svelte";
+  import JsonSection from "./sections/JsonSection.svelte";
   import Later from "./sections/Later.svelte";
+  import ListSection from "./sections/ListSection.svelte";
   import ModSection from "./sections/ModSection.svelte";
 
   const studio = createState();
   const api = makeApi(invoke, studio.push);
   const { section, theme, messages, project, dirty, recent } = studio;
 
+  const LANGS = ["en", "ru", "de", "fr", "es", "zh-Hans"];        // the game's, in the Mod Maker's order
+  const LIST_PARTS = ["settings", "rules", "statuses", "skills", "numbers", "texts"] as const;
+  type ListPart = (typeof LIST_PARTS)[number];
+  const INDEX_KEY = "scmk.studio.index";
+
   let templates = $state<Template[]>([]);
   let games = $state<Profile[]>([]);
+  let game = $state("");                                          // the game chosen in the toolbar (a profile id)
+  let rows = $state<Rows | null>(null);
+  let lang = $state("en");
+  let jsonText = $state("");
+  let index = $state<Record<string, unknown> | null>(null);
+  let indexInfo = $state("");
+  let asking = $state<{ spec: Spec; values: Values; problem: string; resolve: (v: Values | null) => void; n: number } | null>(null);
+  let asked = 0;
+  let tStatus = $state<TranslateStatus | null>(null);
+  let tBusy = $state(false);
+  let tBar = $state({ value: 0, max: 1 });
+  let tLine = $state("");
+  const gameNames = new Map<string, string[]>();                 // the game's picture names, per game
+
+  // a long job's progress lines (model downloads, translation) move the Translate bar
+  listen<Progress>("studio://progress", (e) => {
+    const v = progressView(e.payload, Object.fromEntries(Object.entries(tStatus?.langs ?? {}).map(([k, x]) => [k, x.name])));
+    tBar = { value: v.value, max: v.max };
+    if (v.text) tLine = v.text;
+  });
 
   // the look: light or dark, the PC's when "system"
   const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -30,13 +65,21 @@
   });
 
   $effect(() => {
-    api.projectState().then((p) => p && project.set(p));   // the mod the core already has open (after a reload)
+    api.projectState().then((p) => {                              // the mod the core already has open (after a reload)
+      if (p) {
+        project.set(p);
+        dirty.set(p.dirty);
+        refreshRows();
+      }
+    });
     api.templates().then((t) => t && (templates = t));
     api.profilesList().then((g) => g && (games = g));
     api.studioInfo().then((i) => {
       if (i?.sidecar_error) studio.push("error", i.sidecar_error);
       else if (i) studio.push("info", `SC Mod Studio ${i.version}, SC Mod Kit ${i.kit}`);
     });
+    const saved = localStorage.getItem(INDEX_KEY);
+    if (saved) useIndex(saved, false);
   });
 
   // closing the window with unsaved changes asks first
@@ -46,17 +89,23 @@
 
   const current = $derived(SECTIONS.find((s) => s.id === $section) ?? SECTIONS[0]);
   const partCounts = $derived($project ? countParts($project.data) : null);
+  const listPart = $derived((LIST_PARTS as readonly string[]).includes(current.id) ? (current.id as ListPart) : null);
+  const tools = $derived(toolState({ hasMod: !!$project, errors: $project?.errors ?? [], game }));
+  const gameProfile = $derived(games.find((g) => g.id === game) ?? null);
+  const edits = $derived((($project?.data.pictures as Record<string, unknown> | undefined)?.edit ?? {}) as Record<string, Edit>);
 
   function askUser(q: string) {
     return ask(q, { title: "SC Mod Studio", kind: "warning" });
   }
 
+  // ---- the mod ------------------------------------------------------------------------------------------------
   function opened(p: Project, verb: string) {
     project.set(p);
     dirty.set(false);
     studio.addRecent(p.folder);
     studio.push(p.errors.length ? "error" : "ok",
       p.errors.length ? `${verb} ${p.id}: ${p.errors.length} mistake(s)` : `${verb} ${p.id}`);
+    refreshRows();
   }
 
   async function openFolder(folder: string) {
@@ -80,7 +129,10 @@
 
   function edit(part: "info" | "data", key: string, value: string) {
     if (!$project) return;
-    project.set({ ...$project, [part]: { ...$project[part], [key]: value } });
+    const old = $project[part][key];
+    // the page title keeps its other languages while its English is changed (the Mod Maker does the same)
+    const v = part === "data" && key === "title" && old && typeof old === "object" ? { ...old, en: value } : value;
+    project.set({ ...$project, [part]: { ...$project[part], [key]: v } });
     dirty.set(true);
   }
 
@@ -89,11 +141,9 @@
     const p = await api.modSave($project.info, $project.data);
     if (p) {
       project.set(p);
-      if (p.errors.length) studio.push("error", `Not saved: ${p.errors.length} mistake(s)`);
-      else {
-        dirty.set(false);
-        studio.push("ok", `Saved ${p.id}`);
-      }
+      dirty.set(false);
+      if (p.errors.length) studio.push("error", `Saved ${p.id}. It has ${p.errors.length} mistake(s): the game keeps it off until they are fixed`);
+      else studio.push("ok", `Saved ${p.id}`);
     }
   }
 
@@ -112,16 +162,260 @@
     const g = await api.profileAdd(f);
     if (g) {
       games = [...games.filter((x) => x.folder !== g.folder), g];
-      studio.push("ok", `Added ${g.name}: the Studio never writes in its folder`);
+      game = g.id;
+      studio.push("ok", `Added ${g.name}: the Studio never changes its files (Try it copies your mod into its mods folder)`);
     }
+  }
+
+  // ---- the lists and the forms -------------------------------------------------------------------------------
+  async function refreshRows() {
+    const p = $project;
+    if (!p) {
+      rows = null;
+      return;
+    }
+    const r = await api.modRows(p.info, p.data, lang);
+    if (r && $project === p) {
+      project.set({ ...p, data: r.data });
+      rows = r.rows;
+    }
+    if ($section === "scmk-json") refreshJson();
+  }
+
+  async function refreshJson() {
+    if (!$project) return;
+    const r = await api.jsonText($project.info, $project.data);
+    if (r) jsonText = r.text;
+  }
+
+  function edited(r: Edited) {
+    if (!$project) return;
+    project.set({ ...$project, data: r.data, errors: r.errors });
+    rows = r.rows;
+    if (r.changed !== false && r.moved !== false) dirty.set(true);
+    if (r.note) studio.push("info", r.note);
+    if ($section === "scmk-json") refreshJson();
+  }
+
+  function show(id: string) {
+    section.set(id);
+    if ($project) refreshRows();
+    if (id === "translate") api.translateStatus().then((s) => s && (tStatus = s));
+  }
+
+  function askForm(spec: Spec, values: Values, problem: string): Promise<Values | null> {
+    return new Promise((resolve) => (asking = { spec, values, problem, resolve, n: ++asked }));
+  }
+
+  function answer(v: Values | null) {
+    const a = asking;
+    asking = null;
+    a?.resolve(v);
+  }
+
+  async function openForm(kind: string, at: unknown = null) {
+    const p = $project;
+    if (!p) {
+      studio.push("error", "Open a mod first, or make a new one.");
+      return;
+    }
+    const spec = await api.formSpec(p.info, p.data, kind, at, lang, index);
+    if (!spec) return;
+    if ((kind === "link" || kind === "edit") && game) {
+      // the game's picture names to choose from, read from the chosen game (the Mod Maker only had the index's)
+      if (!gameNames.has(game)) gameNames.set(game, (await api.gamePictures(game)) ?? []);
+      for (const f of spec.fields) {
+        if (f.key !== "game") continue;
+        const have = Array.isArray(f.choices) ? (f.choices as string[]) : [];
+        f.choices = [...new Set([...have, ...gameNames.get(game)!])].sort();
+        f.kind = "combo";
+      }
+    }
+    await runForm(spec, askForm, async (values) => {
+      const cur = $project!;
+      const r = await api.formApply(cur.info, cur.data, kind, at, lang, index, values);
+      if (!r.ok) return r.error;
+      edited(r.value);
+      return null;
+    });
+  }
+
+  function editRow(part: string, row: Row) {
+    if (row.form === null) {
+      studio.push("error", part === "settings" ? "This setting isn't one the forms know: change it on the scmk.json tab."
+        : "This one isn't { ... }: change it on the scmk.json tab.");
+      return;
+    }
+    openForm(row.form, row.at);
+  }
+
+  async function removeRow(part: string, row: Row) {
+    if (!$project) return;
+    const at = part === "pictures" ? [row.form, row.at] : row.at;
+    const r = await api.listRemove($project.info, $project.data, part, at, lang);
+    if (r) edited(r);
+  }
+
+  async function moveRow(part: string, row: Row, by: number): Promise<boolean> {
+    if (!$project) return false;
+    const r = await api.listMove($project.info, $project.data, part, row.at as number, by, lang);
+    if (!r) return false;
+    edited(r);
+    return r.moved !== false;
+  }
+
+  async function pickPicture(): Promise<string | null> {
+    const f = await open({ title: "A picture you made", filters: [{ name: "Pictures", extensions: ["png", "webp", "jpg", "jpeg"] }] });
+    if (typeof f !== "string") return null;
+    const r = await api.pictureTake(f);
+    if (!r.ok) {
+      studio.push("error", r.error);
+      return null;
+    }
+    return r.value.name;
+  }
+
+  async function useJson(text: string) {
+    if (!$project) return;
+    const r = await api.jsonUse($project.info, $project.data, text, lang);
+    if (r) {
+      edited(r);
+      studio.push(r.errors.length ? "error" : "ok", r.errors.length ? `Text used. ${r.errors.length} mistake(s)` : "Text used.");
+    }
+  }
+
+  // ---- pictures ----------------------------------------------------------------------------------------------------
+  async function setPictures(on: boolean, sw: string) {
+    if (!$project) return;
+    const r = await api.formApply($project.info, $project.data, "pictures", null, lang, index, { on, switch: sw });
+    if (r.ok) edited(r.value);
+    else studio.push("error", r.error);
+  }
+
+  function blobUrl(bytes: ArrayBuffer | number[], name: string): string {
+    const ext = name.split(".").pop()?.toLowerCase();
+    const type = ext === "webp" ? "image/webp" : ext === "png" ? "image/png" : "image/jpeg";
+    return URL.createObjectURL(new Blob([toBytes(bytes) as BlobPart], { type }));
+  }
+
+  async function loadGame(name: string): Promise<string | null> {
+    if (!game) return null;
+    const r = await api.gamePicture(game, name);
+    return r.ok ? blobUrl(r.value, name) : null;
+  }
+
+  async function loadMine(name: string): Promise<string | null> {
+    const r = await api.modPicture(name);
+    return r.ok ? blobUrl(r.value, name) : null;
+  }
+
+  // ---- Try it in the game, Make the zip -------------------------------------------------------------------------
+  async function tryIt() {
+    const p = $project;
+    if (!p || !gameProfile) return;
+    if (!(await ask(`Copy ${p.id} into\n${gameProfile.folder}\\mods,\nswitch it on and start the game?`,
+                    { title: "Try it in the game", kind: "info" }))) return;
+    const r = await api.modTry(p.info, p.data, game);
+    if (!r) {
+      refreshRows();
+      return;
+    }
+    project.set(r.project);
+    dirty.set(false);
+    studio.push("ok", `Done: ${r.said.join("; ") || "it was already there"}. The game starts. Your mod's page: Modifications > your mod > Options.`);
+  }
+
+  async function makeZip() {
+    if (!$project) return;
+    const p = await api.modSave($project.info, $project.data);          // the zip is made from the files: saved first
+    if (!p) return;
+    project.set(p);
+    dirty.set(false);
+    if (p.errors.length) {
+      studio.push("error", `Saved ${p.id}, but it has ${p.errors.length} mistake(s): fix them first, then make the zip`);
+      return;
+    }
+    const out = await open({ directory: true, title: "Where to put the zip" });
+    if (typeof out !== "string") return;
+    const r = await api.modZip(out);
+    if (r) studio.push("ok", `Made ${r.path}. Players unzip it into the game's mods folder. Credit the game's creator when you share it.`);
+  }
+
+  // ---- Translate, Convert ----------------------------------------------------------------------------------------
+  async function downloadModels(langs: string[]) {
+    if (!tStatus) return;
+    const names = langs.map((l) => tStatus!.langs[l].name).join(", ");
+    const mb = langs.reduce((n, l) => n + tStatus!.langs[l].mb, 0);
+    if (!(await ask(`Download the free Argos Translate models for ${names} (${mb} MB in all) from argos-net.com into\n${tStatus.models}?\n\nOnce is enough: every later translation runs on this PC.`,
+                    { title: "Download the models", kind: "info" }))) return;
+    tBusy = true;
+    tBar = { value: 0, max: 1 };
+    const r = await api.translateDownload(langs);
+    tBusy = false;
+    tLine = r.ok ? "The models are ready." : r.error;
+    const s = await api.translateStatus();
+    if (s) tStatus = s;
+  }
+
+  async function translate(langs: string[], useGame: boolean, force: boolean) {
+    if (!$project) return;
+    tBusy = true;
+    tBar = { value: 0, max: langs.length };
+    const r = await api.translateRun($project.info, $project.data, langs, useGame ? game : null, force);
+    tBusy = false;
+    if (!r.ok) {
+      tLine = r.error.startsWith("It stopped") ? r.error : `It stopped: ${r.error}`;
+      const p = await api.projectState();            // opened again: the languages written before the stop
+      if (p) {
+        project.set(p);
+        dirty.set(false);
+        refreshRows();
+      }
+      return;
+    }
+    tBar = { value: tBar.max, max: tBar.max };
+    project.set(r.value.project);                                  // scmk.json may have new languages
+    dirty.set(false);
+    refreshRows();
+    const names = r.value.written;
+    tLine = names.length ? `Done. Written: ${names.join(", ")}` : "Nothing to do: every language already has its texts.";
+    studio.push("info", `Machine translation done: ${names.join(", ") || "nothing new"}. Read it, or ask a player who knows the language to correct it.`);
+  }
+
+  async function convert(src: string, out: string, modId: string, write: boolean) {
+    const r = await api.convertRun(src, out, modId, write);
+    if (r.ok && r.value.said) studio.push("ok", r.value.said);
+    return r as { ok: true; value: Converted } | { ok: false; error: string };
+  }
+
+  // ---- the game index (the names of the game's numbers and pictures) ---------------------------------------------
+  async function useIndex(path: string, say: boolean) {
+    const r = await api.indexLoad(path);
+    if (!r.ok) {
+      if (say) studio.push("error", r.error);
+      return;
+    }
+    index = r.value;
+    localStorage.setItem(INDEX_KEY, path);
+    const objects = (index.objects ?? {}) as Record<string, unknown[]>;
+    const st = (objects.Status ?? []).map((o) => (o as unknown[])[1]).filter((k) => k).map(String).sort();
+    const numbers = Object.keys((index.numbers ?? {}) as object).length;
+    indexInfo = `game ${index.game ?? "?"}: ${numbers} numbers, ${st.length} statuses`;
+    if (say) studio.push("info", "Game index loaded. Numbers now offers the game's names. Status keys: " + st.slice(0, 60).join(", "));
+  }
+
+  async function loadIndex() {
+    const f = await open({ title: "game_index.json (made by tools/scmk_game_index.py)",
+                           filters: [{ name: "game index", extensions: ["json"] }] });
+    if (typeof f === "string") await useIndex(f, true);
   }
 </script>
 
 <div class="app">
-  <Toolbar dirty={$dirty} hasMod={!!$project} {games} onnew={() => section.set("mod")} onopen={openPicked}
-           onsave={save} oncheck={check} onaddgame={addGame} />
-  <Sidebar current={$section} theme={$theme} counts={partCounts} onselect={(id) => section.set(id)}
-           ontheme={studio.setTheme} />
+  <Toolbar dirty={$dirty} hasMod={!!$project} {games} bind:game tryWhy={tools.tryWhy} zipWhy={tools.zipWhy}
+           onnew={() => show("mod")} onopen={openPicked} onsave={save} oncheck={check} onaddgame={addGame}
+           ontry={tryIt} onzip={makeZip} />
+  <Sidebar current={$section} theme={$theme} counts={partCounts} onselect={show} ontheme={studio.setTheme} />
   <main>
     <div class="crumbs">
       <span>{current.label}</span>
@@ -131,8 +425,23 @@
       {/if}
     </div>
     <div class="content">
-      {#if current.comes === "now"}
+      {#if current.id === "mod"}
         <ModSection {templates} recent={$recent} onmake={make} onopenfolder={openFolder} onopen={openPicked} />
+      {:else if listPart}
+        <ListSection part={listPart} {rows} {lang} langs={LANGS} {indexInfo}
+                     onlang={(l) => { lang = l; refreshRows(); }} onadd={(k) => openForm(k)} onedit={editRow}
+                     onremove={removeRow} onmove={moveRow} onindex={loadIndex} />
+      {:else if current.id === "scmk-json"}
+        <JsonSection text={jsonText} hasMod={!!$project} onuse={useJson} oncheck={check} />
+      {:else if current.id === "pictures"}
+        <PicturesSection {rows} folder={$project?.folder ?? ""} {edits} hasGame={!!game} onpictures={setPictures}
+                         onadd={(k) => openForm(k)} onedit={(r) => editRow("pictures", r)}
+                         onremove={(r) => removeRow("pictures", r)} {loadGame} {loadMine} />
+      {:else if current.id === "translate"}
+        <TranslateSection status={tStatus} hasMod={!!$project} gameName={gameProfile?.name ?? null} busy={tBusy}
+                          bar={tBar} line={tLine} ondownload={downloadModels} ontranslate={translate} />
+      {:else if current.id === "convert"}
+        <ConvertSection onrun={convert} />
       {:else}
         <Later section={current} />
       {/if}
@@ -141,6 +450,13 @@
   </main>
   <Inspector project={$project} counts={partCounts} onedit={edit} oncheck={check} />
 </div>
+
+{#if asking}
+  {#key asking.n}
+    <Form spec={asking.spec} values={asking.values} problem={asking.problem} onok={(v) => answer(v)}
+          oncancel={() => answer(null)} onpick={pickPicture} />
+  {/key}
+{/if}
 
 <style>
   .app {

@@ -14,7 +14,9 @@
     ["skills", "Skills"], ["numbers", "Numbers"], ["texts", "Languages"], ["pictures", "Pictures"]];
 
   function val(part: "info" | "data", key: string): string {
-    return String((project?.[part] as Record<string, unknown>)?.[key] ?? "");
+    const v = (project?.[part] as Record<string, unknown>)?.[key] ?? "";
+    // a text in several languages shows its English
+    return v && typeof v === "object" ? String((v as Record<string, unknown>).en ?? "") : String(v);
   }
 </script>
 
@@ -42,6 +44,10 @@
           <input value={val("data", "game")} oninput={(e) => onedit("data", "game", (e.currentTarget as HTMLInputElement).value)} />
         </label>
         <label class="box wide">
+          <span class="field-label">Page title</span>
+          <input value={val("data", "title")} oninput={(e) => onedit("data", "title", (e.currentTarget as HTMLInputElement).value)} />
+        </label>
+        <label class="box wide">
           <span class="field-label">Author</span>
           <input value={val("info", "author")} oninput={(e) => onedit("info", "author", (e.currentTarget as HTMLInputElement).value)} />
         </label>
@@ -55,7 +61,7 @@
       {:else}
         <div class="chip error"><Icon name="alert" size={14} /> {project.errors.length} mistake{project.errors.length > 1 ? "s" : ""}</div>
         <ul class="errors">
-          {#each project.errors as e (e)}<li>{e}</li>{/each}
+          {#each project.errors as e, i (i)}<li>{e}</li>{/each}
         </ul>
       {/if}
       <button class="again" onclick={oncheck}>Check again</button>

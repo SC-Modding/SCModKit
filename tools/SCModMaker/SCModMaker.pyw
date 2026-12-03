@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 # the core lives with SC Mod Studio's sidecar since 0.9.8 (the same file, moved); in the .exe it is bundled
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SCModStudio", "sidecar"))
 import scmk_maker_core as core  # noqa: E402
+import scmk_maker_forms as forms  # noqa: E402  (the forms: SC Mod Studio uses the same)
 
 # ---- dark and light ------------------------------------------------------------------
 # Dark is the default (the game's own look is dark). The button at the top right switches; it's remembered.
@@ -732,46 +733,22 @@ class App(object):
         if self.mod is None:
             return
         m = self.mod
-        t = self.lists["settings"]["tree"]
-        t.delete(*t.get_children())
-        for s in m.settings():
-            kind = next((k for k in ("toggle", "slider", "choice", "section", "note") if k in s), "?")
-            name = s.get(kind, "") if kind in ("toggle", "slider", "choice") else ""
-            label = s.get("label", s.get(kind, "")) if kind in ("toggle", "slider", "choice") else s.get(kind, "")
-            label = label if isinstance(label, str) else label.get("en", "")
-            t.insert("", "end", values=({"toggle": "switch", "section": "heading"}.get(kind, kind), name, label, s.get("default", "")))
-        t = self.lists["rules"]["tree"]
-        t.delete(*t.get_children())
-        for r in m.rules():
-            t.insert("", "end", values=(core.rule_words(r),))
-        for part, words in (("statuses", lambda e: core.status_words(e)),
-                            ("skills", lambda e: core.skill_words(e, [x for x in m.statuses() if isinstance(x, dict)]))):
+        rows = forms.rows(m, self.lang.get())
+        for part in ("settings", "rules", "statuses", "skills", "numbers", "texts"):
             t = self.lists[part]["tree"]
             t.delete(*t.get_children())
-            for e in getattr(m, part)():
-                t.insert("", "end", values=(words(e) if isinstance(e, dict) else str(e),))
-        t = self.lists["numbers"]["tree"]
-        t.delete(*t.get_children())
-        for k, v in m.numbers().items():
-            if k != "switch":
-                t.insert("", "end", values=(k, v))
-        t = self.lists["texts"]["tree"]
-        t.delete(*t.get_children())
-        for k, v in m.texts(self.lang.get()).items():
-            t.insert("", "end", values=(k, v))
-        pics = m.data.get("pictures")
-        self.pics_on.set(bool(pics))
-        self.pics_switch.set(pics.get("switch", "") if isinstance(pics, dict) else "")
-        self.pics_switch_cb.configure(values=[""] + m.toggles())
+            for r in rows[part]:
+                t.insert("", "end", values=tuple(r["cells"]))
+        st = rows["pictures_state"]
+        self.pics_on.set(st["on"])
+        self.pics_switch.set(st["switch"])
+        self.pics_switch_cb.configure(values=st["switches"])
         root, files = m.picture_files()
         self.pics_info.configure(text="Pictures go in: {}\nat the same path as the game's picture they replace.\n\n{} picture(s) there now{}".format(
             root, len(files), (":\n" + "\n".join(files[:8]) + ("\n..." if len(files) > 8 else "")) if files else "."))
         self.pics_tree.delete(*self.pics_tree.get_children())
-        pd = pics if isinstance(pics, dict) else {}
-        for game, mine in pd.get("link", {}).items():
-            self.pics_tree.insert("", "end", values=("link", game, mine))
-        for game, edits in pd.get("edit", {}).items():
-            self.pics_tree.insert("", "end", values=("edit", game, ", ".join("{} {}".format(k, v) for k, v in edits.items())))
+        for r in rows["pictures"]:
+            self.pics_tree.insert("", "end", values=tuple(r["cells"]))
         self.refresh_raw()
 
     def refresh_raw(self):
@@ -795,146 +772,47 @@ class App(object):
             else:
                 self.mod.data["title"] = v
 
-    # ---- settings ----------------------------------------------------------------------
-    def setting_form(self, kind, s=None):
-        s = s or {}
-        toggles = [""] + self.mod.toggles() + ["!" + t for t in self.mod.toggles()]
-        label = s.get("label", s.get(kind, "")) if kind in ("toggle", "slider", "choice") else s.get(kind, "")
-        label = label if isinstance(label, str) else label.get("en", "")
-        vals = {"name": s.get(kind, "") if kind in ("toggle", "slider", "choice") else "", "label": label,
-                "tip": s.get("tip", "") if isinstance(s.get("tip", ""), str) else s["tip"].get("en", ""),
-                "show_if": s.get("show_if", ""), "default": s.get("default", ""), "min": s.get("min", 0),
-                "max": s.get("max", 100), "step": s.get("step", 1), "format": s.get("format", ""),
-                "at_once": s.get("at_once", True),
-                "options": "; ".join("{}={}".format(o[0], o[1] if isinstance(o[1], str) else o[1].get("en", "")) for o in s.get("options", []))}
-        prefix = self.mod.id.lower() + "_"
-        name_help = "Name (like {}power)".format(prefix)
-        if kind == "toggle":
-            vals["default"] = s.get("default", True)
-            fields = [("name", name_help, "text", None), ("label", "Text", "text", None), ("default", "On at first", "check", None),
-                      ("tip", "Tip (one line)", "text", None), ("show_if", "Shown while", "combo", toggles),
-                      ("at_once", "Applies at once (else after a restart)", "check", None)]
-        elif kind == "slider":
-            fields = [("name", name_help, "text", None), ("label", "Text", "text", None), ("min", "Lowest", "num", None),
-                      ("max", "Highest", "num", None), ("step", "Step", "num", None), ("default", "At first", "num", None),
-                      ("format", "Shown as (like {}%)", "text", None), ("tip", "Tip (one line)", "text", None),
-                      ("show_if", "Shown while", "combo", toggles), ("at_once", "Applies at once", "check", None)]
-        elif kind == "choice":
-            fields = [("name", name_help, "text", None), ("label", "Text", "text", None),
-                      ("options", "Options: value=Text; value=Text", "text", None), ("default", "At first (a value)", "text", None),
-                      ("tip", "Tip (one line)", "text", None), ("show_if", "Shown while", "combo", toggles),
-                      ("at_once", "Applies at once", "check", None)]
-        else:
-            fields = [("label", "Text", "text", None), ("show_if", "Shown while", "combo", toggles)]
-        f = ask_form(self.root, {"toggle": "Switch", "section": "Heading"}.get(kind, kind.capitalize()), fields, vals)
-        if not f:
-            return None
-        out = {}
-        if kind in ("toggle", "slider", "choice"):
-            out[kind] = f["name"]
-            out["label"] = f["label"]
-        else:
-            out[kind] = f["label"]
-        if kind == "toggle":
-            out["default"] = f["default"]
-        if kind == "slider":
-            for k in ("min", "max", "step", "default"):
-                if f.get(k) != "":
-                    out[k] = f[k]
-            if f.get("format"):
-                out["format"] = f["format"]
-        if kind == "choice":
-            out["options"] = [[p.split("=", 1)[0].strip(), p.split("=", 1)[1].strip()] for p in f["options"].split(";") if "=" in p]
-            if f.get("default"):
-                out["default"] = f["default"]
-        if f.get("tip"):
-            out["tip"] = f["tip"]
-        if f.get("show_if"):
-            out["show_if"] = f["show_if"]
-        if kind in ("toggle", "slider", "choice") and not f.get("at_once", True):
-            out["at_once"] = False
-        # a text in several languages keeps them while its English stays the same (a new English: translate again)
-        keep = lambda old, new: old if isinstance(old, dict) and old.get("en") == new else new
-        text_key = "label" if kind in ("toggle", "slider", "choice") else kind
-        old_text = s.get("label", s.get(kind)) if kind in ("toggle", "slider", "choice") else s.get(kind)
-        out[text_key] = keep(old_text, out[text_key])
-        if "tip" in out:
-            out["tip"] = keep(s.get("tip"), out["tip"])
-        old_opts = dict((o[0], o[1]) for o in s.get("options", []) if isinstance(o, list) and len(o) > 1)
-        for o in out.get("options", []):
-            o[1] = keep(old_opts.get(o[0]), o[1])
+    # ---- the forms (scmk_maker_forms: what they ask and what an answer does) ------------------------------
+    def window_fields(self, sp):
+        out = []
+        for f in sp["fields"]:
+            ch = f["choices"]
+            if f["kind"] == "pic":
+                ch = (ch, self.pick_picture)          # the Choose... button
+            elif f["kind"] == "change":
+                ch = tuple(ch)
+            out.append((f["key"], f["label"], f["kind"], ch))
         return out
+
+    def form(self, kind, at=None):
+        """Asks a form (a new one, or the one of the row at) and does what its answer says."""
+        if not self.need_mod():
+            return
+        try:
+            sp = forms.spec(kind, self.mod, at, self.index, self.lang.get())
+        except ValueError as e:
+            return self.say(str(e), bad=True)
+        f = ask_form(self.root, sp["title"], self.window_fields(sp), sp["values"])
+        if not f:
+            return "cancel"
+        try:
+            note = forms.apply(kind, self.mod, f, at, self.lang.get(), self.index)
+        except ValueError as e:
+            return self.say(str(e), bad=True)
+        if note is None:
+            return
+        if note and kind != "link":
+            self.say(note)
+        self.changed()
+        if note and kind == "link":
+            self.say(note)
 
     def add_setting(self, kind):
-        if not self.need_mod():
-            return
-        s = self.setting_form(kind)
-        if s:
-            self.mod.settings().append(s)
-            self.changed()
-
-    # ---- rules ---------------------------------------------------------------------------
-    def rule_form(self, r=None):
-        r = r or {}
-        ev = core.checker()["events"]
-        conds = r.get("if", "")
-        conds = conds[0] if isinstance(conds, list) and conds else conds
-        changes = [(op, t, v) for op in core.OPS for t, v in r.get(op, {}).items()]
-        changes += [("", "", "")] * (3 - len(changes))
-        vals = {"on": r.get("on", "orgasm"), "if": conds or "", "chance": r.get("chance", ""), "status": r.get("status", ""),
-                "won": {True: "won", False: "lost"}.get(r.get("won"), "either"),
-                "give": ", ".join(r["give_status"]) if isinstance(r.get("give_status"), list) else r.get("give_status", ""),
-                "notify": r.get("notify", "") if isinstance(r.get("notify", ""), str) else r["notify"].get("en", "")}
-        targets = core.TARGETS
-        values = [""] + ["$" + n for n in self.mod.setting_names()]
-        fields = [("on", "When", "combo", ev), ("if", "Only while (a switch)", "combo", [""] + self.mod.toggles() + ["!" + t for t in self.mod.toggles()]),
-                  ("chance", "Chance in % (empty: always)", "num", None),
-                  ("status", "Status key (for status_gained)", "text", None),
-                  ("won", "Battle result (for battle_end)", "combo", ["either", "won", "lost"])]
-        for i, (op, t, v) in enumerate(changes[:3], 1):
-            vals["op%d" % i], vals["t%d" % i], vals["v%d" % i] = op, t, v
-            fields += [("op%d" % i, "Change %d: how" % i, "combo", [""] + core.OPS),
-                       ("t%d" % i, "Change %d: what" % i, "combo", targets),
-                       ("v%d" % i, "Change %d: by / to (number or $setting)" % i, "combo", values)]
-        fields += [("give", "Give status (keys, comma between)", "text", None), ("notify", "Notice to show", "text", None)]
-        f = ask_form(self.root, "Rule", fields, vals)
-        if not f:
-            return None
-        out = {"on": f["on"]}
-        if f.get("if"):
-            out["if"] = f["if"]
-        if f.get("chance") not in ("", None):
-            out["chance"] = f["chance"]
-        if f.get("status"):
-            out["status"] = f["status"]
-        if f.get("won") in ("won", "lost"):
-            out["won"] = f["won"] == "won"
-        for i in (1, 2, 3):
-            op, t, v = f.get("op%d" % i), f.get("t%d" % i), f.get("v%d" % i)
-            if op and t and v != "":
-                if not v.startswith("$"):
-                    try:
-                        v = float(v)
-                        v = int(v) if v.is_integer() else v
-                    except ValueError:
-                        pass
-                out.setdefault(op, {})[t] = v
-        if f.get("give"):
-            g = [x.strip() for x in f["give"].split(",") if x.strip()]
-            out["give_status"] = g[0] if len(g) == 1 else g
-        if f.get("notify"):
-            out["notify"] = f["notify"]
-        return out
+        self.form(kind)
 
     def add_rule(self):
-        if not self.need_mod():
-            return
-        r = self.rule_form()
-        if r:
-            self.mod.rules().append(r)
-            self.changed()
+        self.form("rule")
 
-    # ---- statuses and skills ----------------------------------------------------------
     def pick_picture(self, win):
         """A picture of the modder's, copied into assets/<id>/; its name there, or None."""
         path = filedialog.askopenfilename(parent=win, title="A picture you made",
@@ -947,120 +825,17 @@ class App(object):
             messagebox.showerror("Picture", str(e), parent=win)
             return None
 
-    def key_taken(self, part, key, index=None):
-        others = [e.get("key") for i, e in enumerate(getattr(self.mod, part)()) if isinstance(e, dict) and i != index]
-        if key in others:
-            self.say("This mod already has {} \"{}\". Give it another name or key.".format(
-                {"statuses": "a status", "skills": "a skill"}[part], key), bad=True)
-            return True
-        return False
-
-    def status_form(self, st=None, index=None):
-        her, enemy, icons = core.form_lists()
-        vals = core.status_form_values(st) if st else {"icon": "debuff", "turns": 3, "battle_only": True}
-        changes = (core.OPS, core.TARGETS)
-        f = ask_form(self.root, "Status", [
-            ("key", "Key (empty: from the name)", "text", None),
-            ("name", "Name (shown when the player points at it)", "text", None),
-            ("text", "What it does, in words", "text", None),
-            ("icon", "Icon: one of the game's, or yours (50 x 50)", "pic", (icons, self.pick_picture)),
-            ("turns", "Turns", "int", None),
-            ("infinite", "Until something takes it off", "check", None),
-            ("battle_only", "Comes off when the battle ends", "check", None),
-            ("1", "Every turn: how, what, by", "change", changes),
-            ("2", "Every turn: how, what, by", "change", changes),
-            ("stats", "The game's stats while on (name=value; ...)", "text", None),
-            ("group", "Group (a new one replaces the old)", "text", None),
-            ("short", "Letters on the icon", "text", None)], vals)
-        if not f:
-            return None
-        others = [e.get("key") for i, e in enumerate(self.mod.statuses()) if isinstance(e, dict) and i != index]
-        new = core.status_from_form(f, self.mod.id, old=st, taken=others)
-        return None if self.key_taken("statuses", new["key"], index) else new
-
-    def skill_form(self, sk=None, index=None):
-        her, enemy, icons = core.form_lists()
-        vals = core.skill_form_values(sk) if sk else dict(core.SKILL_FORM_DEFAULTS)
-        changes = (core.OPS, enemy + core.TARGETS)
-        statuses = [""] + [e["key"] for e in self.mod.statuses() if isinstance(e, dict) and "key" in e]
-        f = ask_form(self.root, "Skill", [
-            ("key", "Key (empty: from the name)", "text", None),
-            ("name", "Name in the menu", "text", None),
-            ("text", "What it does, in words", "text", None),
-            ("menu", "Menu (willpower, or stamina: the Attack menu)", "combo", ["willpower", "stamina"]),
-            ("cost", "Cost", "num", None),
-            ("cost_type", "Paid with", "combo", ["willpower", "stamina", "energy", "momentum"]),
-            ("target", "Target (empty: from the changes; enemy needs one to face)", "combo", ["", "enemy", "none"]),
-            ("1", "Change 1: how, what, by", "change", changes),
-            ("2", "Change 2: how, what, by", "change", changes),
-            ("3", "Change 3: how, what, by", "change", changes),
-            ("give", "Gives her a status", "combo", statuses),
-            ("not_while", "Greyed out while she has", "combo", statuses),
-            ("cutin", "Cut-in picture (1920 x 1080, see-through around it)", "pic", ([], self.pick_picture)),
-            ("icon", "Small icon in the menu", "pic", ([], self.pick_picture)),
-            ("message", "Line in the battle chat after it works", "text", None)], vals)
-        if not f:
-            return None
-        others = [e.get("key") for i, e in enumerate(self.mod.skills()) if isinstance(e, dict) and i != index]
-        new = core.skill_from_form(f, self.mod.id, old=sk, taken=others)
-        return None if self.key_taken("skills", new["key"], index) else new
-
     def add_status(self):
-        if not self.need_mod():
-            return
-        st = self.status_form()
-        if st:
-            self.mod.statuses().append(st)
-            self.changed()
+        self.form("status")
 
     def add_skill(self):
-        if not self.need_mod():
-            return
-        sk = self.skill_form()
-        if sk:
-            self.mod.skills().append(sk)
-            self.changed()
+        self.form("skill")
 
-    # ---- numbers and texts -------------------------------------------------------------
-    def add_number(self, name="", value=""):
-        if not self.need_mod():
-            return
-        names = sorted(self.index["numbers"]) if self.index else []
-        f = ask_form(self.root, "Number", [("name", "Name (CAPITALS)", "combo", names), ("value", "New value", "text", None),
-                                           ("switch", "Only while (a switch, needs a restart)", "combo", [""] + self.mod.toggles())],
-                     {"name": name, "value": value, "switch": self.mod.numbers().get("switch", "")})
-        if not f:
-            return
-        v = f["value"]
-        try:
-            v = float(v)
-            v = int(v) if v.is_integer() else v
-        except ValueError:
-            v = {"true": True, "false": False}.get(v.lower(), v)
-        nums = self.mod.numbers()
-        if name and name != f["name"]:
-            nums.pop(name, None)
-        nums[f["name"]] = v
-        if f.get("switch"):
-            nums["switch"] = f["switch"]
-        else:
-            nums.pop("switch", None)
-        if self.index and f["name"] in self.index["numbers"]:
-            self.say("{}: the game's value is {!r}.".format(f["name"], self.index["numbers"][f["name"]]))
-        self.changed()
+    def add_number(self):
+        self.form("number")
 
-    def add_text(self, key="", text=""):
-        if not self.need_mod():
-            return
-        f = ask_form(self.root, "Text ({})".format(self.lang.get()), [("key", "Key (from the text finder)", "text", None),
-                                                                      ("text", "New text", "text", None)], {"key": key, "text": text})
-        if not f or not f["key"]:
-            return
-        texts = self.mod.texts(self.lang.get())
-        if key and key != f["key"]:
-            texts.pop(key, None)
-        texts[f["key"]] = f["text"]
-        self.changed()
+    def add_text(self):
+        self.form("text")
 
     # ---- list buttons -------------------------------------------------------------------
     def selected(self, key):
@@ -1068,152 +843,55 @@ class App(object):
         sel = tree.selection()
         return tree.index(sel[0]) if sel else None
 
+    def row_at(self, key, i):
+        # numbers and texts are found by name, the other lists by row
+        if key == "numbers":
+            return [k for k in self.mod.numbers() if k != "switch"][i]
+        if key == "texts":
+            return list(self.mod.texts(self.lang.get()))[i]
+        return i
+
     def edit_item(self, key):
         i = self.selected(key)
         if i is None or self.mod is None:
             return
         if key == "settings":
-            s = self.mod.settings()[i]
-            kind = next(k for k in ("toggle", "slider", "choice", "section", "note") if k in s)
-            new = self.setting_form(kind, s)
-            if new:
-                self.mod.settings()[i] = new
-        elif key == "rules":
-            new = self.rule_form(self.mod.rules()[i])
-            if new:
-                self.mod.rules()[i] = new
-        elif key in ("statuses", "skills"):
-            items = getattr(self.mod, key)()
-            if not isinstance(items[i], dict):
-                return self.say("This one isn't { ... }: change it on the scmk.json tab.", bad=True)
-            new = (self.status_form if key == "statuses" else self.skill_form)(items[i], i)
-            if not new:
-                return
-            items[i] = new
-        elif key == "numbers":
-            name = [k for k in self.mod.numbers() if k != "switch"][i]
-            return self.add_number(name, str(self.mod.numbers()[name]))
-        elif key == "texts":
-            k = list(self.mod.texts(self.lang.get()))[i]
-            return self.add_text(k, self.mod.texts(self.lang.get())[k])
-        self.changed()
+            done = self.form(forms.setting_kind(self.mod.settings()[i]), i)
+        else:
+            done = self.form({"rules": "rule", "statuses": "status", "skills": "skill", "numbers": "number",
+                              "texts": "text"}[key], self.row_at(key, i))
+        if done == "cancel" and key in ("settings", "rules"):
+            self.changed()                      # as before: the message is brought up to date
 
     def delete_item(self, key):
         i = self.selected(key)
         if i is None or self.mod is None:
             return
-        if key == "settings":
-            del self.mod.settings()[i]
-        elif key in ("rules", "statuses", "skills"):
-            del getattr(self.mod, key)()[i]
-        elif key == "numbers":
-            del self.mod.numbers()[[k for k in self.mod.numbers() if k != "switch"][i]]
-        elif key == "texts":
-            del self.mod.texts(self.lang.get())[list(self.mod.texts(self.lang.get()))[i]]
+        forms.remove(self.mod, key, self.row_at(key, i), self.lang.get())
         self.changed()
 
     def move_item(self, key, d):
         i = self.selected(key)
-        if i is None or self.mod is None or key not in ("settings", "rules", "statuses", "skills"):
+        if i is None or self.mod is None:
             return
-        items = getattr(self.mod, key)()
-        j = i + d
-        if 0 <= j < len(items):
-            items[i], items[j] = items[j], items[i]
+        if forms.move(self.mod, key, i, d, self.lang.get()):
             self.changed()
             tree = self.lists[key]["tree"]
-            tree.selection_set(tree.get_children()[j])
+            tree.selection_set(tree.get_children()[i + d])
 
     # ---- pictures, raw text -------------------------------------------------------------
     def pictures_changed(self):
         if self.mod is None:
             return
-        if self.pics_on.get():
-            pd = self.pics_dict()
-            sw = self.pics_switch.get()
-            if sw:
-                pd["switch"] = sw
-            else:
-                pd.pop("switch", None)
-            self.mod.data["pictures"] = pd or True
-        else:
-            self.mod.data.pop("pictures", None)
+        forms.apply("pictures", self.mod, {"on": self.pics_on.get(), "switch": self.pics_switch.get()},
+                    None, self.lang.get())
         self.changed()
 
-    def pics_dict(self):
-        pd = self.mod.data.get("pictures")
-        pd = dict(pd) if isinstance(pd, dict) else {}
-        self.mod.data["pictures"] = pd
-        return pd
+    def add_link(self):
+        self.form("link")
 
-    def add_link(self, game="", mine=""):
-        if not self.need_mod():
-            return
-        names = sorted(self.index.get("pictures", [])) if self.index else []
-        f = ask_form(self.root, "Link a picture of yours", [
-            ("game", "The game's picture (like images/scenes/map/map_bg.png)", "combo", names),
-            ("mine", "Yours, in assets/{}/ (any name)".format(self.mod.id), "text", None)], {"game": game, "mine": mine})
-        if not f or not f["game"] or not f["mine"]:
-            return
-        pd = self.pics_dict()
-        links = pd.setdefault("link", {})
-        if game and game != f["game"]:
-            links.pop(game, None)
-        links[f["game"]] = f["mine"].replace("\\", "/").lstrip("/")
-        self.pics_on.set(True)
-        self.changed()
-        self.say("Linked. Put your picture at {}\\assets\\{}\\{}, the same size as the game's.".format(
-            self.mod.folder, self.mod.id, links[f["game"]].replace("/", "\\")))
-
-    def add_edit(self, game="", edits=None):
-        if not self.need_mod():
-            return
-        e = dict(edits or {})
-        tints = ["", "#ffd9a8", "#a8c8ff", "#ff9a9a", "#a8ffa8", "#8a9cff", "#ffe27a", "#d6a8ff"]
-        f = ask_form(self.root, "Edit one of the game's pictures", [
-            ("game", "The game's picture (like images/scenes/map/map_bg.png)", "text", None),
-            ("brightness", "Brightness, -1 to 1 (0: as it is)", "num", None),
-            ("saturation", "Colour, 0 grey to 3 (1: as it is)", "num", None),
-            ("contrast", "Contrast, 0 to 3 (1: as it is)", "num", None),
-            ("tint", "Tint (a colour like #a8c8ff, empty: none)", "combo", tints),
-            ("flip", "Flip", "combo", ["", "horizontal", "vertical", "both"]),
-            ("crop", "Crop: x, y, width, height (empty: none)", "text", None),
-            ("layer", "A picture of yours on top, in assets/{}/ (empty: none)".format(self.mod.id), "text", None),
-            ("layer_opacity", "Its opacity, 0 to 1", "num", None),
-            ("opacity", "Opacity of the whole picture, 0 to 1", "num", None)],
-            {"game": game, "brightness": e.get("brightness", 0), "saturation": e.get("saturation", 1),
-             "contrast": e.get("contrast", 1), "tint": e.get("tint", ""), "flip": e.get("flip", ""),
-             "crop": ", ".join(str(n) for n in e.get("crop", [])), "layer": e.get("layer", ""),
-             "layer_opacity": e.get("layer_opacity", 1), "opacity": e.get("opacity", 1)})
-        if not f or not f["game"]:
-            return
-        out = {}
-        for k, neutral in (("brightness", 0), ("saturation", 1), ("contrast", 1), ("layer_opacity", 1), ("opacity", 1)):
-            if f.get(k) not in ("", None) and f[k] != neutral:
-                out[k] = f[k]
-        for k in ("tint", "flip", "layer"):
-            if f.get(k):
-                out[k] = f[k]
-        if f.get("crop"):
-            try:
-                out["crop"] = [int(n) for n in f["crop"].replace(" ", "").split(",")]
-            except ValueError:
-                self.say("Crop is four whole numbers: x, y, width, height.", bad=True)
-                return
-        if "layer" not in out:
-            out.pop("layer_opacity", None)
-        pd = self.pics_dict()
-        allx = pd.setdefault("edit", {})
-        if game and game != f["game"]:
-            allx.pop(game, None)
-        if out:
-            allx[f["game"]] = out
-        else:
-            allx.pop(f["game"], None)
-        if not allx:
-            pd.pop("edit")
-        self.pics_on.set(True)
-        self.changed()
+    def add_edit(self):
+        self.form("edit")
 
     def selected_pic(self):
         sel = self.pics_tree.selection()
@@ -1223,31 +901,23 @@ class App(object):
         v = self.selected_pic()
         if not v or self.mod is None:
             return
-        pd = self.pics_dict()
-        if v[0] == "link":
-            self.add_link(v[1], pd.get("link", {}).get(v[1], ""))
-        else:
-            self.add_edit(v[1], pd.get("edit", {}).get(v[1], {}))
+        self.form("link" if v[0] == "link" else "edit", v[1])
 
     def delete_pic(self):
         v = self.selected_pic()
         if not v or self.mod is None:
             return
-        pd = self.pics_dict()
-        part = pd.get(v[0], {})
-        part.pop(v[1], None)
-        if not part:
-            pd.pop(v[0], None)
+        forms.remove(self.mod, "pictures", [v[0], v[1]], self.lang.get())
         self.changed()
 
     def use_raw(self):
         if self.mod is None:
             return
-        data, errors = core.check_text(self.raw.get("1.0", "end"))
-        if data is None:
-            self.say("The text can't be used:\n" + "\n".join(errors), bad=True)
+        try:
+            errors = forms.use_text(self.mod, self.raw.get("1.0", "end-1c"), self.lang.get())
+        except ValueError as e:
+            self.say(str(e), bad=True)
             return
-        self.mod.data = data
         self.refresh()
         self.say("Text used." + ("" if not errors else " Mistakes:\n" + "\n".join(errors)), bad=bool(errors))
 

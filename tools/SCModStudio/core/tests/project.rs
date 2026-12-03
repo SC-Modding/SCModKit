@@ -77,3 +77,81 @@ fn open_a_non_mod_is_an_error() {
     let e = project::open(&mut s, dir.path()).unwrap_err();
     assert!(e.message.contains("not a mod"), "{}", e.message);
 }
+
+#[test]
+fn open_keeps_the_order_of_the_parts() {
+    // scmk.json's parts keep their order through the core (the Mod Maker's saved files have it)
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = sidecar();
+    let p = made(&mut s, dir.path(), &[]);
+    let text = "{\n  \"title\": \"T\",\n  \"game\": \">=0.15\",\n  \"rules\": [\n    {\n      \"on\": \"orgasm\",\n      \"add\": {\n        \"stamina\": 1\n      }\n    }\n  ],\n  \"numbers\": {\n    \"ZED\": 1,\n    \"ALPHA\": 2\n  }\n}\n";
+    fs::write(p.folder.join("scmk.json"), text).unwrap();
+    let mut p = project::open(&mut s, &p.folder).unwrap();
+    let keys: Vec<&String> = p.data.as_object().unwrap().keys().collect();
+    assert_eq!(keys, ["title", "game", "rules", "numbers", "settings", "statuses", "skills", "texts"]);
+    p.dirty = true;
+    project::save(&mut s, &[], &mut p).unwrap();
+    assert_eq!(fs::read_to_string(p.folder.join("scmk.json")).unwrap(), text);
+}
+
+#[test]
+fn save_with_mistakes_saves() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    p.data["rules"] = serde_json::json!([{"on": "no_such_event"}]);
+    p.dirty = true;
+    assert!(!project::save(&mut s, &[], &mut p).unwrap().is_empty());
+    assert!(!p.dirty);
+    assert!(fs::read_to_string(p.folder.join("scmk.json")).unwrap().contains("no_such_event"));
+}
+
+#[test]
+fn try_in_game_installs_and_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    let mut started = Vec::new();
+    let said = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, &mut |exe, cwd| {
+        started.push((exe.to_path_buf(), cwd.to_path_buf()));
+        Ok(())
+    })
+    .unwrap();
+    assert!(said.iter().any(|l| l == "switched SelfRules on"), "{:?}", said);
+    assert!(dir.path().join("Game").join("mods").join("SelfRules").join("scmk.json").is_file());
+    assert_eq!(started, vec![(ps[0].exe.clone(), ps[0].folder.clone())]);
+}
+
+#[test]
+fn try_in_game_with_mistakes_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    p.data["rules"] = serde_json::json!([{"on": "no_such_event"}]);
+    let mut started = 0;
+    let e = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, &mut |_, _| {
+        started += 1;
+        Ok(())
+    })
+    .unwrap_err();
+    assert!(e.message.contains("mistakes"), "{}", e.message);
+    assert_eq!(started, 0);
+    assert!(!dir.path().join("Game").join("mods").exists());
+}
+
+#[test]
+fn a_long_job_refuses_other_steps_until_it_ends() {
+    // while a translation runs, a Save or an edit sent from the window would bring back the data from before it
+    let busy = project::Busy::default();
+    assert!(busy.check().is_ok());
+    {
+        let _job = busy.start("A translation").unwrap();
+        let e = busy.check().unwrap_err();
+        assert!(e.message.starts_with("A translation is running"), "{}", e.message);
+        assert!(busy.start("A download").is_err());
+    }
+    assert!(busy.check().is_ok());
+    let _again = busy.start("A download").unwrap();
+}

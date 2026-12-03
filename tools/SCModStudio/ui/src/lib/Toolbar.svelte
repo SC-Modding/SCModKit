@@ -2,10 +2,15 @@
   import Icon from "./Icon.svelte";
   import type { Profile } from "./api";
 
-  let { dirty, hasMod, games, onnew, onopen, onsave, oncheck, onaddgame }: {
+  let { dirty, hasMod, games, game = $bindable(""), tryWhy, zipWhy, onnew, onopen, onsave, oncheck, onaddgame, ontry, onzip }: {
     dirty: boolean;
     hasMod: boolean;
     games: Profile[];
+    game?: string;
+    tryWhy: string;
+    zipWhy: string;
+    ontry: () => void;
+    onzip: () => void;
     onnew: () => void;
     onopen: () => void;
     onsave: () => void;
@@ -13,7 +18,6 @@
     onaddgame: () => void;
   } = $props();
 
-  let game = $state("");
   $effect(() => {
     if (!game && games.length) game = games[0].id;
   });
@@ -34,12 +38,14 @@
     <button class="tool" onclick={oncheck} disabled={!hasMod}><Icon name="check-circle" /><span>Check</span></button>
   </div>
   <div class="group">
-    <button class="tool" disabled title="Comes in 0.9.9"><Icon name="play" /><span>Try it in the game</span></button>
-    <button class="tool" disabled title="Comes in 0.9.9"><Icon name="package" /><span>Make the zip</span></button>
+    <button class="tool" disabled={!!tryWhy} title={tryWhy || "Save, copy into the game's mods folder, switch on, start the game"}
+            onclick={ontry}><Icon name="play" /><span>Try it in the game</span></button>
+    <button class="tool" disabled={!!zipWhy} title={zipWhy || "Save, then make <id>-<version>.zip to share"}
+            onclick={onzip}><Icon name="package" /><span>Make the zip</span></button>
   </div>
 
   <div class="right">
-    <label class="game" title="The game the Studio tries mods in (it never writes there)">
+    <label class="game" title="The game for Try it, the previews and its own words (the Studio never changes its files)">
       <Icon name="gamepad" />
       {#if games.length}
         <select bind:value={game}>

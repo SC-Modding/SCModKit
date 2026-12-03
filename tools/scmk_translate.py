@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import zipfile
 
@@ -162,27 +163,38 @@ def setup(langs, models, log=print, progress=None):
             continue
         url = pk[0]["links"][0]
         tmp = os.path.join(models, "download.tmp")
+        unpack = os.path.join(models, "unpack.tmp")
         log("{}: downloading {}".format(lang, url))
-        with urllib.request.urlopen(req(url), timeout=600) as r, open(tmp, "wb") as f:
-            total = int(r.headers.get("Content-Length") or 0) / 1048576.0
-            got = 0
-            while True:
-                chunk = r.read(1 << 20)
-                if not chunk:
-                    break
-                f.write(chunk)
-                got += len(chunk)
-                if progress:
-                    progress(lang, got / 1048576.0, total)
-        with zipfile.ZipFile(tmp) as z:
-            for n in z.namelist():
-                parts = n.replace("\\", "/").split("/")
-                if n.endswith("/") or "stanza" in parts or ".." in parts or n.startswith("/"):
-                    continue            # the sentence splitter is a pickle file: never unpacked
-                if parts[-1] in ("model.bin", "config.json", "shared_vocabulary.json", "sentencepiece.model",
-                                 "metadata.json", "README.md", "shared_vocabulary.txt"):
-                    z.extract(n, models)
-        os.remove(tmp)
+        try:
+            # a download that stops leaves nothing: the model is unpacked aside and moved in only when whole
+            with urllib.request.urlopen(req(url), timeout=600) as r, open(tmp, "wb") as f:
+                total = int(r.headers.get("Content-Length") or 0) / 1048576.0
+                got = 0
+                while True:
+                    chunk = r.read(1 << 20)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    got += len(chunk)
+                    if progress:
+                        progress(lang, got / 1048576.0, total)
+            with zipfile.ZipFile(tmp) as z:
+                for n in z.namelist():
+                    parts = n.replace("\\", "/").split("/")
+                    if n.endswith("/") or "stanza" in parts or ".." in parts or n.startswith("/"):
+                        continue            # the sentence splitter is a pickle file: never unpacked
+                    if parts[-1] in ("model.bin", "config.json", "shared_vocabulary.json", "sentencepiece.model",
+                                     "metadata.json", "README.md", "shared_vocabulary.txt"):
+                        z.extract(n, unpack)
+            for d in os.listdir(unpack):
+                dst = os.path.join(models, d)
+                if os.path.isdir(dst):
+                    shutil.rmtree(dst)          # a model left half there by an older version of this tool
+                os.replace(os.path.join(unpack, d), dst)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            shutil.rmtree(unpack, ignore_errors=True)
         log("{}: ready".format(lang))
 
 

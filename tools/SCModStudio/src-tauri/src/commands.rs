@@ -1,21 +1,26 @@
 //! The commands the interface calls. Each gives its result or a StudioError ({"message": ...}), which the interface
-//! shows in its message bar.
+//! shows in its message bar. Long jobs (model downloads, translation) send their progress as "studio://progress"
+//! events while they run.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::{json, Value};
+use studio_core::pictures;
 use studio_core::profiles::{self, Profile};
-use studio_core::project::{self, Project, StudioError, TIMEOUT};
+use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_IDLE, TIMEOUT};
 use studio_core::sidecar::{Sidecar, SidecarCmd};
+use tauri::Emitter;
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
     pub profiles: Mutex<Vec<Profile>>,
     pub project: Mutex<Option<Project>>,
     pub config: PathBuf,
+    /// a long job running: steps that change the mod wait for it to end (they are refused meanwhile)
+    pub busy: Busy,
 }
 
 /// The repo the app was built in, when it is still there (a development build runs the sidecar's script there).
@@ -37,12 +42,35 @@ impl Studio {
             profiles: Mutex::new(profiles::load(&config)),
             project: Mutex::new(None),
             config,
+            busy: Busy::default(),
         }
+    }
+
+    fn game(&self, id: &str) -> Result<Profile, StudioError> {
+        self.profiles.lock().unwrap().iter().find(|g| g.id == id).cloned()
+            .ok_or_else(|| err(format!("no game {}: add the game first", id)))
+    }
+
+    /// A step on the open mod, as the interface has it (info, data): the project takes them first.
+    fn on_mod<T>(&self, info: Value, data: Value,
+                 f: impl FnOnce(&mut Sidecar, &mut Project) -> Result<T, StudioError>) -> Result<T, StudioError> {
+        self.busy.check()?;
+        let mut slot = self.project.lock().unwrap();
+        let p = slot.as_mut().ok_or_else(|| err("no mod is open"))?;
+        p.info = info;
+        p.data = data;
+        f(&mut self.sidecar.lock().unwrap(), p)
     }
 }
 
 fn err(message: impl Into<String>) -> StudioError {
     StudioError { message: message.into() }
+}
+
+fn progress(app: &tauri::AppHandle) -> impl FnMut(Value) + '_ {
+    move |p| {
+        let _ = app.emit("studio://progress", p);
+    }
 }
 
 #[derive(Serialize)]
@@ -84,6 +112,7 @@ pub fn profile_add(studio: tauri::State<Studio>, folder: PathBuf) -> Result<Prof
 #[tauri::command(async)]
 pub fn mod_new(studio: tauri::State<Studio>, template: String, mod_id: String, name: String, author: String,
                out: PathBuf) -> Result<Project, StudioError> {
+    studio.busy.check()?;
     let games = studio.profiles.lock().unwrap().clone();
     let p = project::new_mod(&mut studio.sidecar.lock().unwrap(), &games, &template, &mod_id, &name, &author, &out)?;
     *studio.project.lock().unwrap() = Some(p.clone());
@@ -92,6 +121,7 @@ pub fn mod_new(studio: tauri::State<Studio>, template: String, mod_id: String, n
 
 #[tauri::command(async)]
 pub fn mod_open(studio: tauri::State<Studio>, folder: PathBuf) -> Result<Project, StudioError> {
+    studio.busy.check()?;
     let p = project::open(&mut studio.sidecar.lock().unwrap(), &folder)?;
     *studio.project.lock().unwrap() = Some(p.clone());
     Ok(p)
@@ -100,26 +130,209 @@ pub fn mod_open(studio: tauri::State<Studio>, folder: PathBuf) -> Result<Project
 #[tauri::command(async)]
 pub fn mod_save(studio: tauri::State<Studio>, info: Value, data: Value) -> Result<Project, StudioError> {
     let games = studio.profiles.lock().unwrap().clone();
-    let mut slot = studio.project.lock().unwrap();
-    let p = slot.as_mut().ok_or_else(|| err("no mod is open"))?;
-    p.info = info;
-    p.data = data;
-    p.dirty = true;
-    project::save(&mut studio.sidecar.lock().unwrap(), &games, p)?;
-    Ok(p.clone())
+    studio.on_mod(info, data, |sc, p| {
+        p.dirty = true;
+        project::save(sc, &games, p)?;
+        Ok(p.clone())
+    })
 }
 
 #[tauri::command(async)]
 pub fn mod_check(studio: tauri::State<Studio>, info: Value, data: Value) -> Result<Project, StudioError> {
-    let mut slot = studio.project.lock().unwrap();
-    let p = slot.as_mut().ok_or_else(|| err("no mod is open"))?;
-    p.info = info;
-    p.data = data;
-    project::check(&mut studio.sidecar.lock().unwrap(), p)?;
-    Ok(p.clone())
+    studio.on_mod(info, data, |sc, p| {
+        project::check(sc, p)?;
+        Ok(p.clone())
+    })
 }
 
 #[tauri::command(async)]
 pub fn project_state(studio: tauri::State<Studio>) -> Option<Project> {
     studio.project.lock().unwrap().clone()
+}
+
+// ---- the lists and the forms (the Mod Maker's, through the sidecar) -------------------------------------------
+#[tauri::command(async)]
+pub fn mod_rows(studio: tauri::State<Studio>, info: Value, data: Value, lang: String) -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| project::edit(sc, p, "mod.rows", json!({"lang": lang}), false))
+}
+
+#[tauri::command(async)]
+pub fn form_spec(studio: tauri::State<Studio>, info: Value, data: Value, kind: String, at: Value, lang: String,
+                 index: Value) -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| {
+        project::edit(sc, p, "form.spec", json!({"kind": kind, "at": at, "lang": lang, "index": index}), false)
+    })
+}
+
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+pub fn form_apply(studio: tauri::State<Studio>, info: Value, data: Value, kind: String, at: Value, lang: String,
+                  index: Value, values: Value) -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| {
+        project::edit(sc, p, "form.apply", json!({"kind": kind, "at": at, "lang": lang, "index": index, "values": values}), true)
+    })
+}
+
+#[tauri::command(async)]
+pub fn list_remove(studio: tauri::State<Studio>, info: Value, data: Value, part: String, at: Value, lang: String)
+                   -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| {
+        project::edit(sc, p, "list.remove", json!({"part": part, "at": at, "lang": lang}), true)
+    })
+}
+
+#[tauri::command(async)]
+pub fn list_move(studio: tauri::State<Studio>, info: Value, data: Value, part: String, at: i64, by: i64, lang: String)
+                 -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| {
+        project::edit(sc, p, "list.move", json!({"part": part, "at": at, "by": by, "lang": lang}), true)
+    })
+}
+
+#[tauri::command(async)]
+pub fn json_text(studio: tauri::State<Studio>, info: Value, data: Value) -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| project::edit(sc, p, "json.text", json!({}), false))
+}
+
+#[tauri::command(async)]
+pub fn json_use(studio: tauri::State<Studio>, info: Value, data: Value, text: String, lang: String)
+                -> Result<Value, StudioError> {
+    studio.on_mod(info, data, |sc, p| project::edit(sc, p, "json.use", json!({"text": text, "lang": lang}), true))
+}
+
+/// A picture of the modder's for a status icon or a skill's cut-in, copied into the mod (never one from a game).
+#[tauri::command(async)]
+pub fn picture_take(studio: tauri::State<Studio>, src: PathBuf) -> Result<Value, StudioError> {
+    studio.busy.check()?;
+    let games = studio.profiles.lock().unwrap().clone();
+    let slot = studio.project.lock().unwrap();
+    let p = slot.as_ref().ok_or_else(|| err("no mod is open"))?;
+    refuse_game(&p.folder, &games)?;
+    Ok(studio.sidecar.lock().unwrap().call("picture.take", json!({"folder": p.folder, "src": src}), TIMEOUT)?)
+}
+
+// ---- the game, the zip ------------------------------------------------------------------------------------------
+/// Try it in the game: save, no mistakes, copy into the game's mods folder, switch on, start the game.
+#[tauri::command(async)]
+pub fn mod_try(studio: tauri::State<Studio>, info: Value, data: Value, profile_id: String) -> Result<Value, StudioError> {
+    let games = studio.profiles.lock().unwrap().clone();
+    studio.on_mod(info, data, |sc, p| {
+        let said = project::try_in_game(sc, &games, p, &profile_id, &mut |exe, folder| {
+            std::process::Command::new(exe).current_dir(folder).spawn().map(|_| ())
+        })?;
+        Ok(json!({"said": said, "project": p.clone()}))
+    })
+}
+
+/// Make the zip to share: <id>-<version>.zip in `out` (refused while scmk.json has mistakes).
+#[tauri::command(async)]
+pub fn mod_zip(studio: tauri::State<Studio>, out: PathBuf) -> Result<Value, StudioError> {
+    studio.busy.check()?;
+    let games = studio.profiles.lock().unwrap().clone();
+    refuse_game(&out, &games)?;
+    let slot = studio.project.lock().unwrap();
+    let p = slot.as_ref().ok_or_else(|| err("no mod is open"))?;
+    Ok(studio.sidecar.lock().unwrap().call("mod.zip", json!({"folder": p.folder, "out": out}), LONG_IDLE)?)
+}
+
+// ---- converting a mod made without the kit ----------------------------------------------------------------------
+/// The Convert window: a preview (write false) or the copy. The copy never goes inside a game folder.
+#[tauri::command(async)]
+pub fn convert_run(studio: tauri::State<Studio>, src: String, out: String, mod_id: String, write: bool)
+                   -> Result<Value, StudioError> {
+    let _job = studio.busy.start("A conversion")?;
+    if write {
+        let games = studio.profiles.lock().unwrap().clone();
+        let dst = if out.trim().is_empty() {
+            PathBuf::from(format!("{}_kit", src.trim().trim_end_matches(['\\', '/'])))
+        } else {
+            PathBuf::from(out.trim())
+        };
+        refuse_game(&dst, &games).map_err(|_| {
+            err(format!("The copy would go in {}, inside a game folder: the Studio never writes there. Choose \
+                         another place for it (Put the copy in).", dst.display()))
+        })?;
+    }
+    Ok(studio.sidecar.lock().unwrap().call_long("convert.run", json!({"src": src, "out": out, "mod_id": mod_id, "write": write}),
+                                                LONG_IDLE, &mut |_| {})?)
+}
+
+// ---- machine translation -----------------------------------------------------------------------------------------
+#[tauri::command(async)]
+pub fn translate_status(studio: tauri::State<Studio>) -> Result<Value, StudioError> {
+    Ok(studio.sidecar.lock().unwrap().call("translate.status", json!({}), TIMEOUT)?)
+}
+
+#[tauri::command(async)]
+pub fn translate_download(app: tauri::AppHandle, studio: tauri::State<Studio>, langs: Vec<String>)
+                          -> Result<Value, StudioError> {
+    let _job = studio.busy.start("A model download")?;
+    Ok(studio.sidecar.lock().unwrap().call_long("translate.download", json!({"langs": langs}), LONG_IDLE,
+                                                &mut progress(&app))?)
+}
+
+/// Translates the open mod (saved first; refused with mistakes, as the Mod Maker), then opens it again: scmk.json
+/// may have new languages.
+#[tauri::command(async)]
+pub fn translate_run(app: tauri::AppHandle, studio: tauri::State<Studio>, info: Value, data: Value, langs: Vec<String>,
+                     profile_id: Option<String>, force: bool) -> Result<Value, StudioError> {
+    let _job = studio.busy.start("A translation")?;
+    let games = studio.profiles.lock().unwrap().clone();
+    let game = match profile_id.as_deref() {
+        Some(id) if !id.is_empty() => Some(studio.game(id)?.folder),
+        _ => None,
+    };
+    let mut slot = studio.project.lock().unwrap();
+    let p = slot.as_mut().ok_or_else(|| err("no mod is open"))?;
+    p.info = info;
+    p.data = data;
+    let mut sc = studio.sidecar.lock().unwrap();
+    let errors = project::save(&mut sc, &games, p)?;
+    if !errors.is_empty() {
+        return Err(err(format!("Saved, but it has mistakes: fix them first, then translate.\n{}", errors.join("\n"))));
+    }
+    let r = sc.call_long("translate.run", json!({"folder": p.folder, "langs": langs, "game": game, "force": force}),
+                         LONG_IDLE, &mut progress(&app));
+    // opened again either way: the languages written before a stop are in the files, and the next Save keeps them
+    let folder = p.folder.clone();
+    *p = project::open(&mut sc, &folder)?;
+    match r {
+        Ok(r) => Ok(json!({"written": r["written"], "project": p.clone()})),
+        Err(e) => {
+            let why = e.to_string();
+            let why = if why.starts_with("It stopped") { why } else { format!("It stopped: {}", why) };
+            Err(err(format!("{} (what it wrote before is kept: the mod was opened again)", why)))
+        }
+    }
+}
+
+// ---- the game's pictures (previews, by reference) and its index -----------------------------------------------
+#[tauri::command(async)]
+pub fn game_pictures(studio: tauri::State<Studio>, profile_id: String) -> Result<Vec<String>, StudioError> {
+    Ok(pictures::list(&studio.game(&profile_id)?))
+}
+
+/// One of the game's pictures, its bytes for a preview (an ArrayBuffer in the window; nothing is written).
+#[tauri::command(async)]
+pub fn game_picture(studio: tauri::State<Studio>, profile_id: String, name: String)
+                    -> Result<tauri::ipc::Response, StudioError> {
+    Ok(tauri::ipc::Response::new(pictures::read(&studio.game(&profile_id)?, &name)?))
+}
+
+/// One of the open mod's own pictures (assets\<id>\...), for the preview beside the game's.
+#[tauri::command(async)]
+pub fn mod_picture(studio: tauri::State<Studio>, name: String) -> Result<tauri::ipc::Response, StudioError> {
+    let folder = studio.project.lock().unwrap().as_ref().map(|p| p.folder.clone()).ok_or_else(|| err("no mod is open"))?;
+    Ok(tauri::ipc::Response::new(pictures::mod_picture(&folder, &name)?))
+}
+
+/// A game index (game_index.json, made by tools/scmk_game_index.py): the names of the game's numbers and pictures.
+#[tauri::command(async)]
+pub fn index_load(path: PathBuf) -> Result<Value, StudioError> {
+    let text = std::fs::read(&path).map_err(|e| err(format!("That file can't be read: {}", e)))?;
+    let v: Value = serde_json::from_slice(&text).map_err(|e| err(format!("That file can't be read: {}", e)))?;
+    if !v.is_object() {
+        return Err(err("That file can't be read: it isn't a game index"));
+    }
+    Ok(v)
 }

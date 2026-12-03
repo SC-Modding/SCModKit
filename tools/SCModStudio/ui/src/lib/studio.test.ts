@@ -20,7 +20,7 @@ describe("sections", () => {
     expect(SECTIONS.map((s) => s.label)).toEqual(["Mod", "Settings", "Rules", "Statuses", "Skills", "Numbers", "Texts",
       "Pictures", "scmk.json", "Translate", "Convert", "Rigs"]);
     expect(SECTIONS[0].comes).toBe("now");
-    expect(SECTIONS.find((s) => s.label === "Texts")!.comes).toBe("0.9.9");
+    expect(SECTIONS.find((s) => s.label === "Texts")!.comes).toBe("now");
     expect(SECTIONS.find((s) => s.label === "Rigs")!.comes).toBe("0.9.10");
   });
 

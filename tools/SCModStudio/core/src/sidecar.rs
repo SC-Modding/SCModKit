@@ -152,8 +152,20 @@ impl Sidecar {
         }
     }
 
-    /// One request: its result, or why not within `timeout`.
+    /// One request: its result, or why not within `timeout` (progress lines it may send are passed over).
     pub fn call(&mut self, method: &str, params: Value, timeout: Duration) -> Result<Value, SidecarError> {
+        self.exchange(method, params, timeout, false, &mut |_| {})
+    }
+
+    /// A long job (a download, a translation): its progress lines go to `on_progress` as they come, and the time
+    /// allowed (`idle`) counts from the last line, not from the start.
+    pub fn call_long(&mut self, method: &str, params: Value, idle: Duration, on_progress: &mut dyn FnMut(Value))
+                     -> Result<Value, SidecarError> {
+        self.exchange(method, params, idle, true, on_progress)
+    }
+
+    fn exchange(&mut self, method: &str, params: Value, timeout: Duration, long: bool,
+                on_progress: &mut dyn FnMut(Value)) -> Result<Value, SidecarError> {
         if self.running.is_none() {
             self.start()?;
         }
@@ -167,7 +179,7 @@ impl Sidecar {
         if wrote.is_err() {
             return Err(SidecarError::Crashed(self.stop()));
         }
-        let deadline = Instant::now() + timeout;
+        let mut deadline = Instant::now() + timeout;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let got = self.running.as_ref().unwrap().lines.recv_timeout(left);
@@ -176,6 +188,13 @@ impl Sidecar {
                     let answer: Value = serde_json::from_str(&text).map_err(|e| SidecarError::Protocol(e.to_string()))?;
                     if answer["id"] != json!(id) {
                         continue; // an answer to an earlier request that timed out
+                    }
+                    if let Some(p) = answer.get("progress") {
+                        if long {
+                            deadline = Instant::now() + timeout;
+                            on_progress(p.clone());
+                        }
+                        continue;
                     }
                     if let Some(e) = answer.get("error") {
                         return Err(SidecarError::Remote {

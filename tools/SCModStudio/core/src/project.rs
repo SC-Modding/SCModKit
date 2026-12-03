@@ -12,6 +12,8 @@ use crate::sidecar::{Sidecar, SidecarError};
 
 /// How long a step of the sidecar may take.
 pub const TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a long job (a download, a translation, a copy into the game) may stay quiet.
+pub const LONG_IDLE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Project {
@@ -41,7 +43,40 @@ impl From<SidecarError> for StudioError {
     }
 }
 
-fn refuse_game(path: &Path, profiles: &[Profile]) -> Result<(), StudioError> {
+/// A long job (a translation, a download, a conversion) running: other steps are refused until it ends, so a Save
+/// or an edit sent from the window can't bring back the mod as it was before the job changed it.
+#[derive(Default)]
+pub struct Busy(std::sync::Mutex<Option<&'static str>>);
+
+/// Ends the job when dropped.
+pub struct BusyJob<'a>(&'a Busy);
+
+impl Busy {
+    pub fn start(&self, what: &'static str) -> Result<BusyJob<'_>, StudioError> {
+        let mut now = self.0.lock().unwrap();
+        if let Some(running) = *now {
+            return Err(StudioError { message: format!("{} is running: wait until it ends", running) });
+        }
+        *now = Some(what);
+        Ok(BusyJob(self))
+    }
+
+    pub fn check(&self) -> Result<(), StudioError> {
+        match *self.0.lock().unwrap() {
+            Some(running) => Err(StudioError { message: format!("{} is running: wait until it ends", running) }),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for BusyJob<'_> {
+    fn drop(&mut self) {
+        *self.0 .0.lock().unwrap() = None;
+    }
+}
+
+/// Refused when the path is in a game folder: the Studio never writes there.
+pub fn refuse_game(path: &Path, profiles: &[Profile]) -> Result<(), StudioError> {
     if inside_game(path, profiles) {
         return Err(StudioError {
             message: format!("{} is inside a game folder: the Studio never writes there (make the mod elsewhere, then try it in the game)", path.display()),
@@ -73,16 +108,13 @@ pub fn new_mod(sc: &mut Sidecar, profiles: &[Profile], template: &str, mod_id: &
     open(sc, Path::new(r["folder"].as_str().unwrap_or_default()))
 }
 
-/// Saves when the mod has no mistakes (they are given back otherwise, and nothing is written).
+/// Saves, mistakes or not, as the Mod Maker does (the game keeps a mod with mistakes off); gives the mistakes back.
 pub fn save(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project) -> Result<Vec<String>, StudioError> {
     refuse_game(&p.folder, profiles)?;
     let r = sc.call("mod.save", json!({"folder": p.folder, "info": p.info, "data": p.data}), TIMEOUT)?;
-    let errors = strings(&r["errors"]);
-    if errors.is_empty() {
-        p.dirty = false;
-    }
-    p.errors = errors.clone();
-    Ok(errors)
+    p.dirty = false;
+    p.errors = strings(&r["errors"]);
+    Ok(p.errors.clone())
 }
 
 /// Checks the mod as it is being edited, without saving it (its mistakes, also kept in the project).
@@ -90,4 +122,44 @@ pub fn check(sc: &mut Sidecar, p: &mut Project) -> Result<Vec<String>, StudioErr
     let r = sc.call("mod.check", json!({"folder": p.folder, "info": p.info, "data": p.data}), TIMEOUT)?;
     p.errors = strings(&r["errors"]);
     Ok(p.errors.clone())
+}
+
+/// A step on the mod being edited (a form, a list, the scmk.json text): the sidecar gets the mod as it is and
+/// gives back the data (and its mistakes when it checks); the project keeps them. `edits`: it may change the mod.
+pub fn edit(sc: &mut Sidecar, p: &mut Project, method: &str, mut params: Value, edits: bool) -> Result<Value, StudioError> {
+    params["folder"] = json!(p.folder);
+    params["info"] = p.info.clone();
+    params["data"] = p.data.clone();
+    let r = sc.call(method, params, TIMEOUT)?;
+    if let Some(d) = r.get("data") {
+        p.data = d.clone();
+    }
+    if r.get("errors").is_some() {
+        p.errors = strings(&r["errors"]);
+    }
+    if edits && r.get("changed") != Some(&json!(false)) && r.get("moved") != Some(&json!(false)) {
+        p.dirty = true;
+    }
+    Ok(r)
+}
+
+/// Try it in the game: saves, refuses a mod with mistakes (the game would keep it off), copies it into the game's
+/// mods folder and switches it on (the Mod Maker's install: the only thing the Studio puts in a game folder, and
+/// never the game's own files), then starts the game with `start(exe, folder)`. What happened, in words.
+pub fn try_in_game(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project, profile_id: &str,
+                   start: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<String>, StudioError> {
+    let game = profiles
+        .iter()
+        .find(|g| g.id == profile_id)
+        .ok_or_else(|| StudioError { message: format!("no game {}: add the game first", profile_id) })?
+        .clone();
+    let errors = save(sc, profiles, p)?;
+    if !errors.is_empty() {
+        return Err(StudioError {
+            message: format!("Saved, but it has mistakes: the game would keep it off. Fix them first:\n{}", errors.join("\n")),
+        });
+    }
+    let r = sc.call("mod.install", json!({"folder": p.folder, "game": game.folder}), LONG_IDLE)?;
+    start(&game.exe, &game.folder).map_err(|e| StudioError { message: format!("the game couldn't start: {}", e) })?;
+    Ok(strings(&r["said"]))
 }

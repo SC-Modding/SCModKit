@@ -3,8 +3,10 @@
 #
 #   powershell -ExecutionPolicy Bypass -File tools\SCModStudio\sidecar\build_sidecar.ps1
 #
-# Needs Python 3 with PyInstaller (python -m pip install pyinstaller). It bundles the kit's scripts (the checker),
-# tools\scmk_new.py and template\, as the Mod Maker's build does. The translation libraries join in 0.9.9.
+# Needs Python 3 with PyInstaller, ctranslate2 and sentencepiece (python -m pip install pyinstaller ctranslate2
+# sentencepiece). It bundles the kit's scripts (the checker), tools\scmk_new.py, scmk_translate.py, scmk_pack.py,
+# scmk_convert.py, template\ and the translation libraries, as the Mod Maker's build does (the Studio downloads the
+# models).
 # Check it: python -I tools\SCModStudio\sidecar\tests\test_sidecar.py (runs the built program too).
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -26,6 +28,10 @@ try {
     python -m PyInstaller --noconfirm --onefile --console --name scmk-sidecar `
         --add-data "$stage\SCModKit${sep}SCModKit" `
         --add-data "$repo\tools\scmk_new.py${sep}tools" `
+        --add-data "$repo\tools\scmk_translate.py${sep}tools" `
+        --add-data "$repo\tools\scmk_pack.py${sep}tools" `
+        --add-data "$repo\tools\scmk_convert.py${sep}tools" `
+        --collect-all ctranslate2 --collect-all sentencepiece `
         --add-data "$repo\template${sep}template" `
         --distpath "$here\dist" --workpath "$here\build" --specpath "$here\build" `
         "$here\scmk_sidecar.py"

@@ -22,11 +22,23 @@ TEMPLATES = ["NoCodeRules", "NoCodeBalance", "NoCodePictures"]
 class Proc(object):
     """The sidecar as a process: one line in, one line out."""
 
-    def __init__(self, cmd):
-        env = dict(os.environ, PYTHONIOENCODING="")         # it must set UTF-8 itself, whatever the console has
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    def __init__(self, cmd, env=None):
+        env = dict(os.environ, PYTHONIOENCODING="", **(env or {}))   # it must set UTF-8 itself, whatever the console
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                   env=env)
         self.n = 0
+
+    def call_long(self, method, **params):
+        """A long job: its progress lines, then its answer (the last item)."""
+        self.n += 1
+        self.p.stdin.write(json.dumps({"id": self.n, "method": method, "params": params}).encode("utf-8") + b"\n")
+        self.p.stdin.flush()
+        lines = []
+        while True:
+            line = json.loads(self.p.stdout.readline().decode("utf-8"))
+            lines.append(line)
+            if "progress" not in line:
+                return lines
 
     def raw(self, line):
         self.p.stdin.write(line.encode("utf-8") + b"\n")
@@ -43,7 +55,8 @@ class Proc(object):
         self.p.stdin.close()
         self.p.wait(10)
         self.p.stdout.close()
-        self.p.stderr.close()
+        if self.p.stderr:
+            self.p.stderr.close()
 
 
 class Sidecar(unittest.TestCase):
@@ -57,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.1.0")
+        self.assertEqual(r["studio_sidecar"], "0.2.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -86,15 +99,145 @@ class Sidecar(unittest.TestCase):
             self.assertEqual(again["info"]["version"], "0.2.0")
             self.assertEqual(again["data"], opened["data"])
 
-    def test_save_with_mistakes_writes_nothing(self):
+    def test_save_with_mistakes_saves_and_says(self):
+        # as the Mod Maker: saved anyway (the game keeps it off until the mistakes are fixed), the mistakes said
         folder = self.s.call("mod.new", template="NoCodeRules", mod_id="SelfBad", name="", author="me",
                              out=self.tmp)["result"]["folder"]
-        before = open(os.path.join(folder, "scmk.json"), "rb").read()
         opened = self.s.call("mod.open", folder=folder)["result"]
         opened["data"]["rules"] = [{"when": "no_such_event", "do": []}]
         saved = self.s.call("mod.save", folder=folder, info=opened["info"], data=opened["data"])["result"]
         self.assertNotEqual(saved["errors"], [])
-        self.assertEqual(open(os.path.join(folder, "scmk.json"), "rb").read(), before)
+        self.assertIn("no_such_event", open(os.path.join(folder, "scmk.json"), encoding="utf-8").read())
+
+    def new_mod(self, mod_id="SelfForms", template="NoCodeRules"):
+        folder = self.s.call("mod.new", template=template, mod_id=mod_id, name="", author="me",
+                             out=self.tmp)["result"]["folder"]
+        return folder, self.s.call("mod.open", folder=folder)["result"]
+
+    def test_open_adds_the_parts_as_the_mod_maker(self):
+        # the parts the Mod Maker's lists add when it opens a mod, in its order: where a new part lands in scmk.json
+        folder, m = self.new_mod(template="NoCodeBalance")
+        on_disk = list(json.load(open(os.path.join(folder, "scmk.json"), encoding="utf-8")))
+        parts = ["settings", "rules", "statuses", "skills", "numbers", "texts"]
+        self.assertEqual(list(m["data"]), on_disk + [p for p in parts if p not in on_disk])
+        self.assertIn("en", m["data"]["texts"])
+
+    def test_form_round_trip(self):
+        folder, m = self.new_mod()
+        info, data = m["info"], m["data"]
+        n_settings = len(data["settings"])
+
+        def apply(kind, values, at=None, lang="en"):
+            r = self.s.call("form.apply", kind=kind, folder=folder, info=info, data=data, values=values, at=at,
+                            lang=lang, index=None)
+            self.assertIn("result", r, r)
+            return r["result"]
+
+        sp = self.s.call("form.spec", kind="toggle", folder=folder, info=info, data=data, at=None, lang="en",
+                         index=None)["result"]
+        self.assertEqual(sp["title"], "Switch")
+        self.assertEqual([f["key"] for f in sp["fields"]], ["name", "label", "default", "tip", "show_if", "at_once"])
+        r = apply("toggle", {"name": " selfforms_x ", "label": "X", "default": True, "tip": "", "show_if": "",
+                             "at_once": True})
+        data = r["data"]
+        self.assertEqual(data["settings"][-1], {"toggle": "selfforms_x", "label": "X", "default": True})
+        self.assertEqual(r["rows"]["settings"][-1]["cells"], ["switch", "selfforms_x", "X", True])
+        self.assertEqual(r["rows"]["settings"][-1]["form"], "toggle")
+        self.assertIsNone(r["note"])
+        r = apply("number", {"name": "MAX_X", "value": "2.5", "switch": ""})
+        data = r["data"]
+        self.assertEqual(data["numbers"], {"MAX_X": 2.5})
+        r = apply("text", {"key": "k", "text": "Привет"}, lang="ru")
+        data = r["data"]
+        self.assertEqual(data["texts"]["ru"], {"k": "Привет"})
+        self.assertEqual(r["rows"]["texts"], [{"cells": ["k", "Привет"], "form": "text", "at": "k"}])
+        r = apply("link", {"game": "images/a.png", "mine": "a.png"})
+        data = r["data"]
+        self.assertIn("Linked.", r["note"])
+        bad = self.s.call("form.apply", kind="slider", folder=folder, info=info, data=data, at=None, lang="en",
+                          index=None, values={"name": "s", "label": "S", "min": "x"})["error"]
+        self.assertEqual((bad["kind"], bad["message"]), ("failed", '"Lowest" must be a number.'))
+        r = self.s.call("list.move", folder=folder, info=info, data=data, part="settings", at=n_settings, by=-1,
+                        lang="en")["result"]
+        self.assertTrue(r["moved"])
+        data = r["data"]
+        self.assertEqual(data["settings"][n_settings - 1]["toggle"], "selfforms_x")
+        r = self.s.call("list.remove", folder=folder, info=info, data=data, part="numbers", at="MAX_X",
+                        lang="en")["result"]
+        data = r["data"]
+        self.assertEqual(data["numbers"], {})
+        r = self.s.call("mod.rows", folder=folder, info=info, data=data, lang="de")["result"]
+        self.assertIn("de", r["data"]["texts"])
+        text = self.s.call("json.text", folder=folder, info=info, data=data)["result"]["text"]
+        self.s.call("mod.save", folder=folder, info=info, data=data)
+        self.assertEqual(open(os.path.join(folder, "scmk.json"), encoding="utf-8").read(), text)
+        used = self.s.call("json.use", folder=folder, info=info, data=data, lang="en",
+                           text='{"game": ">=0.15", "rules": [{"on": "nope"}]}')["result"]
+        self.assertEqual(used["data"]["rules"], [{"on": "nope"}])
+        self.assertNotEqual(used["errors"], [])
+        e = self.s.call("json.use", folder=folder, info=info, data=data, lang="en", text="{")["error"]
+        self.assertTrue(e["message"].startswith("The text can't be used:"), e)
+
+    def test_edit_a_status_that_is_not_a_dict(self):
+        folder, m = self.new_mod()
+        data = dict(m["data"], statuses=["oops"])
+        e = self.s.call("form.spec", kind="status", folder=folder, info=m["info"], data=data, at=0, lang="en",
+                        index=None)["error"]
+        self.assertEqual(e["message"], "This one isn't { ... }: change it on the scmk.json tab.")
+
+    def fake_game(self):
+        game = os.path.join(self.tmp, "Game")
+        for d in ("game", "renpy"):
+            os.makedirs(os.path.join(game, d))
+        open(os.path.join(game, "Game.exe"), "wb").close()
+        with open(os.path.join(game, "game", "x.png"), "wb") as f:
+            f.write(b"x")
+        return game
+
+    def test_take_picture_refuses_the_game(self):
+        folder, m = self.new_mod()
+        game = self.fake_game()
+        e = self.s.call("picture.take", folder=folder, src=os.path.join(game, "game", "x.png"))["error"]
+        self.assertEqual(e["kind"], "failed")
+        self.assertIn("That picture is in the game's folder", e["message"])
+        mine = os.path.join(self.tmp, "calm.png")
+        with open(mine, "wb") as f:
+            f.write(b"mine")
+        self.assertEqual(self.s.call("picture.take", folder=folder, src=mine)["result"]["name"], "calm.png")
+        self.assertTrue(os.path.isfile(os.path.join(folder, "assets", "SelfForms", "calm.png")))
+
+    def test_zip_and_install(self):
+        folder, m = self.new_mod()
+        game = self.fake_game()
+        r = self.s.call("mod.install", folder=folder, game=game)["result"]
+        self.assertTrue(os.path.isfile(os.path.join(game, "mods", "SelfForms", "scmk.json")))
+        self.assertIn("switched SelfForms on", r["said"])
+        self.assertEqual(os.path.normcase(r["exe"]), os.path.normcase(os.path.join(game, "Game.exe")))
+        out = os.path.join(self.tmp, "zips")
+        path = self.s.call("mod.zip", folder=folder, out=out)["result"]["path"]
+        self.assertTrue(os.path.isfile(path))
+        self.assertTrue(os.path.basename(path).startswith("SelfForms-"))
+        e = self.s.call("mod.install", folder=folder, game=self.tmp)["error"]
+        self.assertIn("not a game folder", e["message"])
+
+    def test_convert_preview_and_run(self):
+        old = os.path.join(self.tmp, "SelfOld")
+        os.makedirs(old)
+        with open(os.path.join(old, "mod.json"), "w", encoding="utf-8") as f:
+            f.write('{"name": "Self Old", "version": "1.0", "author": "selftest"}')
+        with open(os.path.join(old, "old.rpy"), "w", encoding="utf-8") as f:
+            f.write("init -1 python:\n    SELF_COST = 5\n\ninit 10 python:\n    _self_keep = Hero.rest\n\n"
+                    "    def _self_rest(self):\n        return _self_keep(self)\n\n    Hero.rest = _self_rest\n")
+        p = self.s.call("convert.run", src=old, out="", mod_id="", write=False)["result"]
+        self.assertIsNone(p["dst"])
+        self.assertTrue(p["shown"].startswith("PREVIEW: nothing written yet."))
+        self.assertEqual((p["converted"], p["settings"]), (1, 1))
+        r = self.s.call("convert.run", src=old, out="", mod_id=p["mod_id"], write=True)["result"]
+        self.assertTrue(os.path.isfile(os.path.join(r["dst"], "selfold_00_kit.rpy")))
+        self.assertTrue(r["shown"].startswith("Made the copy: "))
+        self.assertIn("Put it in the game's mods folder", r["said"])
+        e = self.s.call("convert.run", src=os.path.join(self.tmp, "nope"), out="", mod_id="", write=False)["error"]
+        self.assertEqual(e["message"], "Choose the mod's folder first.")
 
     def test_check_unsaved_data(self):
         # Check without saving: the data given is checked, the files stay as they are
@@ -133,14 +276,144 @@ class Sidecar(unittest.TestCase):
         self.assertEqual(opened["info"]["author"], "Лена")
 
 
+class Server(object):
+    """A small web server on this PC for the download tests: an Argos-like index and its model zips."""
+
+    def __init__(self, files):
+        import http.server
+        import threading
+        files_ = files
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = files_.get(self.path)
+                if body is None:
+                    self.send_error(404)
+                    return
+                short = isinstance(body, tuple)          # (bytes, the length it claims): it stops early
+                data, length = body if short else (body, len(body))
+                self.send_response(200)
+                self.send_header("Content-Length", str(length))
+                self.end_headers()
+                self.wfile.write(data)
+                self.wfile.flush()
+                if short:
+                    self.close_connection = True
+
+            def log_message(self, *a):
+                pass
+
+        self.httpd = http.server.HTTPServer(("127.0.0.1", 0), H)
+        self.url = "http://127.0.0.1:{}".format(self.httpd.server_address[1])
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def model_zip():
+    import io
+    import zipfile
+    b = io.BytesIO()
+    with zipfile.ZipFile(b, "w") as z:
+        z.writestr("translate-en_ru-1_0/metadata.json", json.dumps({"from_code": "en", "to_code": "ru",
+                                                                     "package_version": "1.0"}))
+        z.writestr("translate-en_ru-1_0/model/model.bin", b"0" * 5000)
+        z.writestr("translate-en_ru-1_0/sentencepiece.model", b"sp")
+    return b.getvalue()
+
+
+class LongJobs(unittest.TestCase):
+    """Progress lines before the answer, and the model downloads (from a server on this PC)."""
+
+    def start(self, **env):
+        self.tmp = tempfile.mkdtemp(prefix="scmk sidecar long ")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.models = os.path.join(self.tmp, "models")
+        env = dict(env, SCMK_SIDECAR_TEST="1", SCMK_MODELS=self.models)
+        self.s = Proc([sys.executable, "-I", SCRIPT], env)
+        self.addCleanup(self.s.close)
+
+    def test_progress_lines_come_first(self):
+        self.start()
+        lines = self.s.call_long("debug.progress", n=3, every=0.05)
+        self.assertEqual([l["progress"]["done"] for l in lines[:-1]], [1, 2, 3])
+        self.assertTrue(all(l["id"] == self.s.n for l in lines))
+        self.assertEqual(lines[-1]["result"], {"sent": 3})
+
+    def test_download_that_stops(self):
+        whole = model_zip()
+        files = {"/m.zip": (whole[:100], len(whole))}
+        srv = Server(files)
+        self.addCleanup(srv.close)
+        files["/index.json"] = json.dumps([{"from_code": "en", "to_code": "ru",
+                                            "links": [srv.url + "/m.zip"]}]).encode("utf-8")
+        self.start(SCMK_TRANSLATE_INDEX=srv.url + "/index.json")
+        lines = self.s.call_long("translate.download", langs=["ru"])
+        self.assertIn("error", lines[-1], lines[-1])
+        self.assertEqual(lines[-1]["error"]["kind"], "failed")
+        self.assertEqual(os.listdir(self.models) if os.path.isdir(self.models) else [], [])   # nothing half there
+        st = self.s.call("translate.status")["result"]
+        self.assertFalse(st["langs"]["ru"]["ready"])
+        files["/m.zip"] = whole                                                   # the next try starts again
+        lines = self.s.call_long("translate.download", langs=["ru"])
+        self.assertIn("result", lines[-1], lines[-1])
+        self.assertTrue(any(l.get("progress", {}).get("lang") == "ru" for l in lines[:-1]))
+        self.assertTrue(self.s.call("translate.status")["result"]["langs"]["ru"]["ready"])
+        self.assertEqual(os.listdir(self.models), ["translate-en_ru-1_0"])
+
+    def test_translate_status_without_engine(self):
+        self.start(SCMK_TRANSLATE_HIDE="1")
+        st = self.s.call("translate.status")["result"]
+        self.assertIn("ctranslate2", st["engine"])
+        self.assertEqual(st["langs"]["ru"], {"name": "Russian", "ready": False, "mb": 196})
+        self.assertEqual(list(st["langs"]), ["ru", "fr", "es", "de", "zh-Hans"])
+
+
 @unittest.skipUnless(os.path.isfile(EXE), "scmk-sidecar.exe isn't built (sidecar/build_sidecar.ps1)")
 class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.1.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.2.0")
         finally:
             s.close()
+
+    def test_translation_and_convert_are_inside(self):
+        s = Proc([EXE])
+        tmp = tempfile.mkdtemp(prefix="scmk sidecar exe ")
+        try:
+            self.assertIsNone(s.call("translate.status")["result"]["engine"])
+            old = os.path.join(tmp, "SelfOld")
+            os.makedirs(old)
+            with open(os.path.join(old, "mod.json"), "w", encoding="utf-8") as f:
+                f.write('{"name": "Self Old", "version": "1.0", "author": "selftest"}')
+            with open(os.path.join(old, "old.rpy"), "w", encoding="utf-8") as f:
+                f.write("init -1 python:\n    SELF_COST = 5\n")
+            self.assertIn("result", s.call("convert.run", src=old, out="", mod_id="", write=False))
+        finally:
+            s.close()
+            shutil.rmtree(tmp, True)
+
+
+class Heartbeat(unittest.TestCase):
+    def test_translation_reports_each_text(self):
+        # one language of a long mod can take minutes: every text translated sends a line, so the Studio's
+        # 120 s wait counts from the last text, not from the start of the language
+        sys.path.insert(0, SIDECAR)
+        import scmk_sidecar
+
+        class Engine(object):
+            def translate(self, sentences):
+                return [x.upper() for x in sentences]
+
+        sent = []
+        e = scmk_sidecar.Heard(Engine(), sent.append, {"step": "translate", "lang": "ru", "done": 0, "total": 2})
+        self.assertEqual(e.translate(["a", "b"]), ["A", "B"])
+        self.assertEqual(e.translate(["c"]), ["C"])
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0], {"step": "translate", "lang": "ru", "done": 0, "total": 2})
 
 
 class CoreUnchanged(unittest.TestCase):

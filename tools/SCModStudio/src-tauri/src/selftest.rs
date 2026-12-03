@@ -27,6 +27,15 @@ fn a_game(root: &Path) -> std::io::Result<PathBuf> {
     Ok(g)
 }
 
+/// An old mod made without the kit: one setting at the top, one game function it patches (the Mod Maker's SelfOld).
+fn self_old(root: &Path) -> std::io::Result<PathBuf> {
+    let old = root.join("SelfOld");
+    fs::create_dir_all(&old)?;
+    fs::write(old.join("mod.json"), r#"{"name": "Self Old", "version": "1.0", "author": "selftest"}"#)?;
+    fs::write(old.join("old.rpy"), "init -1 python:\n    SELF_COST = 5\n\ninit 10 python:\n    _self_keep = Hero.rest\n\n    def _self_rest(self):\n        return _self_keep(self)\n\n    Hero.rest = _self_rest\n")?;
+    Ok(old)
+}
+
 pub fn run() -> i32 {
     let root = std::env::temp_dir().join(format!("scmk_studio_selftest_{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
@@ -53,6 +62,27 @@ pub fn run() -> i32 {
         }
     });
     step(&mut lines, "a mod inside a game folder is refused", refused);
+
+    // the Mod Maker's own lines: the translation libraries are there, and Convert makes a copy of an old mod
+    let translate = sc.call("translate.status", json!({}), TIMEOUT).map_err(|e| e.to_string()).and_then(|r| {
+        match r["engine"].as_str() {
+            None => Ok(()),
+            Some(why) => Err(why.to_string()),
+        }
+    });
+    step(&mut lines, "translate", translate);
+    let convert = self_old(&root).map_err(|e| e.to_string()).and_then(|old| {
+        let r = sc
+            .call("convert.run", json!({"src": old, "out": "", "mod_id": "", "write": true}), project::LONG_IDLE)
+            .map_err(|e| e.to_string())?;
+        let dst = PathBuf::from(r["dst"].as_str().unwrap_or_default());
+        if r["converted"] == 1 && r["settings"] == 1 && dst.join("selfold_00_kit.rpy").is_file() {
+            Ok(())
+        } else {
+            Err(format!("{} hook(s), {} setting(s)", r["converted"], r["settings"]))
+        }
+    });
+    step(&mut lines, "convert", convert);
 
     drop(sc);
     let _ = fs::remove_dir_all(&root);

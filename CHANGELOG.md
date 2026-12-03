@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.9 (2026-12-03, no download)
+SC Mod Studio 0.2.0 does everything the Mod Maker does, and the files it makes are the Mod Maker's, byte for byte.
+
+**For modders**
+- SC Mod Studio (`tools/SCModStudio`): Settings, Rules, Statuses, Skills, Numbers and Texts with the Mod Maker's
+  lists and forms; Pictures with a preview (the game's picture read from the chosen game, never copied, beside
+  yours, or with your edit laid on it: close to the game's result, not exact); the scmk.json view with Use this
+  text; Try it in the game; Make the zip; Translate; Convert; the page title. It saves a mod with mistakes too, as
+  the Mod Maker does (the game keeps it off until they are fixed); Try it and Make the zip wait until there are none.
+- The Mod Maker and the Studio share one set of forms, so a mod made in either is the same mod.
+- Translate: a model download that stops leaves nothing half there, and the next try starts that language again
+  (the Mod Maker too).
+
+**For programmers**
+- `sidecar/scmk_maker_forms.py`: the Mod Maker's forms without a window (`spec`, `parse`, `apply`, `rows`, `remove`,
+  `move`, `use_text`, `touch`), pinned by 60 cases recorded from the Mod Maker's window (`tests/golden_forms.json`);
+  `SCModMaker.pyw` calls it.
+- The sidecar: `mod.rows`, `form.spec`, `form.apply`, `list.remove`, `list.move`, `json.text`, `json.use`,
+  `picture.take`, `mod.install`, `mod.zip`, `convert.run`, `translate.status`, `translate.download`,
+  `translate.run`; long jobs send progress lines before their answer; `mod.save` saves with mistakes. Its build
+  bundles the translation libraries and the translate and convert tools.
+- The Rust core: the game's pictures listed and read in memory (`pictures`), long calls that wait from their last
+  progress line, Try it in the game; JSON objects keep their keys' order through the core (scmk.json's parts stay
+  where the Mod Maker puts them); while a long job runs, steps that change the mod are refused (they would bring
+  back the mod as it was before it); a translation stopped midway opens the mod again, keeping the languages
+  already written.
+- `--selftest` adds the Mod Maker's own lines: `translate` and `convert`.
+- Tests: kit 249; Studio: sidecar 29 (forms 6), core 44, app 2 (`--selftest`, 8 lines), interface 24; the Mod Maker
+  and the Studio make the three templates' mods and tutorial 7's mod with the same files.
+
 ## 0.9.8 (2026-12-03, no download)
 SC Mod Studio 0.1.0, a preview: the app that will replace the Mod Maker, its frame and its layers.
 

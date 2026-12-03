@@ -1,5 +1,6 @@
 // One typed wrapper per command of the Studio's Rust core. A command's error becomes a message in the bar and the
 // wrapper gives null: nothing throws into the interface.
+import type { Rows, Spec, Values } from "./lists";
 import type { Kind, Project } from "./state";
 
 export type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -23,6 +24,43 @@ export interface StudioInfo {
   sidecar_error: string | null;
 }
 
+type Data = Record<string, unknown>;
+
+/** What a step on the mod gives back: the data (the sidecar may add empty parts, as the Mod Maker's lists do), the
+ *  rows of every list, the mistakes; a form's note; whether it changed anything. */
+export interface Edited {
+  data: Data;
+  rows: Rows;
+  errors: string[];
+  note?: string | null;
+  changed?: boolean;
+  moved?: boolean;
+}
+
+export interface Converted {
+  report: string;
+  mod_id: string;
+  converted: number;
+  settings: number;
+  manual: number;
+  dst: string | null;
+  shown: string;
+  said: string | null;
+}
+
+export interface TranslateStatus {
+  engine: string | null;
+  models: string;
+  langs: Record<string, { name: string; ready: boolean; mb: number }>;
+}
+
+/** A picture's bytes from the core: an ArrayBuffer, or a list of numbers when Tauri sends them as JSON. */
+export function toBytes(b: ArrayBuffer | number[]): Uint8Array {
+  return b instanceof ArrayBuffer ? new Uint8Array(b) : Uint8Array.from(b);
+}
+
+export type Tried<T> = { ok: true; value: T } | { ok: false; error: string };
+
 function message(e: unknown): string {
   if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
   return String(e);
@@ -37,6 +75,14 @@ export function makeApi(invoke: Invoke, push: Push) {
       return null;
     }
   }
+  // a step whose refusal the caller shows itself (a form keeps it open with the words)
+  async function attempt<T>(cmd: string, args?: Record<string, unknown>): Promise<Tried<T>> {
+    try {
+      return { ok: true, value: (await invoke(cmd, args)) as T };
+    } catch (e) {
+      return { ok: false, error: message(e) };
+    }
+  }
   return {
     studioInfo: () => call<StudioInfo>("studio_info"),
     templates: () => call<Template[]>("templates"),
@@ -48,6 +94,31 @@ export function makeApi(invoke: Invoke, push: Push) {
     modSave: (info: Record<string, unknown>, data: Record<string, unknown>) => call<Project>("mod_save", { info, data }),
     modCheck: (info: Record<string, unknown>, data: Record<string, unknown>) => call<Project>("mod_check", { info, data }),
     projectState: () => call<Project | null>("project_state"),
+    modRows: (info: Data, data: Data, lang: string) => call<{ data: Data; rows: Rows }>("mod_rows", { info, data, lang }),
+    formSpec: (info: Data, data: Data, kind: string, at: unknown, lang: string, index: Data | null) =>
+      call<Spec>("form_spec", { info, data, kind, at, lang, index }),
+    formApply: (info: Data, data: Data, kind: string, at: unknown, lang: string, index: Data | null, values: Values) =>
+      attempt<Edited>("form_apply", { info, data, kind, at, lang, index, values }),
+    listRemove: (info: Data, data: Data, part: string, at: unknown, lang: string) =>
+      call<Edited>("list_remove", { info, data, part, at, lang }),
+    listMove: (info: Data, data: Data, part: string, at: number, by: number, lang: string) =>
+      call<Edited>("list_move", { info, data, part, at, by, lang }),
+    jsonText: (info: Data, data: Data) => call<{ text: string }>("json_text", { info, data }),
+    jsonUse: (info: Data, data: Data, text: string, lang: string) => call<Edited>("json_use", { info, data, text, lang }),
+    pictureTake: (src: string) => attempt<{ name: string }>("picture_take", { src }),
+    modTry: (info: Data, data: Data, profileId: string) =>
+      call<{ said: string[]; project: Project }>("mod_try", { info, data, profileId }),
+    modZip: (out: string) => call<{ path: string }>("mod_zip", { out }),
+    convertRun: (src: string, out: string, modId: string, write: boolean) =>
+      attempt<Converted>("convert_run", { src, out, modId, write }),
+    translateStatus: () => call<TranslateStatus>("translate_status"),
+    translateDownload: (langs: string[]) => attempt<{ said: string[] }>("translate_download", { langs }),
+    translateRun: (info: Data, data: Data, langs: string[], profileId: string | null, force: boolean) =>
+      attempt<{ written: string[]; project: Project }>("translate_run", { info, data, langs, profileId, force }),
+    gamePictures: (profileId: string) => call<string[]>("game_pictures", { profileId }),
+    gamePicture: (profileId: string, name: string) => attempt<ArrayBuffer | number[]>("game_picture", { profileId, name }),
+    modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),
+    indexLoad: (path: string) => attempt<Data>("index_load", { path }),
   };
 }
 

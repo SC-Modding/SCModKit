@@ -17,7 +17,7 @@ fn sidecar() -> Sidecar {
 fn ping_answers() {
     let mut s = sidecar();
     let r = s.call("ping", json!({}), Duration::from_secs(10)).unwrap();
-    assert_eq!(r["studio_sidecar"], "0.1.0");
+    assert_eq!(r["studio_sidecar"], "0.2.0");
 }
 
 #[test]
@@ -72,4 +72,33 @@ fn non_latin_round_trips() {
     let folder = r["folder"].as_str().unwrap();
     let opened = s.call("mod.open", json!({"folder": folder}), Duration::from_secs(20)).unwrap();
     assert_eq!(opened["info"]["name"], "Святая");
+}
+
+#[test]
+fn call_long_waits_from_the_last_line() {
+    // a line every 0.7 s for 2.1 s, 1 s allowed between lines: it waits, and every line arrives
+    let mut s = sidecar();
+    let mut seen = Vec::new();
+    let r = s
+        .call_long("debug.progress", json!({"n": 3, "every": 0.7}), Duration::from_secs(1), &mut |p| seen.push(p["done"].clone()))
+        .unwrap();
+    assert_eq!(r["sent"], 3);
+    assert_eq!(seen, vec![json!(1), json!(2), json!(3)]);
+}
+
+#[test]
+fn call_long_times_out_when_quiet() {
+    let mut s = sidecar();
+    let t = Instant::now();
+    let r = s.call_long("debug.sleep", json!({"seconds": 30}), Duration::from_secs(1), &mut |_| {});
+    assert!(matches!(r, Err(SidecarError::Timeout(_))), "{:?}", r);
+    assert!(t.elapsed() < Duration::from_secs(10));
+    assert!(s.call("ping", json!({}), Duration::from_secs(10)).is_ok());
+}
+
+#[test]
+fn a_short_call_skips_progress_lines() {
+    let mut s = sidecar();
+    let r = s.call("debug.progress", json!({"n": 2, "every": 0.1}), Duration::from_secs(10)).unwrap();
+    assert_eq!(r["sent"], 2);
 }
