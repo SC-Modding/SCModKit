@@ -1,6 +1,6 @@
 [package]
 name = "sc_mod_studio"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "SC Mod Studio: make Saintly Corruption mods, and scenes on a rig"
 license = "MIT"

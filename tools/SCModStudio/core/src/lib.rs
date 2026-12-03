@@ -5,5 +5,6 @@ pub mod pickle;
 pub mod pictures;
 pub mod profiles;
 pub mod project;
+pub mod rig;
 pub mod rpa;
 pub mod sidecar;

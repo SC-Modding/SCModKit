@@ -3,8 +3,8 @@
 A desktop app for making Saintly Corruption mods, and later scenes on a rig. It will replace the Mod Maker
 (`tools/SCModMaker`); until its packaged download comes (kit 0.9.13) both are here.
 
-**0.2.0:** everything the Mod Maker does, and the files it makes are the Mod Maker's, byte for byte (the forms are
-one Python module both apps use, `sidecar/scmk_maker_forms.py`):
+**0.3.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section's first part. The files it makes are the
+Mod Maker's, byte for byte (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with
   mistakes too, as the Mod Maker: the game keeps such a mod off), recent mods.
 - Settings, Rules, Statuses, Skills, Numbers, Texts (a tab per language): the Mod Maker's lists and forms; a status
@@ -18,14 +18,23 @@ one Python module both apps use, `sidecar/scmk_maker_forms.py`):
   thing the Studio puts in a game folder), Make the zip; both off while the mod has mistakes.
 - Translate (the models downloaded once, shared with the Mod Maker) and Convert.
 
-Next: rigs (0.9.10 on).
+- Rigs: a rig folder (`skeleton.json`, `skin.json`, as SC Motion's `rigs/<key>/`) on its picture, read by reference
+  from the chosen game or the rig folder. Bones added, moved and re-parented; reach circles (`skin`: centre, radius,
+  strength), the floor (`root_floor`) and the pinned edges (`pin`); the kit's own checks. Saving writes only what
+  changed: every bone, circle and number left as it was keeps its exact text, and a file nothing changed in isn't
+  written. A new rig is made on one of the game's pictures. `studio.json` in the rig folder holds the picture's
+  path, nothing else (`{"format": 1, "picture": {"game": "images/..."}}` or `{"file": "<in the rig folder>"}`).
+  Bone names are a to z, 0 to 9 and `_`; a bone an animation, `scene.json`, `springs` or `detail` names can't be
+  removed; a rig whose bones have a rotation can be looked at only. The rig open last comes back.
+
+Next: a live preview of the rig (0.9.11), motion (0.9.12), masks and import (0.9.13).
 
 ## Its parts
 
 | Folder | What | Tests |
 |---|---|---|
-| `sidecar/` | Python: `scmk_sidecar.py`, a JSON-over-stdio server around `scmk_maker_core.py` (the Mod Maker's core, moved here unchanged) and `scmk_maker_forms.py` (its forms; `tests/golden_forms.json` holds cases recorded from the Mod Maker's window). `build_sidecar.ps1` makes `dist/scmk-sidecar.exe` (PyInstaller, with the translation libraries and the translate and convert tools). | `python -I -m unittest discover -s tools/SCModStudio/sidecar/tests` |
-| `core/` | Rust (`studio_core`): the game's `.rpa` archives read in memory (never written), the game's pictures for previews, game profiles, the sidecar process (restarted after a crash or a hang; long jobs wait from their last progress line), the mod being worked on. | `cargo test` in `core/` |
+| `sidecar/` | Python: `scmk_sidecar.py`, a JSON-over-stdio server around `scmk_maker_core.py` (the Mod Maker's core, moved here unchanged) and `scmk_maker_forms.py` (its forms; `tests/golden_forms.json` holds cases recorded from the Mod Maker's window) and `scmk_rig_project.py` (a rig's files as the Rigs section's model, and back, with `tools/SCRig`'s `scrig_core`). `build_sidecar.ps1` makes `dist/scmk-sidecar.exe` (PyInstaller, with the translation libraries, the translate and convert tools and `scrig_core`). | `python -I -m unittest discover -s tools/SCModStudio/sidecar/tests` |
+| `core/` | Rust (`studio_core`): the game's `.rpa` archives read in memory (never written), the game's pictures for previews, the rigs (refused inside a game folder; their pictures read, never copied), game profiles, the sidecar process (restarted after a crash or a hang; long jobs wait from their last progress line), the mod being worked on. | `cargo test` in `core/` |
 | `src-tauri/` | Rust: the Tauri 2 app, its commands, `--selftest`. | `cargo test` in `src-tauri/` (runs `--selftest`) |
 | `ui/` | Svelte 5 + TypeScript + Vite: the window. | `npm test` and `npm run check` in `ui/` |
 
@@ -39,7 +48,9 @@ keeps nothing. Methods:
 - the forms and lists: `form.spec` (a form's fields and starting values), `form.apply` (what was typed, read and done
   as the Mod Maker's OK does), `list.remove`, `list.move`, `picture.take`;
 - the game and the zip: `mod.install`, `mod.zip`;
-- `convert.run`, `translate.status`, `translate.download`, `translate.run`.
+- `convert.run`, `translate.status`, `translate.download`, `translate.run`;
+- rigs: `rig.open` (the model, the picture's path, the kit's mistakes, the scene's picture folder), `rig.new`,
+  `rig.save` (only what changed), `rig.check`.
 
 ## Build and run
 
@@ -55,7 +66,7 @@ src-tauri/target/debug/sc-mod-studio.exe --selftest
 
 A build made in this repo runs the sidecar's script with the PC's Python; next to `scmk-sidecar.exe` it runs that
 instead. `--selftest` checks the sidecar, the three templates, opening a mod, that a game folder is refused, that
-machine translation can run and that Convert makes its copy, without a window; its lines also go to
+machine translation can run, that Convert makes its copy and that a new rig is made and saved, without a window; its lines also go to
 `%TEMP%\scmk_studio_selftest.txt`. `cargo test` in `src-tauri/` builds the app without its window files (it would
 look for the development server): build it with the Tauri CLI again before running it.
 

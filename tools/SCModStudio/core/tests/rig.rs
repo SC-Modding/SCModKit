@@ -1,0 +1,117 @@
+//! The Rigs section's core: a rig folder opened and saved through the sidecar (never inside a game folder), and its
+//! picture read by reference (the game's, or a file in the rig folder), nothing copied.
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+use studio_core::profiles::{self, Profile};
+use studio_core::rig;
+use studio_core::sidecar::{Sidecar, SidecarCmd};
+
+fn sidecar() -> Sidecar {
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("sidecar").join("scmk_sidecar.py");
+    Sidecar::new(SidecarCmd::python(&script))
+}
+
+fn a_game(root: &Path) -> Profile {
+    let g = root.join("Game");
+    fs::create_dir_all(g.join("game").join("images").join("scenes")).unwrap();
+    fs::create_dir_all(g.join("renpy")).unwrap();
+    fs::write(g.join("Game.exe"), b"").unwrap();
+    fs::write(g.join("game").join("images").join("scenes").join("body.png"), b"the game's body").unwrap();
+    profiles::detect(&g).unwrap()
+}
+
+fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>, std::time::SystemTime)> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        let m = e.metadata().unwrap();
+        if m.is_dir() {
+            out.extend(files(&e.path()));
+        } else {
+            out.push((e.path(), fs::read(e.path()).unwrap(), m.modified().unwrap()));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn bandit(root: &Path) -> Option<PathBuf> {
+    let src = Path::new(r"C:\games\modding\mods\SCMotion\rigs\bandit");
+    if !src.is_dir() {
+        return None;
+    }
+    let dst = root.join("bandit");
+    fs::create_dir_all(&dst).unwrap();
+    for e in fs::read_dir(src).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), dst.join(e.file_name())).unwrap();
+    }
+    Some(dst)
+}
+
+#[test]
+fn a_rig_inside_a_game_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let mut s = sidecar();
+    let inside = g.folder.join("mods").join("MyRig");
+    let e = rig::new(&mut s, &ps, &inside, &json!({"game": "images/scenes/body.png"}), &json!([1920, 1080])).unwrap_err();
+    assert!(e.message.contains("game folder"), "{}", e.message);
+    assert!(!g.folder.join("mods").exists());
+    // a rig made elsewhere, then saved as if it were in the game: refused, nothing written
+    let out = dir.path().join("MyRig");
+    let o = rig::new(&mut s, &ps, &out, &json!({"game": "images/scenes/body.png"}), &json!([1920, 1080])).unwrap();
+    assert!(rig::save(&mut s, &ps, &inside, &o["model"], &json!(null)).is_err());
+    assert!(!inside.exists());
+}
+
+#[test]
+fn saving_writes_only_the_rig_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let Some(folder) = bandit(dir.path()) else { return };
+    let game_before = files(&g.folder);
+    let before = files(&folder);
+    let mut s = sidecar();
+    let mut o = rig::open(&mut s, &folder).unwrap();
+    for b in o["model"]["bones"].as_array_mut().unwrap() {
+        if b["name"] == "belly" {
+            b["px"] = json!(b["px"].as_f64().unwrap() + 10.0);
+        }
+    }
+    assert_eq!(rig::save(&mut s, &ps, &folder, &o["model"], &json!(null)).unwrap(), Vec::<String>::new());
+    let after = files(&folder);
+    let changed: Vec<String> = before
+        .iter()
+        .zip(after.iter())
+        .filter(|(a, b)| a.1 != b.1)
+        .map(|(a, _)| a.0.file_name().unwrap().to_string_lossy().to_string())
+        .collect();
+    assert_eq!(before.len(), after.len());
+    assert_eq!(changed, ["skeleton.json"]);
+    rig::picture(Some(&g), &folder, &json!({"game": "images/scenes/body.png"})).unwrap();
+    assert_eq!(files(&g.folder), game_before);
+}
+
+#[test]
+fn the_picture_is_read_not_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let folder = dir.path().join("MyRig");
+    fs::create_dir_all(folder.join("pics")).unwrap();
+    fs::write(folder.join("pics").join("mine.png"), b"mine").unwrap();
+    fs::write(dir.path().join("secret.png"), b"not the rig's").unwrap();
+    let before = files(dir.path());
+    assert_eq!(rig::picture(Some(&g), &folder, &json!({"game": "images/scenes/body.png"})).unwrap(), b"the game's body");
+    assert_eq!(rig::picture(None, &folder, &json!({"file": "pics/mine.png"})).unwrap(), b"mine");
+    for bad in [json!({"file": "../secret.png"}), json!({"game": "../../secret.png"}), json!({"url": "x"}), json!(null)] {
+        assert!(rig::picture(Some(&g), &folder, &bad).is_err(), "{}", bad);
+    }
+    let e = rig::picture(None, &folder, &json!({"game": "images/scenes/body.png"})).unwrap_err();
+    assert!(e.message.contains("choose the game"), "{}", e.message);
+    assert_eq!(files(dir.path()), before);
+}

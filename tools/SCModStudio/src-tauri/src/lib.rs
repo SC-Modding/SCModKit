@@ -40,6 +40,11 @@ pub fn run() {
             commands::game_picture,
             commands::mod_picture,
             commands::index_load,
+            commands::rig_open,
+            commands::rig_new,
+            commands::rig_save,
+            commands::rig_check,
+            commands::rig_picture,
         ])
         .run(tauri::generate_context!())
         .expect("SC Mod Studio couldn't start");

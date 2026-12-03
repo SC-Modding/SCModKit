@@ -40,7 +40,7 @@ export const GROUPS: Group[] = [
   {
     label: "Scenes",
     sections: [
-      { id: "rigs", label: "Rigs", icon: "bone", comes: "0.9.10", about: "Scenes on a skeleton: bones, skin, motion, a live preview." },
+      { id: "rigs", label: "Rigs", icon: "bone", comes: "now", about: "Scenes on a skeleton: bones, skin, motion, a live preview." },
     ],
   },
 ];

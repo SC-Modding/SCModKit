@@ -7,6 +7,8 @@
   import type { Edit } from "./lib/preview";
   import ConvertSection from "./sections/ConvertSection.svelte";
   import PicturesSection from "./sections/PicturesSection.svelte";
+  import RigSection from "./sections/RigSection.svelte";
+  import { rigDirty } from "./lib/rigstate";
   import TranslateSection from "./sections/TranslateSection.svelte";
   import { counts as countParts } from "./lib/counts";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -84,7 +86,7 @@
 
   // closing the window with unsaved changes asks first
   getCurrentWindow().onCloseRequested(async (event) => {
-    if (!(await mayClose($dirty, askUser))) event.preventDefault();
+    if (!(await mayClose($dirty || $rigDirty, askUser))) event.preventDefault();
   });
 
   const current = $derived(SECTIONS.find((s) => s.id === $section) ?? SECTIONS[0]);
@@ -411,7 +413,7 @@
   }
 </script>
 
-<div class="app">
+<div class="app" class:wide={current.id === "rigs"}>
   <Toolbar dirty={$dirty} hasMod={!!$project} {games} bind:game tryWhy={tools.tryWhy} zipWhy={tools.zipWhy}
            onnew={() => show("mod")} onopen={openPicked} onsave={save} oncheck={check} onaddgame={addGame}
            ontry={tryIt} onzip={makeZip} />
@@ -442,13 +444,17 @@
                           bar={tBar} line={tLine} ondownload={downloadModels} ontranslate={translate} />
       {:else if current.id === "convert"}
         <ConvertSection onrun={convert} />
+      {:else if current.id === "rigs"}
+        <RigSection {api} {game} push={studio.push} />
       {:else}
         <Later section={current} />
       {/if}
     </div>
     <Toasts messages={$messages} ondismiss={studio.dismiss} />
   </main>
-  <Inspector project={$project} counts={partCounts} onedit={edit} oncheck={check} />
+  {#if current.id !== "rigs"}
+    <Inspector project={$project} counts={partCounts} onedit={edit} oncheck={check} />
+  {/if}
 </div>
 
 {#if asking}
@@ -465,6 +471,9 @@
     grid-template-rows: var(--toolbar) minmax(0, 1fr);
     grid-template-areas: "toolbar toolbar toolbar" "sidebar main inspector";
     height: 100vh;
+  }
+  .app.wide {
+    grid-template-columns: var(--sidebar) minmax(0, 1fr) 0;   /* Rigs: the canvas takes the mod's panel too */
   }
   main {
     grid-area: main;

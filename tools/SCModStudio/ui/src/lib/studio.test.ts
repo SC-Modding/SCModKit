@@ -21,7 +21,7 @@ describe("sections", () => {
       "Pictures", "scmk.json", "Translate", "Convert", "Rigs"]);
     expect(SECTIONS[0].comes).toBe("now");
     expect(SECTIONS.find((s) => s.label === "Texts")!.comes).toBe("now");
-    expect(SECTIONS.find((s) => s.label === "Rigs")!.comes).toBe("0.9.10");
+    expect(SECTIONS.find((s) => s.label === "Rigs")!.comes).toBe("now");
   });
 
   it("sections_grouped_with_icons", () => {

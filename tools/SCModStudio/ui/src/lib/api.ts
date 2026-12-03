@@ -1,6 +1,7 @@
 // One typed wrapper per command of the Studio's Rust core. A command's error becomes a message in the bar and the
 // wrapper gives null: nothing throws into the interface.
 import type { Rows, Spec, Values } from "./lists";
+import type { Picture, RigModel } from "./rig";
 import type { Kind, Project } from "./state";
 
 export type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -52,6 +53,14 @@ export interface TranslateStatus {
   engine: string | null;
   models: string;
   langs: Record<string, { name: string; ready: boolean; mb: number }>;
+}
+
+/** A rig opened (or made): its model, its picture's path, the kit's own mistakes, the scene's picture folder. */
+export interface RigOpened {
+  model: RigModel;
+  picture: Picture | null;
+  errors: string[];
+  scene_files: string | null;
 }
 
 /** A picture's bytes from the core: an ArrayBuffer, or a list of numbers when Tauri sends them as JSON. */
@@ -117,6 +126,13 @@ export function makeApi(invoke: Invoke, push: Push) {
       attempt<{ written: string[]; project: Project }>("translate_run", { info, data, langs, profileId, force }),
     gamePictures: (profileId: string) => call<string[]>("game_pictures", { profileId }),
     gamePicture: (profileId: string, name: string) => attempt<ArrayBuffer | number[]>("game_picture", { profileId, name }),
+    rigOpen: (folder: string) => attempt<RigOpened>("rig_open", { folder }),
+    rigNew: (folder: string, picture: Picture, size: [number, number]) => attempt<RigOpened>("rig_new", { folder, picture, size }),
+    rigSave: (folder: string, model: RigModel, picture: Picture | null) =>
+      attempt<string[]>("rig_save", { folder, model, picture }),
+    rigCheck: (folder: string, model: RigModel) => attempt<string[]>("rig_check", { folder, model }),
+    rigPicture: (profileId: string | null, folder: string, picture: Picture) =>
+      attempt<ArrayBuffer | number[]>("rig_picture", { profileId, folder, picture }),
     modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),
     indexLoad: (path: string) => attempt<Data>("index_load", { path }),
   };

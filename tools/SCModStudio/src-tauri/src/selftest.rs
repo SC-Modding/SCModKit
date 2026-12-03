@@ -84,6 +84,16 @@ pub fn run() -> i32 {
     });
     step(&mut lines, "convert", convert);
 
+    // the Rigs section: a new rig made, opened, saved unchanged, with no kit mistakes
+    let made = studio_core::rig::new(&mut sc, &[], &root.join("SelfRig"), &json!({"game": "images/x.png"}), &json!([640, 480]))
+        .map_err(|e| e.message)
+        .and_then(|o| {
+            let errors = studio_core::rig::save(&mut sc, &[], &root.join("SelfRig"), &o["model"], &json!(null))
+                .map_err(|e| e.message)?;
+            if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+        });
+    step(&mut lines, "rig", made);
+
     drop(sc);
     let _ = fs::remove_dir_all(&root);
     let text = lines.join("\n") + "\n";

@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.2.0")
+        self.assertEqual(r["studio_sidecar"], "0.3.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -324,6 +324,43 @@ def model_zip():
     return b.getvalue()
 
 
+SCMOTION_RIGS = r"C:\games\modding\mods\SCMotion\rigs"
+
+
+class Rigs(unittest.TestCase):
+    """The rig project through the protocol (scmk_rig_project.py's own tests cover the rest)."""
+
+    def setUp(self):
+        self.s = Proc([sys.executable, "-I", SCRIPT])
+        self.tmp = tempfile.mkdtemp(prefix="scmk sidecar rig ")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(self.s.close)
+
+    def test_rig_round_trip_through_the_protocol(self):
+        if not os.path.isdir(os.path.join(SCMOTION_RIGS, "bandit")):
+            self.skipTest("SC Motion's rigs aren't here")
+        folder = os.path.join(self.tmp, "bandit")
+        shutil.copytree(os.path.join(SCMOTION_RIGS, "bandit"), folder)
+        before = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}
+        o = self.s.call("rig.open", folder=folder)["result"]
+        self.assertEqual(o["errors"], [])
+        self.assertEqual(self.s.call("rig.check", folder=folder, model=o["model"])["result"], {"errors": []})
+        self.assertEqual(self.s.call("rig.save", folder=folder, model=o["model"], picture=None)["result"], {"errors": []})
+        self.assertEqual({n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}, before)
+
+    def test_rig_refusals_are_failed(self):
+        folder = os.path.join(self.tmp, "MyRig")
+        o = self.s.call("rig.new", folder=folder, picture={"game": "images/x.png"}, size=[800, 600])["result"]
+        self.assertEqual(o["errors"], [])
+        m = o["model"]
+        m["bones"].append({"name": "root", "parent": "root", "px": 1, "py": 1, "used": []})
+        e = self.s.call("rig.save", folder=folder, model=m, picture=None)["error"]
+        self.assertEqual((e["kind"], e["message"]), ("failed", 'two bones are called "root"'))
+        e = self.s.call("rig.open", folder=self.tmp)["error"]
+        self.assertEqual(e["kind"], "failed")
+        self.assertIn("isn't a rig", e["message"])
+
+
 class LongJobs(unittest.TestCase):
     """Progress lines before the answer, and the model downloads (from a server on this PC)."""
 
@@ -376,9 +413,19 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.2.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.3.0")
         finally:
             s.close()
+
+    def test_rig_inside(self):
+        s = Proc([EXE])
+        tmp = tempfile.mkdtemp(prefix="scmk sidecar exe rig ")
+        try:
+            o = s.call("rig.new", folder=os.path.join(tmp, "R"), picture={"game": "images/x.png"}, size=[640, 480])
+            self.assertEqual(o["result"]["errors"], [], o)
+        finally:
+            s.close()
+            shutil.rmtree(tmp, True)
 
     def test_translation_and_convert_are_inside(self):
         s = Proc([EXE])

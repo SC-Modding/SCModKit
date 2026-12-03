@@ -1,0 +1,498 @@
+<script lang="ts">
+  // Rigs: a rig folder (skeleton.json, skin.json) opened on its picture, read by reference from the game or the
+  // rig folder. Bones are added, moved and re-parented; reach circles, the floor and the pinned edges set. Save writes
+  // only what changed (the sidecar keeps every other number as it was); the kit's own checks show its mistakes.
+  import { untrack } from "svelte";
+  import { ask, open } from "@tauri-apps/plugin-dialog";
+  import { toBytes, type Api } from "../lib/api";
+  import Card from "../lib/Card.svelte";
+  import RigCanvas from "../lib/RigCanvas.svelte";
+  import { rigState } from "../lib/rigstate";
+  import { get } from "svelte/store";
+  import { pictureNote, renameBone, removeBone, removeCircle, setCircle, setParent, moveBone, SIDES, type Picture,
+           type RigModel } from "../lib/rig";
+
+  let { api, game, push }: {
+    api: Api;
+    game: string;
+    push: (kind: "info" | "ok" | "error", text: string) => void;
+  } = $props();
+
+  // the rig being edited lives in rigState, outside this section: leaving the section keeps it
+  const kept = get(rigState);
+  let folder = $state(kept.folder);
+  let model = $state<RigModel | null>(kept.model);
+  let saved = $state(kept.saved);
+  let picture = $state<Picture | null>(kept.picture);
+  let savedPicture = $state(kept.savedPicture);
+  let errors = $state<string[]>(kept.errors);
+  let sceneFiles = $state<string | null>(kept.sceneFiles);
+  $effect(() => rigState.set({ folder, model, saved, picture, savedPicture, errors, sceneFiles }));
+  let url = $state<string | null>(null);
+  let loaded = $state<[number, number] | null>(null);
+  let tool = $state<"move" | "add" | "circle">("move");
+  let selected = $state<string | null>(null);
+  let choosing = $state(false);
+  let making = $state(false);
+  let typed = $state("");
+  let newFolder = $state("");
+  let names = $state<string[]>([]);
+
+  const dirty = $derived(!!model && (JSON.stringify(model) !== saved || JSON.stringify(picture) !== savedPicture));
+  const note = $derived(model ? pictureNote(picture, !!game, loaded, model.size) : "");
+  const savedNames = $derived(saved ? (JSON.parse(saved) as RigModel).bones.map((b) => b.name) : []);
+  const sel = $derived(model?.bones.find((b) => b.name === selected) ?? null);
+  const circle = $derived(model?.skin.find((c) => c.bone === selected) ?? null);
+  const offered = $derived(names.filter((n) => !sceneFiles || n.startsWith(sceneFiles)));
+
+  function depth(name: string): number {
+    let d = 0;
+    for (let b = model?.bones.find((x) => x.name === name); b?.parent; b = model?.bones.find((x) => x.name === b!.parent)) d++;
+    return d;
+  }
+
+  function below(name: string): Set<string> {
+    const out = new Set([name]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const b of model?.bones ?? []) if (b.parent && out.has(b.parent) && !out.has(b.name)) {
+        out.add(b.name);
+        grew = true;
+      }
+    }
+    return out;
+  }
+
+  const LAST = "scmk.studio.rig";
+
+  // the rig open last time comes back when the section is first shown
+  $effect(() => {
+    untrack(async () => {
+      let at: string | null = null;
+      try {
+        at = localStorage.getItem(LAST);
+      } catch {
+        return;
+      }
+      if (!at || model) return;
+      const r = await api.rigOpen(at);
+      if (r.ok) took(r.value, at);
+      else localStorage.removeItem(LAST);
+    });
+  });
+
+  function took(o: { model: RigModel; picture: Picture | null; errors: string[]; scene_files: string | null }, at: string) {
+    try {
+      localStorage.setItem(LAST, at);
+    } catch {
+      // no storage here: the rig isn't remembered
+    }
+    folder = at;
+    model = o.model;
+    saved = JSON.stringify(o.model);
+    picture = o.picture;
+    savedPicture = JSON.stringify(o.picture);
+    errors = o.errors;
+    sceneFiles = o.scene_files;
+    selected = null;
+    showPicture();
+  }
+
+  async function showPicture() {
+    if (url) URL.revokeObjectURL(url);
+    url = null;
+    loaded = null;
+    if (!picture || !folder || ("game" in picture && !game)) return;
+    const r = await api.rigPicture(game || null, folder, picture);
+    if (!r.ok) {
+      push("error", r.error);
+      return;
+    }
+    const name = "game" in picture ? picture.game : picture.file;
+    const type = name.toLowerCase().endsWith(".webp") ? "image/webp" : name.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+    const u = URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type }));
+    const img = new Image();
+    img.src = u;
+    try {
+      await img.decode();
+      loaded = [img.naturalWidth, img.naturalHeight];
+    } catch {
+      loaded = null;
+    }
+    url = u;
+  }
+
+  // another game chosen: its picture (only the game: a drag changes the model, not the picture)
+  $effect(() => {
+    void game;
+    untrack(() => {
+      if (model) showPicture();
+    });
+  });
+
+  async function openRig() {
+    if (dirty && !(await ask("The rig has changes that aren't saved. Throw them away?", { title: "SC Mod Studio", kind: "warning" }))) return;
+    const f = await open({ directory: true, title: "A rig's folder (it has skeleton.json and skin.json)" });
+    if (typeof f !== "string") return;
+    const r = await api.rigOpen(f);
+    if (!r.ok) return push("error", r.error);
+    took(r.value, f);
+    push(r.value.errors.length ? "error" : "ok", r.value.errors.length ? `Opened the rig: the kit says ${r.value.errors[0]}` : "Opened the rig");
+  }
+
+  async function loadNames() {
+    if (game && !names.length) names = (await api.gamePictures(game)) ?? [];
+  }
+
+  async function startNew() {
+    if (!game) return push("error", "Choose the game in the toolbar first: a new rig is made on one of its pictures.");
+    await loadNames();
+    making = true;
+    typed = "";
+    newFolder = "";
+  }
+
+  async function chooseNewFolder() {
+    const f = await open({ directory: true, title: "The new rig's folder (in your mod, for example rigs\\myscene)" });
+    if (typeof f === "string") newFolder = f;
+  }
+
+  async function make() {
+    const r0 = await api.gamePicture(game, typed.trim());
+    if (!r0.ok) return push("error", r0.error);
+    const u = URL.createObjectURL(new Blob([toBytes(r0.value) as BlobPart]));
+    const img = new Image();
+    img.src = u;
+    let size: [number, number];
+    try {
+      await img.decode();
+      size = [img.naturalWidth, img.naturalHeight];
+    } catch {
+      return push("error", `${typed.trim()} can't be shown as a picture`);
+    } finally {
+      URL.revokeObjectURL(u);
+    }
+    const r = await api.rigNew(newFolder, { game: typed.trim() }, size);
+    if (!r.ok) return push("error", r.error);
+    making = false;
+    took(r.value, newFolder);
+    push("ok", "Made the rig: one bone at the picture's centre. Add the others, then their reach circles.");
+  }
+
+  async function usePicture(p: Picture) {
+    picture = p;
+    choosing = false;
+    await showPicture();
+  }
+
+  async function pickFile() {
+    const f = await open({ title: "A picture in the rig folder", filters: [{ name: "Pictures", extensions: ["png", "webp", "jpg", "jpeg"] }] });
+    if (typeof f !== "string") return;
+    const base = folder.replace(/[\\/]+$/, "") + "\\";
+    if (!f.toLowerCase().startsWith(base.toLowerCase())) return push("error", "Put the picture in the rig folder first: the rig keeps only its path.");
+    await usePicture({ file: f.slice(base.length).replaceAll("\\", "/") });
+  }
+
+  function change(f: () => RigModel) {
+    if (!model) return;
+    try {
+      model = f();
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  function nextName(): string {
+    for (let i = 1; ; i++) if (!model!.bones.some((b) => b.name === `bone${i}`)) return `bone${i}`;
+  }
+
+  async function save() {
+    if (!model) return;
+    const r = await api.rigSave(folder, model, picture);
+    if (!r.ok) return push("error", r.error);
+    errors = r.value;
+    const again = await api.rigOpen(folder);
+    if (again.ok) took(again.value, folder);
+    push(errors.length ? "error" : "ok", errors.length ? `Saved the rig. The kit says: ${errors[0]}` : "Saved the rig");
+  }
+
+  async function check() {
+    if (!model) return;
+    const r = await api.rigCheck(folder, model);
+    if (!r.ok) return push("error", r.error);
+    errors = r.value;
+    push(errors.length ? "error" : "ok", errors.length ? `The kit says: ${errors[0]}` : "No mistakes");
+  }
+
+  function num(e: Event): number {
+    return Number((e.currentTarget as HTMLInputElement).value);
+  }
+</script>
+
+<div class="head">
+  <h1>Rigs</h1>
+  {#if model}<span class="path">{folder}</span>{/if}
+  <span class="gap"></span>
+  <button onclick={openRig}>Open a rig…</button>
+  <button onclick={startNew}>New rig…</button>
+  {#if model}
+    <button onclick={check}>Check</button>
+    <button class="primary" disabled={!dirty} onclick={save}>Save the rig</button>
+  {/if}
+</div>
+
+{#if making}
+  <Card title="New rig">
+    <div class="form">
+      <span class="name">Its folder</span>
+      <div class="row"><input bind:value={newFolder} /><button onclick={chooseNewFolder}>Choose…</button></div>
+      <span class="name">The game's picture</span>
+      <div class="row"><input list="rig-new-pics" bind:value={typed} placeholder="images/scenes/.../body.png" /></div>
+      <datalist id="rig-new-pics">{#each names as n, i (i)}<option value={n}></option>{/each}</datalist>
+    </div>
+    <div class="actions">
+      <button onclick={() => (making = false)}>Cancel</button>
+      <button class="primary" disabled={!newFolder || !typed.trim()} onclick={make}>Make it</button>
+    </div>
+  </Card>
+{/if}
+
+{#if model}
+  <div class="tools" role="toolbar">
+    {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"]] as [id, label] (id)}
+      <button class:on={tool === id} onclick={() => (tool = id as typeof tool)}>{label}</button>
+    {/each}
+    {#if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
+  </div>
+  <div class="work">
+    <div class="canvas">
+      <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => (model = m)}
+                 onselect={(n) => (selected = n)} onerror={(t) => push("error", t)} />
+    </div>
+    <aside class="side">
+      <section>
+        <h3 class="label">Bones</h3>
+        <ul class="tree">
+          {#each model.bones as b (b.name)}
+            <li><button class:on={b.name === selected} style="padding-left:{8 + depth(b.name) * 14}px"
+                        onclick={() => (selected = b.name)}>{b.name}</button></li>
+          {/each}
+        </ul>
+      </section>
+      {#if sel}
+        <section>
+          <h3 class="label">{sel.name}</h3>
+          <div class="grid">
+            <span class="name">Name</span>
+            {#if savedNames.includes(sel.name)}<span title="Its name is in the rig's files: scene.json and scripts may name it">{sel.name}</span>{:else}
+              <input value={sel.name} onchange={(e) => { const to = (e.currentTarget as HTMLInputElement).value.trim(); const from = sel.name;
+                                                        change(() => renameBone(model!, from, to, savedNames)); if (model!.bones.some((b) => b.name === to)) selected = to; }} />
+            {/if}
+            <span class="name">Parent</span>
+            {#if sel.parent === null}<span>(holds the rest)</span>{:else}
+              <select value={sel.parent} onchange={(e) => change(() => setParent(model!, sel.name, (e.currentTarget as HTMLSelectElement).value))}>
+                {#each model.bones.filter((b) => !below(sel.name).has(b.name)) as b (b.name)}<option value={b.name}>{b.name}</option>{/each}
+              </select>
+            {/if}
+            <span class="name">Pivot x, y</span>
+            <div class="pair">
+              <input type="number" value={sel.px} onchange={(e) => change(() => moveBone(model!, sel.name, num(e), sel.py))} />
+              <input type="number" value={sel.py} onchange={(e) => change(() => moveBone(model!, sel.name, sel.px, num(e)))} />
+            </div>
+            {#if sel.used.length}<span class="name">Used by</span><span class="muted">{sel.used.join(", ")}</span>{/if}
+          </div>
+          {#if sel.parent !== null}
+            <button class="small" onclick={() => { change(() => removeBone(model!, sel.name)); selected = null; }}>Remove the bone</button>
+          {/if}
+        </section>
+        <section>
+          <h3 class="label">Its reach circle</h3>
+          {#if circle}
+            <div class="grid">
+              <span class="name">Centre x, y</span>
+              <div class="pair">
+                <input type="number" value={circle.x} onchange={(e) => change(() => setCircle(model!, sel.name, { ...circle, x: num(e) }))} />
+                <input type="number" value={circle.y} onchange={(e) => change(() => setCircle(model!, sel.name, { ...circle, y: num(e) }))} />
+              </div>
+              <span class="name">Radius</span>
+              <input type="number" value={circle.r} onchange={(e) => change(() => setCircle(model!, sel.name, { ...circle, r: num(e) }))} />
+              <span class="name">Strength</span>
+              <input type="number" value={circle.s ?? ""} placeholder="1"
+                     onchange={(e) => change(() => setCircle(model!, sel.name, { ...circle, s: (e.currentTarget as HTMLInputElement).value === "" ? null : num(e) }))} />
+            </div>
+            <button class="small" onclick={() => change(() => removeCircle(model!, sel.name))}>Remove the circle</button>
+          {:else}
+            <button class="small" onclick={() => change(() => setCircle(model!, sel.name, { x: sel.px, y: sel.py, r: 100, s: null }))}>Add a reach circle</button>
+          {/if}
+        </section>
+      {/if}
+      <section>
+        <h3 class="label">The rig</h3>
+        <div class="grid">
+          <span class="name">Floor (the first bone's least pull)</span>
+          <input type="number" step="0.01" value={model.root_floor ?? ""} placeholder="0.02"
+                 onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; model = { ...model!, root_floor: v === "" ? null : Number(v) }; }} />
+          {#each SIDES as side (side)}
+            <span class="name">Pinned {side} (px)</span>
+            <input type="number" min="0" value={model.pin[side] ?? ""} placeholder="0"
+                   onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; const pin = { ...model!.pin };
+                                      if (v === "" || Number(v) <= 0) delete pin[side]; else pin[side] = Math.round(Number(v));
+                                      model = { ...model!, pin }; }} />
+          {/each}
+        </div>
+      </section>
+      <section>
+        <h3 class="label">Its picture</h3>
+        <p class="muted">{picture ? ("game" in picture ? `the game's ${picture.game}` : `the rig folder's ${picture.file}`) : "none yet"}</p>
+        {#if choosing}
+          <input list="rig-pics" bind:value={typed} placeholder="images/scenes/.../body.png" />
+          <datalist id="rig-pics">{#each offered as n, i (i)}<option value={n}></option>{/each}</datalist>
+          <div class="row">
+            <button class="small" disabled={!typed.trim()} onclick={() => usePicture({ game: typed.trim() })}>Use the game's</button>
+            <button class="small" onclick={pickFile}>A file in the rig folder…</button>
+          </div>
+        {:else}
+          <button class="small" onclick={async () => { await loadNames(); typed = ""; choosing = true; }}>Choose…</button>
+        {/if}
+      </section>
+      {#if errors.length}
+        <section>
+          <h3 class="label">The kit says</h3>
+          <ul class="errors">{#each errors as e, i (i)}<li>{e}</li>{/each}</ul>
+        </section>
+      {/if}
+    </aside>
+  </div>
+{:else if !making}
+  <p class="muted">Open a rig's folder (SC Motion's are in its rigs folder), or make a new one on one of the game's
+    pictures. The rig keeps only the picture's path: the picture is read from the game each time.</p>
+{/if}
+
+<style>
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+  }
+  h1 {
+    margin: 0 var(--space-2) 0 0;
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .path {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--size-small);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .gap {
+    flex: 1;
+  }
+  .head button {
+    white-space: nowrap;
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+  .tools button.on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .locked, .note {
+    color: var(--warn);
+    font-size: var(--size-small);
+  }
+  .work {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 270px;
+    gap: var(--space-3);
+  }
+  .canvas {
+    background: var(--surface);
+    border-radius: var(--radius-big);
+    box-shadow: 0 1px 2px var(--shadow);
+    padding: var(--space-2);
+    height: 600px;
+  }
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    max-height: 600px;
+    overflow-y: auto;
+  }
+  .side section {
+    background: var(--surface);
+    border-radius: var(--radius-big);
+    padding: var(--space-3);
+  }
+  .side h3 {
+    margin: 0 0 var(--space-2);
+  }
+  .tree {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .tree button {
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    padding: 3px 8px;
+    font-weight: 400;
+  }
+  .tree button.on {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+  .grid, .form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: var(--space-2);
+    align-items: center;
+    margin-bottom: var(--space-2);
+  }
+  .form {
+    grid-template-columns: 150px minmax(0, 1fr);
+  }
+  .grid input, .grid select, .side > section > input {
+    width: 100%;
+    min-width: 0;
+  }
+  .pair, .row {
+    display: flex;
+    gap: var(--space-2);
+  }
+  .pair input, .row input {
+    flex: 1;
+    min-width: 0;
+  }
+  .name, .muted {
+    color: var(--muted);
+    font-size: var(--size-small);
+  }
+  .small {
+    font-size: var(--size-small);
+    margin-top: var(--space-1);
+  }
+  .errors {
+    margin: 0;
+    padding-left: var(--space-4);
+    color: var(--error);
+    font-size: var(--size-small);
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+</style>

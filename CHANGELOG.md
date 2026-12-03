@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.10 (2026-12-03, no download)
+SC Mod Studio 0.3.0: the Rigs section's first part, a rig's bones on its picture.
+
+**For modders**
+- SC Mod Studio, Rigs: open a rig's folder (`skeleton.json`, `skin.json`) and see it on its picture, read from the
+  game by reference (never copied), or make a new rig on one of the game's pictures. Bones are added, moved and
+  re-parented; reach circles (centre, radius, strength), the floor and the pinned edges are drawn and set; Check runs
+  the kit's own checks. Saving changes only what you changed: SC Motion's six rigs opened and saved keep every file
+  byte for byte. A rig folder inside a game folder is refused. A bone added since the last save can be renamed;
+  a click selects without moving; leaving the section keeps the rig's edits.
+- `studio.json` in a rig folder: the path of the rig's picture, nothing else; the kit ignores it.
+
+**For programmers**
+- `sidecar/scmk_rig_project.py`: a rig's files as an editing model (pivots in the picture's pixels, reach circles,
+  floor, pins; what keeps each bone from going) and back, with `scrig_core.rigfile`; the sidecar's `rig.open`,
+  `rig.new`, `rig.save`, `rig.check`; its build bundles `scrig_core`.
+- The Rust core: `rig` (open, new, save, check, the rig's picture), `pictures::file_under`.
+- `--selftest` adds `rig`.
+- Tests: kit 249; Studio: sidecar 45 (forms 6, rig project 13), core 47, app 2 (`--selftest`, 9 lines), interface
+  33; SC Motion's six rigs round trip through the app byte for byte.
+
 ## 0.9.9 (2026-12-03, no download)
 SC Mod Studio 0.2.0 does everything the Mod Maker does, and the files it makes are the Mod Maker's, byte for byte.
 

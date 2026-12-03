@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scmk_maker_core as core  # noqa: E402
 import scmk_maker_forms as forms  # noqa: E402
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 TEMPLATES = [("NoCodeRules", "Rules: when something happens, change the heroine's numbers"),
              ("NoCodeBalance", "Numbers: give some of the game's numbers new values"),
              ("NoCodePictures", "Pictures: a picture pack with an on/off switch")]
@@ -352,6 +352,49 @@ def m_translate_run(params, emit):
     return {"written": sorted(set(os.path.relpath(p, folder).replace(os.sep, "/") for p, _ in done))}
 
 
+# ---- rigs (scmk_rig_project.py: the rig's files as a model, and back) -------------------------------------------
+def _rigs():
+    import scmk_rig_project
+    return scmk_rig_project
+
+
+def _rig_model(params):
+    m = params.get("model")
+    if not isinstance(m, dict):
+        raise KeyError("model")
+    return m
+
+
+def m_rig_open(params, emit):
+    try:
+        return _rigs().open_rig(_str(params, "folder"))
+    except ValueError as e:
+        raise Failed(str(e))
+
+
+def m_rig_new(params, emit):
+    rp = _rigs()
+    try:
+        rp.new_rig(_str(params, "folder"), params.get("picture"), params.get("size"))
+        return rp.open_rig(params["folder"])
+    except ValueError as e:
+        raise Failed(str(e))
+
+
+def m_rig_save(params, emit):
+    try:
+        return _rigs().save_rig(_str(params, "folder"), _rig_model(params), params.get("picture"))
+    except ValueError as e:
+        raise Failed(str(e))
+
+
+def m_rig_check(params, emit):
+    try:
+        return {"errors": _rigs().check_rig(_str(params, "folder"), _rig_model(params))}
+    except ValueError as e:
+        raise Failed(str(e))
+
+
 # ---- test only ----------------------------------------------------------------------------------------------------
 def m_debug_sleep(params, emit):
     time.sleep(float(params.get("seconds", 30)))
@@ -383,7 +426,8 @@ METHODS = {"ping": m_ping, "templates": m_templates, "mod.new": m_mod_new, "mod.
            "list.remove": m_list_remove, "list.move": m_list_move, "picture.take": m_picture_take,
            "mod.install": m_mod_install, "mod.zip": m_mod_zip, "convert.run": m_convert_run,
            "translate.status": m_translate_status, "translate.download": m_translate_download,
-           "translate.run": m_translate_run}
+           "translate.run": m_translate_run, "rig.open": m_rig_open, "rig.new": m_rig_new, "rig.save": m_rig_save,
+           "rig.check": m_rig_check}
 if TESTING:                    # the tests: a hang, a crash, odd stderr, progress lines, the libraries hidden
     METHODS.update({"debug.sleep": m_debug_sleep, "debug.crash": m_debug_crash, "debug.stderr": m_debug_stderr,
                     "debug.progress": m_debug_progress})

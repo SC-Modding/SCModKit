@@ -7,12 +7,13 @@ use std::sync::Mutex;
 use serde::Serialize;
 use serde_json::{json, Value};
 use studio_core::pictures;
+use studio_core::rig;
 use studio_core::profiles::{self, Profile};
 use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_IDLE, TIMEOUT};
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::Emitter;
 
-pub const VERSION: &str = "0.2.0";
+pub const VERSION: &str = "0.3.0";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
@@ -324,6 +325,45 @@ pub fn game_picture(studio: tauri::State<Studio>, profile_id: String, name: Stri
 pub fn mod_picture(studio: tauri::State<Studio>, name: String) -> Result<tauri::ipc::Response, StudioError> {
     let folder = studio.project.lock().unwrap().as_ref().map(|p| p.folder.clone()).ok_or_else(|| err("no mod is open"))?;
     Ok(tauri::ipc::Response::new(pictures::mod_picture(&folder, &name)?))
+}
+
+// ---- rigs ----------------------------------------------------------------------------------------------------
+#[tauri::command(async)]
+pub fn rig_open(studio: tauri::State<Studio>, folder: PathBuf) -> Result<Value, StudioError> {
+    studio.busy.check()?;
+    rig::open(&mut studio.sidecar.lock().unwrap(), &folder)
+}
+
+#[tauri::command(async)]
+pub fn rig_new(studio: tauri::State<Studio>, folder: PathBuf, picture: Value, size: Value) -> Result<Value, StudioError> {
+    studio.busy.check()?;
+    let games = studio.profiles.lock().unwrap().clone();
+    rig::new(&mut studio.sidecar.lock().unwrap(), &games, &folder, &picture, &size)
+}
+
+#[tauri::command(async)]
+pub fn rig_save(studio: tauri::State<Studio>, folder: PathBuf, model: Value, picture: Value)
+                -> Result<Vec<String>, StudioError> {
+    studio.busy.check()?;
+    let games = studio.profiles.lock().unwrap().clone();
+    rig::save(&mut studio.sidecar.lock().unwrap(), &games, &folder, &model, &picture)
+}
+
+#[tauri::command(async)]
+pub fn rig_check(studio: tauri::State<Studio>, folder: PathBuf, model: Value) -> Result<Vec<String>, StudioError> {
+    studio.busy.check()?;
+    rig::check(&mut studio.sidecar.lock().unwrap(), &folder, &model)
+}
+
+/// The rig's picture, read by reference (the chosen game's, or a file in the rig folder), for the canvas.
+#[tauri::command(async)]
+pub fn rig_picture(studio: tauri::State<Studio>, profile_id: Option<String>, folder: PathBuf, picture: Value)
+                   -> Result<tauri::ipc::Response, StudioError> {
+    let game = match profile_id.as_deref() {
+        Some(id) if !id.is_empty() => Some(studio.game(id)?),
+        _ => None,
+    };
+    Ok(tauri::ipc::Response::new(rig::picture(game.as_ref(), &folder, &picture)?))
 }
 
 /// A game index (game_index.json, made by tools/scmk_game_index.py): the names of the game's numbers and pictures.

@@ -69,10 +69,16 @@ fn checked(name: &str) -> Option<String> {
 /// game's.
 pub fn mod_picture(mod_folder: &Path, name: &str) -> Result<Vec<u8>, StudioError> {
     let missing = || StudioError { message: format!("the mod has no picture assets/.../{} yet", name) };
-    let n = checked(name).ok_or_else(missing)?;
     let id = mod_folder.file_name().ok_or_else(missing)?;
-    let path = n.split('/').fold(mod_folder.join("assets").join(id), |p, part| p.join(part));
-    fs::read(path).map_err(|_| missing())
+    file_under(&mod_folder.join("assets").join(id), name).map_err(|_| missing())
+}
+
+/// A picture file under a folder (a mod's assets, a rig folder), by a name with / between its parts: no root, no
+/// drive, no . or .. parts, a picture's extension.
+pub fn file_under(root: &Path, name: &str) -> Result<Vec<u8>, StudioError> {
+    let missing = || StudioError { message: format!("there is no picture {} in {}", name, root.display()) };
+    let n = checked(name).ok_or_else(missing)?;
+    fs::read(n.split('/').fold(root.to_path_buf(), |p, part| p.join(part))).map_err(|_| missing())
 }
 
 /// One of the game's pictures, its bytes in memory: the loose file first (as the game loads it), then the archives.

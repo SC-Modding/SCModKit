@@ -13,6 +13,8 @@ fn selftest_passes() {
     // the Mod Maker's own selftest lines: machine translation can run, and Convert makes its copy
     assert!(lines.contains(&"translate: ok"), "{}", text);
     assert!(lines.contains(&"convert: ok"), "{}", text);
+    // the Rigs section: a new rig made, opened and saved with no kit mistakes
+    assert!(lines.contains(&"rig: ok"), "{}", text);
     assert!(out.status.success(), "{}", text);
     let file = std::env::temp_dir().join("scmk_studio_selftest.txt");
     assert_eq!(std::fs::read_to_string(file).unwrap().trim(), text.trim());
