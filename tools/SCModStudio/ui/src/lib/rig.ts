@@ -3,6 +3,7 @@
 // the sidecar writes only what changed when it's saved.
 
 import type { Skeleton, Skin } from "./kitrig";
+import type { MaskRecipe } from "./masks";
 import { movedBy, renameInMotion, type Motion } from "./motion";
 import type { Shader } from "./skingl";
 
@@ -15,7 +16,34 @@ export interface RigBone {
   px: number;
   py: number;
   used: string[];          // what keeps it from going: an animation that moves it, scene.json, springs, detail
+  rotation?: number;       // its turn in degrees (a Spine rig's), shown, not edited; its children move in that frame
 }
+
+// a bone's frame's turn: the rotations of it and the bones above it
+function turnOf(m: RigModel, name: string | null): number {
+  let t = 0;
+  for (let q = name; q !== null; q = m.bones.find((b) => b.name === q)?.parent ?? null) {
+    t += m.bones.find((b) => b.name === q)?.rotation ?? 0;
+  }
+  return t;
+}
+
+// the bones under one (all the way down)
+function under(m: RigModel, name: string): string[] {
+  const out: string[] = [];
+  for (const b of m.bones) if (b.parent === name) out.push(b.name, ...under(m, b.name));
+  return out;
+}
+
+// whether an animation moves a bone along (translate keys not all 0, or generators on x or y): such moves are in its
+// parent's frame, which a turn would turn
+function translated(m: RigModel, name: string): boolean {
+  return (m.motion?.animations ?? []).some((a) => (a.made === "generators"
+    ? !!(a.generators?.[name]?.x?.length || a.generators?.[name]?.y?.length)
+    : (a.keys[name]?.translate ?? []).some((k) => k.x || k.y)));
+}
+
+const moversText = (ms: string[]) => (ms.length === 1 ? `${ms[0]} moves` : `${ms.join(", ")} move`);
 
 export interface Circle {
   bone: string;
@@ -33,6 +61,7 @@ export interface RigModel {
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at
   motion?: Motion;         // the animations (0.9.12): lengths, keys, generators
+  masks?: { files: string[]; recipes: Record<string, MaskRecipe> };   // the rig folder's masks (0.9.13)
 }
 
 export type Picture = { game: string } | { file: string };
@@ -128,6 +157,11 @@ export function setParent(m: RigModel, name: string, parent: string): RigModel {
   for (let q: string | null = parent; q !== null; q = bone(m, q).parent) {
     if (q === name) throw new Error(`"${name}" can't be under "${parent}": that one is under it.`);
   }
+  const was = turnOf(m, bone(m, name).parent), now = turnOf(m, parent);
+  const movers = [name, ...under(m, name)].filter((n) => translated(m, n));
+  if (Math.abs(was - now) > 1e-6 && movers.length) {
+    throw new Error(`"${name}" can't go under "${parent}": ${moversText(movers)} in its turned frame (${was} degrees, not ${now}).`);
+  }
   return { ...m, bones: m.bones.map((b) => (b.name === name ? { ...b, parent } : b)) };
 }
 
@@ -138,6 +172,11 @@ export function removeBone(m: RigModel, name: string): RigModel {
   if (b.parent === null) throw new Error(`"${name}" holds the rest: it can't go.`);
   const uses = [...b.used, ...movedBy(m, name).map((a) => `animation ${a}`).filter((u) => !b.used.includes(u))];
   if (uses.length) throw new Error(`"${name}" can't go: ${uses.join(", ")} name it.`);
+  const movers = b.rotation ? under(m, name).filter((n) => translated(m, n)) : [];
+  if (movers.length) {
+    throw new Error(`"${name}" can't go: it has a rotation, and ${moversText(movers)} under it (` +
+                    `${movers.length === 1 ? "its" : "their"} moves would turn).`);
+  }
   return {
     ...m,
     bones: m.bones.filter((x) => x.name !== name).map((x) => (x.parent === name ? { ...x, parent: b.parent } : x)),

@@ -34,6 +34,63 @@ pub fn save(sc: &mut Sidecar, profiles: &[Profile], folder: &Path, model: &Value
     Ok(strings(&r["errors"]))
 }
 
+/// A new rig in `folder` from a rig folder (its files copied as they are) or a Spine skeleton (`picture` and `size`
+/// needed): `{"notes"}`. Refused when the new folder is in a game, or the source is (nothing is copied out of a game).
+pub fn import(sc: &mut Sidecar, profiles: &[Profile], source: &Path, folder: &Path, picture: &Value, size: &Value)
+              -> Result<Value, StudioError> {
+    refuse_game(folder, profiles)?;
+    refuse_game(source, profiles)?;
+    Ok(sc.call("rig.import", json!({"source": source, "folder": folder, "picture": picture, "size": size}), TIMEOUT)?)
+}
+
+/// The kit's files of the rig into `to` (empty or new, never in a game): the names written.
+pub fn export(sc: &mut Sidecar, profiles: &[Profile], folder: &Path, to: &Path) -> Result<Vec<String>, StudioError> {
+    refuse_game(folder, profiles)?;     // a rig in a game: exporting it would copy the game's files out
+    refuse_game(to, profiles)?;
+    let r = sc.call("rig.export", json!({"folder": folder, "to": to}), TIMEOUT)?;
+    Ok(strings(&r["written"]))
+}
+
+/// A mask written into the rig folder as a PNG of one colour (`masks::png`): `alpha_b64` is the window's alpha, w x h
+/// bytes, base64. Refused in a game folder, outside a rig folder, for a name that isn't `[a-z0-9_]+.png`, a size
+/// other than the skin's, or alpha of the wrong length. Written aside, then moved into place.
+#[allow(clippy::too_many_arguments)]
+pub fn mask_write(profiles: &[Profile], folder: &Path, name: &str, w: u32, h: u32, rgb: [u8; 3], alpha_b64: &str)
+                  -> Result<(), StudioError> {
+    let refused = |m: String| Err(StudioError { message: m });
+    refuse_game(folder, profiles)?;
+    let stem = name.strip_suffix(".png").unwrap_or("");
+    if stem.is_empty() || !stem.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
+        return refused(format!("\"{}\" can't be a mask's name: a to z, 0 to 9 and _, ending .png", name));
+    }
+    // the rig's own picture (studio.json's file) is the modder's art: never written over, whatever its case
+    let studio: Value = std::fs::read(folder.join("studio.json")).ok()
+        .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    if studio["picture"]["file"].as_str().is_some_and(|f| f.eq_ignore_ascii_case(name)) {
+        return refused(format!("{} is the rig's picture: give the mask another name", name));
+    }
+    let skin: Value = match std::fs::read(folder.join("skin.json")) {
+        Ok(b) if folder.join("skeleton.json").is_file() => serde_json::from_slice(&b).unwrap_or(Value::Null),
+        _ => return refused(format!("{} isn't a rig folder", folder.display())),
+    };
+    let size = (skin["size"][0].as_f64().map(f64::round), skin["size"][1].as_f64().map(f64::round));
+    if size != (Some(w as f64), Some(h as f64)) {
+        return refused(format!("a mask is the rig's size ({} x {}), not {} x {}", skin["size"][0], skin["size"][1], w, h));
+    }
+    let alpha = match crate::masks::from_base64(alpha_b64) {
+        Some(a) if a.len() == (w as usize) * (h as usize) => a,
+        _ => return refused("the mask's alpha isn't w x h bytes".to_string()),
+    };
+    let path = folder.join(name);
+    let aside = folder.join(format!(".{}.writing", name));
+    std::fs::write(&aside, crate::masks::png(w, h, rgb, &alpha))
+        .and_then(|_| std::fs::rename(&aside, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&aside);
+            StudioError { message: format!("{} couldn't be written: {}", path.display(), e) }
+        })
+}
+
 /// The kit's mistakes for the model, nothing written.
 pub fn check(sc: &mut Sidecar, folder: &Path, model: &Value) -> Result<Vec<String>, StudioError> {
     let r = sc.call("rig.check", json!({"folder": folder, "model": model}), TIMEOUT)?;

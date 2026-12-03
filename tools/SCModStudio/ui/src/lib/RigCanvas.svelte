@@ -2,18 +2,58 @@
   // The rig on its picture: the bones as dots joined to their parents, each reach circle dashed with a handle at its
   // centre and one on its edge, the pinned edges as shaded bands. Move drags a bone or a circle's handles; Add bone
   // puts a new bone under the selected one where you click; Circle drags a reach circle out from the selected bone.
+  import type { MaskDraw, Point } from "./masks";
   import { addBone, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
 
-  let { model, url, selected, tool, nextName, onchange, onselect, onerror }: {
+  let { model, url, selected, tool, nextName, onchange, onselect, onerror, mask = null, overlay = null, onmask }: {
     model: RigModel;
     url: string | null;
     selected: string | null;
-    tool: "move" | "add" | "circle";
+    tool: "move" | "add" | "circle" | "mask";
     nextName: () => string;
     onchange: (m: RigModel) => void;
     onselect: (name: string | null) => void;
     onerror: (message: string) => void;
+    mask?: MaskDraw | null;
+    overlay?: string | null;       // the chosen mask's picture, shown over the rig at half strength
+    onmask?: (m: MaskDraw) => void;
   } = $props();
+  let maskDrag: { kind: "point"; i: number } | { kind: "box"; from: Point } | null = null;
+
+  function maskDown(e: PointerEvent): void {
+    if (!mask || !onmask) return;
+    const p = toPicture(e);
+    if (mask.mode === "box") {
+      maskDrag = { kind: "box", from: [p.x, p.y] };
+      onmask({ ...mask, box: [Math.round(p.x), Math.round(p.y), Math.round(p.x), Math.round(p.y)] });
+    } else {
+      const i = mask.points.findIndex(([x, y]) => Math.hypot(x - p.x, y - p.y) <= 8 / scale);
+      if (i >= 0) maskDrag = { kind: "point", i };
+      else onmask({ ...mask, points: [...mask.points, [Math.round(p.x), Math.round(p.y)]] });
+    }
+    svg!.setPointerCapture(e.pointerId);
+  }
+
+  function maskMove(e: PointerEvent): void {
+    if (!mask || !onmask || !maskDrag) return;
+    const p = toPicture(e);
+    const d = maskDrag;
+    if (d.kind === "point") {
+      onmask({ ...mask, points: mask.points.map((q, j) => (j === d.i ? [Math.round(p.x), Math.round(p.y)] : q)) });
+    } else {
+      const [ax, ay] = d.from;
+      onmask({ ...mask, box: [Math.round(Math.min(ax, p.x)), Math.round(Math.min(ay, p.y)),
+                              Math.round(Math.max(ax, p.x)), Math.round(Math.max(ay, p.y))] });
+    }
+  }
+
+  function maskRemove(e: MouseEvent): void {
+    if (tool !== "mask" || !mask || !onmask || mask.mode !== "polygon") return;
+    e.preventDefault();
+    const p = toPicture(e as PointerEvent);
+    const i = mask.points.findIndex(([x, y]) => Math.hypot(x - p.x, y - p.y) <= 8 / scale);
+    if (i >= 0) onmask({ ...mask, points: mask.points.filter((_, j) => j !== i) });
+  }
 
   let svg = $state<SVGSVGElement | null>(null);
   let scale = $state(1);
@@ -43,6 +83,10 @@
   }
 
   function down(e: PointerEvent) {
+    if (tool === "mask") {
+      if (e.button === 0) maskDown(e);
+      return;
+    }
     const p = toPicture(e);
     if (tool === "add") {
       const name = nextName();
@@ -71,6 +115,7 @@
   }
 
   function move(e: PointerEvent) {
+    if (tool === "mask") return maskMove(e);
     if (!drag) return;
     if (start) {
       if (!dragStarted(e.clientX - start[0], e.clientY - start[1])) return;
@@ -89,6 +134,7 @@
   function up() {
     drag = null;
     start = null;
+    maskDrag = null;
   }
 
   $effect(() => {
@@ -99,10 +145,11 @@
 </script>
 
 <svg bind:this={svg} viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid meet" role="application"
-     aria-label="The rig on its picture" class:add={tool === "add"} onpointerdown={down} onpointermove={move}
-     onpointerup={up} onpointercancel={up}>
+     aria-label="The rig on its picture" class:add={tool === "add" || tool === "mask"} onpointerdown={down}
+     onpointermove={move} onpointerup={up} onpointercancel={up} oncontextmenu={maskRemove}>
   <rect class="blank" x="0" y="0" width={W} height={H} />
   {#if url}<image href={url} x="0" y="0" width={W} height={H} />{/if}
+  {#if overlay}<image class="overlay" href={overlay} x="0" y="0" width={W} height={H} />{/if}
   {#if model.pin.left}<rect class="pin" x="0" y="0" width={model.pin.left} height={H} />{/if}
   {#if model.pin.right}<rect class="pin" x={W - model.pin.right} y="0" width={model.pin.right} height={H} />{/if}
   {#if model.pin.top}<rect class="pin" x="0" y="0" width={W} height={model.pin.top} />{/if}
@@ -121,6 +168,14 @@
     <circle class="bone" class:on={b.name === selected} cx={b.px} cy={b.py} r={dot * 1.2} />
     <text class="name" x={b.px + dot * 2} y={b.py - dot * 2} font-size={dot * 2.2}>{b.name}</text>
   {/each}
+  {#if tool === "mask" && mask}
+    {#if mask.mode === "polygon"}
+      <polygon class="draft" points={mask.points.map((p) => p.join(",")).join(" ")} />
+      {#each mask.points as [x, y], i (i)}<rect class="handle" x={x - dot} y={y - dot} width={dot * 2} height={dot * 2} />{/each}
+    {:else if mask.box}
+      <rect class="draft" x={mask.box[0]} y={mask.box[1]} width={mask.box[2] - mask.box[0]} height={mask.box[3] - mask.box[1]} />
+    {/if}
+  {/if}
 </svg>
 
 <style>
@@ -172,6 +227,16 @@
   }
   .bone.on {
     fill: var(--accent);
+  }
+  .overlay {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .draft {
+    fill: color-mix(in srgb, var(--accent) 25%, transparent);
+    stroke: var(--accent);
+    stroke-width: 2;
+    vector-effect: non-scaling-stroke;
   }
   .name {
     fill: var(--text);

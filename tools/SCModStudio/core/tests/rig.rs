@@ -159,3 +159,50 @@ fn saving_motion_writes_the_rig_and_motion_json_only() {
     let recipe: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("motion.json")).unwrap()).unwrap();
     assert_eq!(recipe["animations"]["still"]["bones"]["root"]["x"][0]["amount"], 25);
 }
+
+#[test]
+fn import_and_export_inside_a_game_are_refused() {
+    // 0.9.13: a rig imported into a game folder, out of one, or exported into one: refused, nothing written
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let mut s = sidecar();
+    let mine = dir.path().join("Mine");
+    rig::new(&mut s, &ps, &mine, &json!({"game": "images/scenes/body.png"}), &json!([800, 600])).unwrap();
+    let game_before = files(&g.folder);
+    let inside = g.folder.join("mods").join("Rig");
+    assert!(rig::import(&mut s, &ps, &mine, &inside, &json!(null), &json!(null)).is_err());
+    assert!(rig::export(&mut s, &ps, &mine, &inside).is_err());
+    let rig_in_game = g.folder.join("game").join("rig");
+    fs::create_dir_all(&rig_in_game).unwrap();
+    for n in ["skeleton.json", "skin.json"] {
+        fs::copy(mine.join(n), rig_in_game.join(n)).unwrap();
+    }
+    let game_before2 = files(&g.folder);
+    assert!(rig::import(&mut s, &ps, &rig_in_game, &dir.path().join("Out"), &json!(null), &json!(null)).is_err());
+    assert!(!dir.path().join("Out").exists());
+    assert_eq!(files(&g.folder), game_before2);
+    assert!(game_before.len() < game_before2.len());
+    let out = dir.path().join("Exported");
+    assert_eq!(rig::export(&mut s, &ps, &mine, &out).unwrap(), vec!["skeleton.json", "skin.json"]);
+}
+
+#[test]
+fn export_out_of_a_game_is_refused() {
+    // a rig folder inside a game: exporting it would copy the game's files out
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let mut s = sidecar();
+    let mine = dir.path().join("Mine");
+    rig::new(&mut s, &ps, &mine, &json!({"game": "images/scenes/body.png"}), &json!([800, 600])).unwrap();
+    let in_game = g.folder.join("game").join("rig");
+    fs::create_dir_all(&in_game).unwrap();
+    for n in ["skeleton.json", "skin.json"] {
+        fs::copy(mine.join(n), in_game.join(n)).unwrap();
+    }
+    let out = dir.path().join("Out");
+    let e = rig::export(&mut s, &ps, &in_game, &out).unwrap_err();
+    assert!(e.message.contains("game"), "{}", e.message);
+    assert!(!out.exists());
+}

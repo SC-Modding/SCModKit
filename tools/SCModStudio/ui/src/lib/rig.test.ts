@@ -142,3 +142,23 @@ describe("preview", () => {
     expect(deepMark(0.4, 0)).toBeNull();
   });
 });
+
+describe("rotations review fix", () => {
+  it("a_turned_bone_s_children_keep_their_moves", () => {
+    const m: RigModel = {
+      ...model(),
+      bones: [
+        { name: "root", parent: null, px: 960, py: 540, used: [] },
+        { name: "turn", parent: "root", px: 1000, py: 500, used: [], rotation: 30 },
+        { name: "chest", parent: "turn", px: 1200, py: 540, used: [] },
+        { name: "tip", parent: "chest", px: 1250, py: 500, used: [] },
+        { name: "other", parent: "root", px: 900, py: 500, used: [] },
+      ],
+      motion: { notes: [], animations: [{ name: "a", length: 0.8, made: "keys", per_stroke: null, used: [], generators: null,
+        keys: { tip: { translate: [{ time: 0, x: 0, y: 0, stepped: false }, { time: 0.4, x: 5, y: 0, stepped: false }] } } }] },
+    };
+    expect(() => removeBone(m, "turn")).toThrow('"turn" can\'t go: it has a rotation, and tip moves under it (its moves would turn).');
+    expect(() => setParent(m, "chest", "other")).toThrow('"chest" can\'t go under "other": tip moves in its turned frame (30 degrees, not 0).');
+    expect(setParent(m, "other", "turn").bones.find((b) => b.name === "other")!.parent).toBe("turn");   // nothing under it moves
+  });
+});

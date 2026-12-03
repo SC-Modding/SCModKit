@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scmk_maker_core as core  # noqa: E402
 import scmk_maker_forms as forms  # noqa: E402
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 TEMPLATES = [("NoCodeRules", "Rules: when something happens, change the heroine's numbers"),
              ("NoCodeBalance", "Numbers: give some of the game's numbers new values"),
              ("NoCodePictures", "Pictures: a picture pack with an on/off switch")]
@@ -395,6 +395,21 @@ def m_rig_preview(params, emit):
         raise Failed(str(e))
 
 
+def m_rig_import(params, emit):
+    try:
+        return _rigs().import_rig(_str(params, "source"), _str(params, "folder"), params.get("picture"),
+                                  params.get("size"))
+    except ValueError as e:
+        raise Failed(str(e))
+
+
+def m_rig_export(params, emit):
+    try:
+        return _rigs().export_rig(_str(params, "folder"), _str(params, "to"))
+    except ValueError as e:
+        raise Failed(str(e))
+
+
 def m_rig_check(params, emit):
     try:
         return {"errors": _rigs().check_rig(_str(params, "folder"), _rig_model(params))}
@@ -434,7 +449,8 @@ METHODS = {"ping": m_ping, "templates": m_templates, "mod.new": m_mod_new, "mod.
            "mod.install": m_mod_install, "mod.zip": m_mod_zip, "convert.run": m_convert_run,
            "translate.status": m_translate_status, "translate.download": m_translate_download,
            "translate.run": m_translate_run, "rig.open": m_rig_open, "rig.new": m_rig_new, "rig.save": m_rig_save,
-           "rig.check": m_rig_check, "rig.preview": m_rig_preview}
+           "rig.check": m_rig_check, "rig.preview": m_rig_preview,
+           "rig.import": m_rig_import, "rig.export": m_rig_export}
 if TESTING:                    # the tests: a hang, a crash, odd stderr, progress lines, the libraries hidden
     METHODS.update({"debug.sleep": m_debug_sleep, "debug.crash": m_debug_crash, "debug.stderr": m_debug_stderr,
                     "debug.progress": m_debug_progress})

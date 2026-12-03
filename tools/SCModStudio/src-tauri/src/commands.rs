@@ -13,7 +13,7 @@ use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_I
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::Emitter;
 
-pub const VERSION: &str = "0.5.0";
+pub const VERSION: &str = "0.6.0";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
@@ -353,6 +353,33 @@ pub fn rig_save(studio: tauri::State<Studio>, folder: PathBuf, model: Value, pic
 pub fn rig_check(studio: tauri::State<Studio>, folder: PathBuf, model: Value) -> Result<Vec<String>, StudioError> {
     studio.busy.check()?;
     rig::check(&mut studio.sidecar.lock().unwrap(), &folder, &model)
+}
+
+/// A rig imported into a new folder (from a rig folder or a Spine skeleton): what the kit leaves out.
+#[tauri::command(async)]
+pub fn rig_import(studio: tauri::State<Studio>, source: PathBuf, folder: PathBuf, picture: Value, size: Value)
+                  -> Result<Value, StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::import(&mut studio.sidecar.lock().unwrap(), &profiles, &source, &folder, &picture, &size)
+}
+
+/// A mask the window worked out (its alpha, base64, the rig's size), written into the rig folder as a PNG of one colour.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)]
+pub fn rig_mask_write(studio: tauri::State<Studio>, folder: PathBuf, name: String, w: u32, h: u32, rgb: [u8; 3],
+                      alpha: String) -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::mask_write(&profiles, &folder, &name, w, h, rgb, &alpha)
+}
+
+/// The rig's kit files exported into an empty folder: the names written.
+#[tauri::command(async)]
+pub fn rig_export(studio: tauri::State<Studio>, folder: PathBuf, to: PathBuf) -> Result<Vec<String>, StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::export(&mut studio.sidecar.lock().unwrap(), &profiles, &folder, &to)
 }
 
 /// What the kit would play after a save of the model, written nowhere (the Rigs section's Preview).

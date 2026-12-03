@@ -132,6 +132,11 @@ export function makeApi(invoke: Invoke, push: Push) {
       attempt<string[]>("rig_save", { folder, model, picture }),
     rigCheck: (folder: string, model: RigModel) => attempt<string[]>("rig_check", { folder, model }),
     rigPreview: (folder: string, model: RigModel) => attempt<PreviewData>("rig_preview", { folder, model }),
+    rigImport: (source: string, folder: string, picture: Picture | null, size: [number, number] | null) =>
+      attempt<{ notes: string[] }>("rig_import", { source, folder, picture, size }),
+    rigExport: (folder: string, to: string) => attempt<string[]>("rig_export", { folder, to }),
+    rigMaskWrite: (folder: string, name: string, w: number, h: number, rgb: [number, number, number], alpha: string) =>
+      attempt<null>("rig_mask_write", { folder, name, w, h, rgb, alpha }),
     rigPicture: (profileId: string | null, folder: string, picture: Picture) =>
       attempt<ArrayBuffer | number[]>("rig_picture", { profileId, folder, picture }),
     modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),

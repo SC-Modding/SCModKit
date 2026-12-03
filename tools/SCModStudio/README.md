@@ -3,8 +3,8 @@
 A desktop app for making Saintly Corruption mods, and later scenes on a rig. It will replace the Mod Maker
 (`tools/SCModMaker`); until its packaged download comes (kit 0.9.13) both are here.
 
-**0.5.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section's bones (since 0.3.0), live preview
-(since 0.4.0) and motion. The files it makes are the
+**0.6.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
+(since 0.4.0), motion (since 0.5.0), masks, import and export. The files it makes are the
 Mod Maker's, byte for byte (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with
   mistakes too, as the Mod Maker: the game keeps such a mod off), recent mods.
@@ -26,7 +26,9 @@ Mod Maker's, byte for byte (the forms are one Python module both apps use, `side
   written. A new rig is made on one of the game's pictures. `studio.json` in the rig folder holds the picture's
   path, nothing else (`{"format": 1, "picture": {"game": "images/..."}}` or `{"file": "<in the rig folder>"}`).
   Bone names are a to z, 0 to 9 and `_`; a bone an animation, `scene.json`, `springs` or `detail` names can't be
-  removed; a rig whose bones have a rotation can be looked at only. The rig open last comes back.
+  removed. Bones with a rotation are placed through their parents' world matrices (the kit's), so such a rig is
+  edited like any other; a rig whose bones have a scale, a shear or another transform can be looked at only. The rig
+  open last comes back.
 - Rigs, Preview: the rig being edited, saved or not, played as the kit would play it after a save, written nowhere.
   The sidecar builds the files saving would write and has the kit's own rig read them (`kitmath`): its refusal shows
   instead of the preview. The window draws the picture with the kit's own skin shader (its GLSL text, from the kit,
@@ -53,7 +55,21 @@ Mod Maker's, byte for byte (the forms are one Python module both apps use, `side
   stroke. New animations; one `scene.json` names, or the last one, can't go. Each channel's curve over the stroke is
   drawn under the canvas. Saving changes only what changed, every number left as it was keeping its text.
 
-Next: masks and import (0.9.13).
+- Rigs, Mask: masks of one colour in the rig folder, as `scene.json`'s `pictures` and `layers` use them: a polygon
+  clicked on the canvas (points dragged, right-click removes one), or a picture's alpha (the rig's picture, another
+  game picture by reference, or a file in the rig folder) above a threshold, inside a box dragged on the canvas; a
+  feather, a colour, a file name (a to z, 0 to 9 and `_`, `.png`). The window works out only the alpha; the core
+  writes it as a PNG of one colour (`core/src/masks.rs`, the only picture the Studio writes), so no picture's colours
+  reach the file. How each was made is kept in `masks.json` (`{"format": 1, "masks": {name: recipe}}`; the kit
+  ignores it); masks made by scripts show and can be replaced.
+- Rigs, Import and Export: Import a rig... copies a rig folder's files into a new folder as they are; Import Spine...
+  takes a Spine skeleton (.json) as it is and makes its skin for one of the game's pictures (a reach circle over the
+  picture for the first bone, 80 px for the next 23), saying what the kit leaves out (scale and shear, slots and
+  skins, bezier curves, bones past 24). Export... writes the kit's files (`skeleton.json`, `skin.json`, `scene.json`
+  and the files it names in the rig folder) into an empty folder, byte for byte, nothing of the Studio's own; it's
+  refused while the kit has mistakes. Nothing is imported out of, or exported into, a game folder.
+
+Next: the packaged Studio, replacing the Mod Maker (0.9.13, part 2).
 
 ## Its parts
 
@@ -79,7 +95,8 @@ keeps nothing. Methods:
   `rig.save` (only what changed; the model's `motion` too, with `motion.json`), `rig.check`, `rig.preview` (what
   the kit would play after a save, the motion baked: the files,
   the animation, the deepest moment, each tier's knobs and drawn bones, the kit's skin shader; or the kit's
-  refusal).
+  refusal), `rig.import` (a rig folder or a Spine skeleton into a new folder: the notes), `rig.export` (the names
+  written). The masks' PNGs are written by the core (`rig_mask_write`), not the sidecar.
 
 ## Build and run
 

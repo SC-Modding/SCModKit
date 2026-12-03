@@ -13,6 +13,8 @@
   import MotionPanel from "../lib/MotionPanel.svelte";
   import KeysTable from "../lib/KeysTable.svelte";
   import Curves from "../lib/Curves.svelte";
+  import MaskPanel from "../lib/MaskPanel.svelte";
+  import type { MaskDraw } from "../lib/masks";
   import { addKey, bakedKeys, keyRows, removeKey, setKey } from "../lib/motion";
   import { previewClock as clock, previewLook, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
@@ -37,13 +39,27 @@
   $effect(() => rigState.set({ folder, model, saved, picture, savedPicture, errors, sceneFiles }));
   let url = $state<string | null>(null);
   let loaded = $state<[number, number] | null>(null);
-  let tool = $state<"move" | "add" | "circle">("move");
+  let tool = $state<"move" | "add" | "circle" | "mask">("move");
   let selected = $state<string | null>(null);
   let choosing = $state(false);
   let making = $state(false);
   let typed = $state("");
   let newFolder = $state("");
   let names = $state<string[]>([]);
+  let importing = $state<{ source: string; spine: boolean; folder: string } | null>(null);
+  let importNotes = $state<string[]>([]);       // what the kit leaves out of the rig imported last
+  // the Mask tool: what's drawn on the canvas, and the mask shown over the rig (its file, read by reference)
+  let maskDraw = $state<MaskDraw | null>(null);
+  let overlayUrl = $state<string | null>(null);
+
+  async function showMask(name: string | null) {
+    if (overlayUrl) URL.revokeObjectURL(overlayUrl);
+    overlayUrl = null;
+    if (!name || !folder) return;
+    const r = await api.rigPicture(null, folder, { file: name });
+    if (!r.ok) return push("error", r.error);
+    overlayUrl = URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type: "image/png" }));
+  }
   // the Preview: its settings and clock are kept outside the section too (rigstate.ts)
   let look = $state(get(previewLook));
   $effect(() => previewLook.set({ ...look }));
@@ -132,6 +148,9 @@
       return;
     }
     selected = null;
+    importNotes = [];
+    maskDraw = null;
+    showMask(null);
     look.view = "edit";
     shown = null;
     asked++;
@@ -197,21 +216,77 @@
     if (typeof f === "string") newFolder = f;
   }
 
-  async function make() {
-    const r0 = await api.gamePicture(game, typed.trim());
-    if (!r0.ok) return push("error", r0.error);
+  // a game picture's size, decoded here (the picture itself isn't kept)
+  async function pictureSize(path: string): Promise<[number, number] | null> {
+    const r0 = await api.gamePicture(game, path);
+    if (!r0.ok) {
+      push("error", r0.error);
+      return null;
+    }
     const u = URL.createObjectURL(new Blob([toBytes(r0.value) as BlobPart]));
     const img = new Image();
     img.src = u;
-    let size: [number, number];
     try {
       await img.decode();
-      size = [img.naturalWidth, img.naturalHeight];
+      return [img.naturalWidth, img.naturalHeight];
     } catch {
-      return push("error", `${typed.trim()} can't be shown as a picture`);
+      push("error", `${path} can't be shown as a picture`);
+      return null;
     } finally {
       URL.revokeObjectURL(u);
     }
+  }
+
+  // Import a rig...: a rig folder, or a Spine skeleton (then the game picture it bends)
+  async function startImport(spine: boolean) {
+    if (dirty && !(await ask("The rig has changes that aren't saved. Throw them away?", { title: "SC Mod Studio", kind: "warning" }))) return;
+    const f = spine
+      ? await open({ title: "A Spine skeleton (.json)", filters: [{ name: "Spine skeleton", extensions: ["json"] }] })
+      : await open({ directory: true, title: "A rig's folder (it has skeleton.json and skin.json)" });
+    if (typeof f !== "string") return;
+    if (spine) await loadNames();
+    typed = "";
+    importing = { source: f, spine, folder: "" };
+  }
+
+  async function chooseImportFolder() {
+    const f = await open({ directory: true, title: "The new rig's folder" });
+    if (typeof f === "string" && importing) importing = { ...importing, folder: f };
+  }
+
+  async function doImport() {
+    if (!importing) return;
+    let pic: Picture | null = null, size: [number, number] | null = null;
+    if (importing.spine) {
+      if (!game) return push("error", "Choose the game in the toolbar first: the skeleton bends one of its pictures.");
+      size = await pictureSize(typed.trim());
+      if (!size) return;
+      pic = { game: typed.trim() };
+    }
+    const r = await api.rigImport(importing.source, importing.folder, pic, size);
+    if (!r.ok) return push("error", r.error);
+    const at = importing.folder;
+    importing = null;
+    const o = await api.rigOpen(at);
+    if (!o.ok) return push("error", o.error);
+    took(o.value, at);
+    importNotes = r.value.notes;
+    push("ok", r.value.notes.length ? `Imported the rig: ${r.value.notes.length} note(s) beside it.` : "Imported the rig");
+  }
+
+  async function doExport() {
+    if (!model) return;
+    if (dirty) return push("error", "Save the rig first: the export copies its files as they are saved.");
+    const to = await open({ directory: true, title: "An empty folder for the rig's files (in your mod, for example)" });
+    if (typeof to !== "string") return;
+    const r = await api.rigExport(folder, to);
+    if (!r.ok) return push("error", r.error);
+    push("ok", `Exported ${r.value.length} files: ${r.value.join(", ")}`);
+  }
+
+  async function make() {
+    const size = await pictureSize(typed.trim());
+    if (!size) return;
     const r = await api.rigNew(newFolder, { game: typed.trim() }, size);
     if (!r.ok) return push("error", r.error);
     making = false;
@@ -292,7 +367,7 @@
     return () => clearTimeout(t);
   });
 
-  function edit(t: "move" | "add" | "circle") {
+  function edit(t: "move" | "add" | "circle" | "mask") {
     asked++;
     tool = t;
     look.view = "edit";
@@ -340,11 +415,34 @@
   <span class="gap"></span>
   <button onclick={openRig}>Open a rig…</button>
   <button onclick={startNew}>New rig…</button>
+  <button onclick={() => startImport(false)}>Import a rig…</button>
+  <button onclick={() => startImport(true)}>Import Spine…</button>
   {#if model}
+    <button onclick={doExport}>Export…</button>
     <button onclick={check}>Check</button>
     <button class="primary" disabled={!dirty} onclick={save}>Save the rig</button>
   {/if}
 </div>
+
+{#if importing}
+  <Card title={importing.spine ? "Import a Spine skeleton" : "Import a rig"}>
+    <div class="form">
+      <span class="name">From</span>
+      <span class="path">{importing.source}</span>
+      <span class="name">The new rig's folder</span>
+      <div class="row"><input bind:value={importing.folder} /><button onclick={chooseImportFolder}>Choose…</button></div>
+      {#if importing.spine}
+        <span class="name">The game's picture it bends</span>
+        <div class="row"><input list="rig-import-pics" bind:value={typed} placeholder="images/scenes/.../body.png" /></div>
+        <datalist id="rig-import-pics">{#each names as n, i (i)}<option value={n}></option>{/each}</datalist>
+      {/if}
+    </div>
+    <div class="actions">
+      <button onclick={() => (importing = null)}>Cancel</button>
+      <button class="primary" disabled={!importing.folder || (importing.spine && !typed.trim())} onclick={doImport}>Import it</button>
+    </div>
+  </Card>
+{/if}
 
 {#if making}
   <Card title="New rig">
@@ -364,7 +462,7 @@
 
 {#if model}
   <div class="tools" role="toolbar">
-    {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"]] as [id, label] (id)}
+    {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"], ["mask", "Mask"]] as [id, label] (id)}
       <button class:on={look.view === "edit" && tool === id} onclick={() => edit(id as typeof tool)}>{label}</button>
     {/each}
     <span class="sep"></span>
@@ -384,7 +482,9 @@
           <p class="loading">Getting the preview…</p>
         {:else}
           <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => (model = m)}
-                     onselect={(n) => (selected = n)} onerror={(t) => push("error", t)} />
+                     onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
+                     mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
+                     onmask={(d) => (maskDraw = d)} />
         {/if}
       </div>
       {#if playing && shown && !shown.errors.length && length > 0}
@@ -447,6 +547,9 @@
         <p class="muted">The rig as the kit would play it after a save: its own shader and maths, at the quality the
           game draws. Choose Move, Add bone or Circle to edit again.</p>
       </section>
+    {:else if tool === "mask"}
+      <MaskPanel {api} {model} {folder} {game} {picture} draw={maskDraw} ondraw={(d) => (maskDraw = d)}
+                 onchange={(m) => (model = m)} onoverlay={showMask} {push} />
     {:else}
       <section>
         <h3 class="label">Bones</h3>
@@ -539,6 +642,12 @@
           <ul class="errors">{#each errors as e, i (i)}<li>{e}</li>{/each}</ul>
         </section>
       {/if}
+      {#if importNotes.length}
+        <section>
+          <h3 class="label">Imported</h3>
+          <ul class="notes">{#each importNotes as n, i (i)}<li>{n}</li>{/each}</ul>
+        </section>
+      {/if}
     {/if}
     </aside>
   </div>
@@ -579,6 +688,10 @@
     gap: var(--space-2);
     margin-bottom: var(--space-3);
   }
+  .tools button {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
   .tools button.on {
     border-color: var(--accent);
     color: var(--accent);
@@ -586,6 +699,8 @@
   .locked, .note {
     color: var(--warn);
     font-size: var(--size-small);
+    flex: 1;
+    min-width: 0;
   }
   .sep {
     width: 1px;
@@ -731,6 +846,12 @@
   .small {
     font-size: var(--size-small);
     margin-top: var(--space-1);
+  }
+  .notes {
+    margin: 0;
+    padding-left: var(--space-4);
+    color: var(--warn);
+    font-size: var(--size-small);
   }
   .errors {
     margin: 0;

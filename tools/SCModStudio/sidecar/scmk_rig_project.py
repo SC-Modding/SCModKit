@@ -19,8 +19,10 @@ A model the files can't take raises ValueError with a plain message. Nothing her
 """
 import io
 import json
+import math
 import os
 import re
+import shutil
 import sys
 
 import scmk_maker_core as core
@@ -28,13 +30,45 @@ import scmk_maker_core as core
 _SCRIG = os.path.join(core.BASE, "tools", "SCRig")
 if os.path.isdir(_SCRIG) and _SCRIG not in sys.path:
     sys.path.insert(0, _SCRIG)
-from scrig_core import rigfile  # noqa: E402
+from scrig_core import kitmath, rigfile  # noqa: E402
 
 import scmk_rig_motion as motion  # noqa: E402
 
 NAME = re.compile(r"[a-z][a-z0-9_]*\Z")
+MASK_NAME = re.compile(r"[a-z0-9_]+\.png\Z")
 SIDES = ("left", "right", "top", "bottom")
 STILL = {"still": {"bones": {"root": {"translate": [{"time": 0.0, "x": 0.0, "y": 0.0}]}}}}
+
+
+def _world_matrices(by):
+    # {bone: its world matrix} as the kit makes it (kitmath), from {name: bone entry}; a bone listed before its parent
+    # (which the kit refuses) still gets one
+    out = {}
+
+    def world(name, seen):
+        if name in out:
+            return out[name]
+        b = by[name]
+        p = b.get("parent")
+        base = world(p, seen | {name}) if p in by and p not in seen else None
+        local = kitmath._scmk_rig_local(_n(b, "x"), _n(b, "y"), _n(b, "rotation"))
+        out[name] = kitmath._scmk_rig_mul(base, local) if base else local
+        return out[name]
+
+    for n in by:
+        world(n, frozenset())
+    return out
+
+
+def _turn(m):
+    # a world matrix's turn, in degrees (the kit's bones turn counter-clockwise, y up)
+    return math.degrees(math.atan2(m[2], m[0]))
+
+
+def _n(d, k, default=0):
+    # a bone's number as the kit reads it (anything else counts as the default)
+    v = d.get(k, default)
+    return v if _num(v) else default
 
 
 def _num(v):
@@ -110,27 +144,27 @@ class _Rig(object):
         self.anim_used = self._anim_used()
         self.motion = self._motion(notes)
         self.built_recipes = None
+        # masks.json: the Studio's recipes of the masks it wrote (the kit ignores it); one it can't read is left alone
+        kp = os.path.join(self.folder, "masks.json")
+        self.masks_file, self.masks_end, self.masks_aside, self.mask_recipes = None, "\n", False, {}
+        if os.path.isfile(kp):
+            try:
+                self.masks_file, end = _load(kp)
+                self.masks_end = end or "\n"
+                if self.masks_file.get("format") != 1 or not isinstance(self.masks_file.get("masks"), dict):
+                    raise ValueError('masks.json isn\'t {"format": 1, "masks": {...}}')
+                self.mask_recipes = self.masks_file["masks"]
+            except ValueError as e:
+                self.motion["notes"].append("{}: it's left aside".format(e))
+                self.masks_aside = True
 
     def _pivots(self):
-        # each bone's pivot on the picture: its parents' offsets added up (y flipped), the first against the centre;
-        # a bone listed before its parent (which the kit refuses) still gets its place
+        # each bone's pivot on the picture, placed as the kit places it: its parents' world matrices (their offsets
+        # and rotations, kitmath's), the first against the centre, y flipped; a bone listed before its parent (which
+        # the kit refuses) still gets its place. The world matrices are kept for build.
         w, h = self.size
-        out = {}
-
-        def at(name, seen):
-            if name in out:
-                return out[name]
-            b = self.by[name]
-            p = b.get("parent")
-            base = at(p, seen | {name}) if p in self.by and p not in seen else (w / 2.0, h / 2.0)
-            x = b.get("x", 0) if _num(b.get("x", 0)) else 0
-            y = b.get("y", 0) if _num(b.get("y", 0)) else 0
-            out[name] = (base[0] + x, base[1] - y)
-            return out[name]
-
-        for n in self.by:
-            at(n, frozenset())
-        return out
+        self.worlds = _world_matrices(self.by)
+        return {n: (m[4] + w / 2.0, h / 2.0 - m[5]) for n, m in self.worlds.items()}
 
     def _used(self):
         used = {n: [] for n in self.by}
@@ -221,10 +255,14 @@ class _Rig(object):
         return {"animations": out, "notes": notes}
 
     def locked(self):
-        turned = [n for n, b in self.by.items() if _num(b.get("rotation", 0)) and b.get("rotation", 0) != 0]
-        if turned:
-            return ("bones with a rotation ({}): the Studio shows this rig but can't change it yet (its import comes "
-                    "in 0.9.13)".format(", ".join(turned)))
+        # what the Studio can't keep while it moves bones: a scale, a shear or another transform (Spine's; the kit
+        # leaves them out too). Rotations are kept: bones are placed through their parents' world matrices.
+        odd = [n for n, b in self.by.items()
+               if any(_n(b, k, 1) != 1 for k in ("scaleX", "scaleY")) or any(_n(b, k) != 0 for k in ("shearX", "shearY"))
+               or b.get("transform", "normal") != "normal"]
+        if odd:
+            return ("bones with a scale, a shear or another transform ({}): the Studio shows this rig but can't change "
+                    "it (the kit leaves those out too)".format(", ".join(odd)))
         return None
 
     def model(self):
@@ -237,11 +275,17 @@ class _Rig(object):
         pin = self.skin.get("pin") if isinstance(self.skin.get("pin"), dict) else {}
         floor = self.skin.get("root_floor")
         return {"size": list(self.size),
-                "bones": [{"name": n, "parent": b.get("parent"), "px": _clean(self.pivots[n][0]),
-                           "py": _clean(self.pivots[n][1]), "used": list(self.used[n])} for n, b in self.by.items()],
+                "bones": [dict({"name": n, "parent": b.get("parent"), "px": _clean(self.pivots[n][0]),
+                                "py": _clean(self.pivots[n][1]), "used": list(self.used[n])},
+                               **({"rotation": _n(b, "rotation")} if _n(b, "rotation") else {}))   # shown, not edited
+                          for n, b in self.by.items()],
                 "skin": circles, "root_floor": floor if _num(floor) else None,
                 "pin": {k: v for k, v in pin.items() if k in SIDES and _num(v)}, "locked": self.locked(),
-                "motion": json.loads(json.dumps(self.motion))}
+                "motion": json.loads(json.dumps(self.motion)),
+                "masks": {"files": sorted(n for n in os.listdir(self.folder) if n.lower().endswith(".png") and
+                                          os.path.isfile(os.path.join(self.folder, n)) and
+                                          n != (self.picture() or {}).get("file")),     # the rig's picture isn't one
+                          "recipes": json.loads(json.dumps(self.mask_recipes))}}
 
     def picture(self):
         sp = os.path.join(self.folder, "studio.json")
@@ -290,50 +334,91 @@ class _Rig(object):
                 seen.add(q)
                 q = model_by[q].get("parent")
 
-        def same_bone(b):
-            o = self.by.get(b["name"])
-            if o is None or o.get("parent") != b.get("parent"):
-                return False
-            if not (_close(b["px"], self.pivots[b["name"]][0]) and _close(b["py"], self.pivots[b["name"]][1])):
-                return False
-            p = b.get("parent")
-            return p is None or p not in self.by or (_close(model_by[p]["px"], self.pivots[p][0]) and
-                                                     _close(model_by[p]["py"], self.pivots[p][1]))
-
+        # parents first (the files' order where it already is); each bone's world matrix as the kit makes it. A bone
+        # whose parent and pivot are the files' and whose parent's world matrix is the file's keeps its entry; any other
+        # gets its offset in its parent's frame (the parent's inverse world matrix on its pivot), its rotation kept, so
+        # every bone stays where the model puts it on the picture
+        w, h = self.size
+        order, placed, pending = [], set(), list(bones)
+        while pending:
+            for b in list(pending):
+                if b.get("parent") is None or b["parent"] in placed:
+                    order.append(b)
+                    placed.add(b["name"])
+                    pending.remove(b)
+        worlds, same, out = {}, {}, []
+        for b in order:
+            n, p = b["name"], b.get("parent")
+            o = self.by.get(n)
+            base = worlds.get(p) if p is not None else None
+            if (o is not None and o.get("parent") == p and (p is None or same.get(p)) and
+                    _close(b["px"], self.pivots[n][0]) and _close(b["py"], self.pivots[n][1])):
+                worlds[n], same[n] = self.worlds[n], True
+                out.append(o)
+                continue
+            old = o or {"name": n}
+            sx, sy = b["px"] - w / 2.0, h / 2.0 - b["py"]
+            x, y = kitmath._scmk_rig_apply(kitmath._scmk_rig_inv(base), sx, sy) if base else (sx, sy)
+            e = {"name": n}
+            if p is not None:
+                e["parent"] = p
+            e["x"] = _clean(round(x, 9))
+            e["y"] = _clean(round(y, 9))
+            for k, v in old.items():                          # what else the bone had (its rotation, a colour)
+                if k not in ("name", "parent", "x", "y"):
+                    e[k] = v
+            local = kitmath._scmk_rig_local(e["x"], e["y"], _n(e, "rotation"))
+            worlds[n] = kitmath._scmk_rig_mul(base, local) if base else local
+            same[n] = n in self.worlds and all(abs(a - c) <= 1e-9 for a, c in zip(worlds[n], self.worlds[n]))
+            out.append(e)
+        # a bone's moves are in its parent's frame: a frame turned another way (a bone with a rotation gone from above
+        # it, or another parent) would turn them. Refused for a bone that moves, rather than changed without a word.
+        moving = self._translated(model)
+        for b in order:
+            n, p = b["name"], b.get("parent")
+            if n not in self.by or n not in moving:
+                continue
+            op = self.by[n].get("parent")
+            was = _turn(self.worlds[op]) if op in self.worlds else 0.0
+            now = _turn(worlds[p]) if p is not None else 0.0
+            if abs((was - now + 180) % 360 - 180) > 1e-6:
+                raise ValueError('"{}" moves in a turned frame: its parent\'s turn would change from {:g} to {:g} degrees, '
+                                 'which would turn its moves; keep the bones above it as they are'.format(
+                                     n, round(was, 6), round(now, 6)))
         sk = dict(self.sk)
-        if names == list(self.by) and all(same_bone(b) for b in bones):
-            sk["bones"] = self.sk["bones"]
-        else:
-            order, placed, pending = [], set(), list(bones)
-            while pending:
-                for b in list(pending):
-                    if b.get("parent") is None or b["parent"] in placed:
-                        order.append(b)
-                        placed.add(b["name"])
-                        pending.remove(b)
-            w, h = self.size
-            out = []
-            for b in order:
-                if same_bone(b) and (b.get("parent") is None or b["parent"] in self.by):
-                    out.append(self.by[b["name"]])
-                    continue
-                old = self.by.get(b["name"], {"name": b["name"]})
-                p = b.get("parent")
-                base = (model_by[p]["px"], model_by[p]["py"]) if p is not None else (w / 2.0, h / 2.0)
-                e = {"name": b["name"]}
-                if p is not None:
-                    e["parent"] = p
-                e["x"] = _clean(b["px"] - base[0])
-                e["y"] = _clean(-(b["py"] - base[1]))
-                for k, v in old.items():                      # what else the bone had (its rotation, a colour)
-                    if k not in ("name", "parent", "x", "y"):
-                        e[k] = v
-                out.append(e)
-            sk["bones"] = out
+        # every bone as the files have it: their list stays as it is (even one the kit refuses, a bone before its parent)
+        unchanged = names == list(self.by) and all(e is self.by[e["name"]] for e in out)
+        sk["bones"] = self.sk["bones"] if unchanged else out
         anims = self._build_animations(model, set(names))
         if anims is not self.sk.get("animations"):
             sk["animations"] = anims
         return sk, self._build_skin(model, set(names))
+
+    def _translated(self, model):
+        # the bones an animation moves (translate keys not all 0, or generators on x or y): the model's motion, else
+        # the files'
+        out = set()
+        mot = model.get("motion") if isinstance(model, dict) else None
+        if isinstance(mot, dict) and isinstance(mot.get("animations"), list):
+            for a in mot["animations"]:
+                if not isinstance(a, dict):
+                    continue
+                if a.get("made") == "generators":
+                    for b, chans in (a.get("generators") or {}).items():
+                        if isinstance(chans, dict) and (chans.get("x") or chans.get("y")):
+                            out.add(b)
+                else:
+                    for b, tracks in (a.get("keys") or {}).items():
+                        keys = tracks.get("translate") if isinstance(tracks, dict) else None
+                        if any(isinstance(k, dict) and (k.get("x") or k.get("y")) for k in keys or []):
+                            out.add(b)
+            return out
+        for a in (self.sk.get("animations") or {}).values():
+            for b, kinds in ((a or {}).get("bones") or {}).items() if isinstance(a, dict) else []:
+                keys = kinds.get("translate") if isinstance(kinds, dict) else None
+                if any(isinstance(k, dict) and (k.get("x") or k.get("y")) for k in keys or []):
+                    out.add(b)
+        return out
 
     def _build_animations(self, model, names):
         # the model's motion as skeleton.json's animations: an animation the model didn't change keeps its dict; a
@@ -541,6 +626,15 @@ def save_rig(folder, model, picture=None):
         data = _kept({"format": 1, "animations": rec}, r.motion_file)
         if not (isinstance(r.motion_file, dict) and _same(data, r.motion_file)):
             rigfile.write_json(os.path.join(r.folder, "motion.json"), data, r.motion_end)
+    masks = model.get("masks") if isinstance(model, dict) else None
+    recipes = masks.get("recipes") if isinstance(masks, dict) else None
+    if isinstance(recipes, dict) and (recipes or (r.masks_file is not None and not r.masks_aside)):
+        for name, rec in recipes.items():
+            if not (isinstance(name, str) and MASK_NAME.match(name) and isinstance(rec, dict)):
+                raise ValueError('"{}" can\'t be a mask\'s name: a to z, 0 to 9 and _, ending .png'.format(name))
+        data = _kept({"format": 1, "masks": recipes}, r.masks_file)
+        if not (isinstance(r.masks_file, dict) and _same(data, r.masks_file)):
+            rigfile.write_json(os.path.join(r.folder, "masks.json"), data, r.masks_end)
     return {"errors": _check(sk, skin)}
 
 
@@ -588,3 +682,117 @@ def new_rig(folder, picture, size):
     rigfile.write_json(os.path.join(folder, "skeleton.json"), sk)
     rigfile.write_json(os.path.join(folder, "skin.json"), rigfile.skin((w, h), {"root": [w // 2, h // 2, max(w, h)]}))
     rigfile.write_json(os.path.join(folder, "studio.json"), {"format": 1, "picture": picture})
+
+
+STUDIO_FILES = ("studio.json", "motion.json", "masks.json")     # the Studio's own: never exported
+CIRCLE = 80                                                     # an imported bone's reach circle (px)
+
+
+def _bezier(sk):
+    # a key with a bezier curve (Spine 4's [c1, c2, c3, c4] or 3.8's number), which the kit plays straight
+    for a in (sk.get("animations") or {}).values():
+        for kinds in ((a or {}).get("bones") or {}).values() if isinstance(a, dict) else []:
+            for keys in (kinds or {}).values() if isinstance(kinds, dict) else []:
+                for k in keys if isinstance(keys, list) else []:
+                    if isinstance(k, dict) and not isinstance(k.get("curve"), (str, type(None))):
+                        return True
+    return False
+
+
+def import_rig(source, folder, picture=None, size=None):
+    """A new rig in folder: a rig folder's files copied as they are (byte for byte), or a Spine skeleton (.json) taken
+    as it is, with a skin made for it (the picture's size, a reach circle over the whole picture for the first bone,
+    CIRCLE px for the next 23). The picture's path goes in studio.json. Notes say what the kit leaves out."""
+    folder = os.path.abspath(folder)
+    if os.path.exists(os.path.join(folder, "skeleton.json")):
+        raise ValueError("{} has a rig already: open it".format(folder))
+    if os.path.isdir(folder) and os.listdir(folder):
+        raise ValueError("{} has files: import into an empty folder".format(folder))     # none of theirs written over
+    if picture is not None:
+        _safe(picture)
+    if os.path.isdir(source):
+        for f in ("skeleton.json", "skin.json"):
+            if not os.path.isfile(os.path.join(source, f)):
+                raise ValueError("{} has no {}: it isn't a rig".format(source, f))
+        os.makedirs(folder, exist_ok=True)
+        for n in sorted(os.listdir(source)):
+            if os.path.isfile(os.path.join(source, n)):
+                shutil.copyfile(os.path.join(source, n), os.path.join(folder, n))
+        if picture is not None:
+            rigfile.write_json(os.path.join(folder, "studio.json"), {"format": 1, "picture": picture})
+        return {"notes": []}
+    sk, _ = _load(source)
+    bones = sk.get("bones")
+    if not (isinstance(bones, list) and bones and all(isinstance(b, dict) and isinstance(b.get("name"), str)
+                                                       for b in bones)):
+        raise ValueError("{} isn't a skeleton: its bones are [{{\"name\": ...}}, ...]".format(os.path.basename(source)))
+    if picture is None or not (isinstance(size, list) and len(size) == 2 and all(_num(v) and v > 0 for v in size)):
+        raise ValueError("a Spine skeleton needs the picture it bends, and its size")
+    w, h = int(round(size[0])), int(round(size[1]))
+    by = {b["name"]: b for b in bones}
+    worlds = _world_matrices(by)
+    names = list(by)
+    centres = {names[0]: [w // 2, h // 2, max(w, h)]}
+    for n in names[1:kitmath.SCMK_RIG_MAX_BONES]:
+        m = worlds[n]
+        centres[n] = [int(round(m[4] + w / 2.0)), int(round(h / 2.0 - m[5])), CIRCLE]
+    os.makedirs(folder, exist_ok=True)
+    shutil.copyfile(source, os.path.join(folder, "skeleton.json"))
+    rigfile.write_json(os.path.join(folder, "skin.json"), rigfile.skin((w, h), centres))
+    rigfile.write_json(os.path.join(folder, "studio.json"), {"format": 1, "picture": picture})
+    notes = []
+    left = names[kitmath.SCMK_RIG_MAX_BONES:]
+    if left:
+        notes.append("{} bones have no reach circle (the kit takes {}): {}".format(
+            len(left), kitmath.SCMK_RIG_MAX_BONES, ", ".join(left)))
+    odd = [b["name"] for b in bones if any(_n(b, k, 1) != 1 for k in ("scaleX", "scaleY")) or
+           any(_n(b, k) != 0 for k in ("shearX", "shearY"))]
+    if odd:
+        notes.append("the kit leaves out scale and shear ({}): the rig can be looked at, not changed".format(", ".join(odd)))
+    if sk.get("slots") or sk.get("skins"):
+        notes.append("slots and skins (Spine's attachments) are left out: the rig bends the picture you chose")
+    if _bezier(sk):
+        notes.append("bezier curves play straight in the kit")
+    notes.append("the first bone is placed against the picture's centre, as the kit does: move it to fit")
+    return {"notes": notes}
+
+
+def _named_files(scene):
+    # the files scene.json names in the rig folder (a path without a folder): its pictures, and their frames
+    out = []
+    for p in (scene.get("pictures") or {}).values() if isinstance(scene.get("pictures"), dict) else []:
+        if not isinstance(p, dict):
+            continue
+        f = p.get("file")
+        if isinstance(f, str) and "/" not in f and "\\" not in f:
+            out.append(f)
+        fr, count = p.get("frames"), p.get("count")
+        if isinstance(fr, str) and "/" not in fr and "\\" not in fr and isinstance(count, int):
+            out.extend(fr.format(i) for i in range(count))
+    return out
+
+
+def export_rig(folder, to):
+    """The kit's files of a rig into an empty (or new) folder, byte for byte: skeleton.json, skin.json, scene.json and
+    the files scene.json names in the rig folder; nothing of the Studio's own. Refused while the kit has mistakes or a
+    named file is missing."""
+    r = _Rig(folder)
+    errors = _check(r.sk, r.skin)
+    if errors:
+        raise ValueError("The kit says {}: fix it before exporting".format(errors[0]))
+    to = os.path.abspath(to)
+    if os.path.isdir(to) and os.listdir(to):
+        raise ValueError("{} has files: export into an empty folder".format(to))
+    names = ["skeleton.json", "skin.json"]
+    if os.path.isfile(os.path.join(r.folder, "scene.json")):
+        names.append("scene.json")
+    for f in _named_files(r.scene):
+        if f in STUDIO_FILES or f in names:
+            continue
+        if not os.path.isfile(os.path.join(r.folder, f)):
+            raise ValueError("{} is named in scene.json but isn't in the rig folder".format(f))
+        names.append(f)
+    os.makedirs(to, exist_ok=True)
+    for n in names:
+        shutil.copyfile(os.path.join(r.folder, n), os.path.join(to, n))
+    return {"written": sorted(names)}

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.9.13 (2026-12-03, no download)
+SC Mod Studio 0.6.0: the Rigs section's masks, import and export, and rigs with a rotation. Its preview matches the
+kit's own drawing of the same rig, checked against a screenshot of the game.
+
+**For modders**
+- SC Mod Studio, Rigs, Mask: masks of one colour (the shapes a rig scene's layers cut with), drawn as a polygon on the
+  canvas or taken from a picture's alpha (a threshold, a box, a feather, a colour). Only the shape is kept: the Studio
+  writes every pixel in the one colour you choose, so no picture's colours reach the file. How each was made is kept
+  in `masks.json` beside the rig (the kit ignores it).
+- Import a rig... (a rig folder, copied as it is) and Import Spine... (a Spine skeleton, with a skin made for one of
+  the game's pictures and notes on what the kit leaves out). Export... writes only the kit's files into an empty
+  folder, byte for byte: SC Motion's bandit imported and exported comes back the same.
+- Rigs whose bones have a rotation can be edited: bones are placed as the kit places them. Only a scale, a shear or
+  another transform still keeps a rig to looking. Removing a bone with a rotation, or moving a bone under another
+  parent, is refused while that would turn how the bones under it move.
+
+**For programmers**
+- `core/src/masks.rs`: a PNG writer that takes one colour and an alpha, and nothing else; `rig::mask_write` (refused
+  in a game folder, outside a rig folder, at another size), the command `rig_mask_write`.
+- `sidecar/scmk_rig_project.py`: bones through their parents' world matrices (kitmath's); `import_rig`, `export_rig`,
+  the sidecar's `rig.import` and `rig.export`, the core's `rig::import` and `rig::export` (never into or out of a game
+  folder); the model's `masks` and `masks.json`.
+- The window: `masks.ts` (a polygon's alpha supersampled, a picture's alpha above a threshold, a feather), the Mask tool
+  and `MaskPanel.svelte`, Import and Export in the Rigs section's head.
+- Tests: kit 249; Studio: sidecar 86 (import and export 6, masks 3, rotations 5), core 55 (masks 4), app 2, interface
+  71 (masks 7); in the built app, bandit imported and exported byte for byte and masks made in the Mask tool; against
+  the kit, the preview of bandit at its deepest moment is within 0.5 of 255 on average of the game's own screenshot.
+
 ## 0.9.12 (2026-12-03, no download)
 SC Mod Studio 0.5.0: the Rigs section makes a rig's motion.
 

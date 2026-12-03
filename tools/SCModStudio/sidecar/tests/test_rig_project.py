@@ -199,15 +199,88 @@ class RigProject(Rigs):
         self.rp.save_rig(folder, json.loads(json.dumps(m)))
         self.assertEqual(raw(folder, "skin.json"), before)
 
-    def test_rotation_locks(self):
+    def rotated(self, key, bone, degrees):
+        folder = self.copy(key)
+        sk = json.loads(raw(folder, "skeleton.json"))
+        next(x for x in sk["bones"] if x["name"] == bone)["rotation"] = degrees
+        with open(os.path.join(folder, "skeleton.json"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(sk, indent=1) + "\n")
+        return folder
+
+    def kit_pivots(self, folder):
+        # each bone's pivot on the picture as the kit's own maths places it (setup pose) from the files
+        from scrig_core import kitmath
+        rig = kitmath.Rig(json.loads(raw(folder, "skeleton.json")), json.loads(raw(folder, "skin.json")))
+        w, h = rig.size
+        return {n: (m[4] + w / 2.0, h / 2.0 - m[5]) for n, m in rig._setup_world.items()}
+
+    def test_rotated_rig_opens_unlocked(self):
+        folder = self.rotated("robber", "belly", 30)
+        o = self.rp.open_rig(folder)
+        self.assertIsNone(o["model"]["locked"])
+        kit = self.kit_pivots(folder)
+        for b in o["model"]["bones"]:                                       # the pivots are where the kit puts them
+            self.assertAlmostEqual(b["px"], kit[b["name"]][0], places=6, msg=b["name"])
+            self.assertAlmostEqual(b["py"], kit[b["name"]][1], places=6, msg=b["name"])
+
+    def test_move_under_a_rotated_parent(self):
+        folder = self.rotated("robber", "belly", 30)
+        model = self.rp.open_rig(folder)["model"]
+        before = {b["name"]: (b["px"], b["py"]) for b in model["bones"]}
+        bone(model, "chest")["px"] += 10                                  # chest is under the turned belly
+        self.rp.save_rig(folder, model)
+        kit = self.kit_pivots(folder)
+        for n, (x, y) in before.items():
+            want = (x + 10, y) if n == "chest" else (x, y)
+            self.assertAlmostEqual(kit[n][0], want[0], places=6, msg=n)
+            self.assertAlmostEqual(kit[n][1], want[1], places=6, msg=n)
+
+    def test_rotated_round_trip(self):
+        folder = self.rotated("robber", "belly", 30)
+        before = self.files(folder)
+        self.rp.save_rig(folder, json.loads(json.dumps(self.rp.open_rig(folder)["model"])))
+        self.assertEqual(self.files(folder), before)
+
+    def with_turned_helper(self):
+        # robber with an unanimated helper bone "turn" (30 degrees) at belly's pivot, chest under it (its offset turned
+        # so it stays where it was); chest moves in robber's animations
+        import math
         folder = self.copy("robber")
         sk = json.loads(raw(folder, "skeleton.json"))
-        sk["bones"][1]["rotation"] = 10
+        i = next(k for k, b in enumerate(sk["bones"]) if b["name"] == "chest")
+        chest = sk["bones"][i]
+        a = math.radians(-30)
+        x, y = chest["x"], chest["y"]
+        chest.update(parent="turn", x=round(x * math.cos(a) - y * math.sin(a), 9), y=round(x * math.sin(a) + y * math.cos(a), 9))
+        sk["bones"].insert(i, {"name": "turn", "parent": "belly", "rotation": 30})
+        with open(os.path.join(folder, "skeleton.json"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(sk, indent=1) + "\n")
+        return folder
+
+    def test_a_turned_bone_s_children_keep_their_moves(self):
+        # removing "turn", or putting chest under another parent, would turn the frame chest's keys move it in
+        folder = self.with_turned_helper()
+        before = self.files(folder)
+        model = self.rp.open_rig(folder)["model"]
+        self.assertEqual(bone(model, "turn")["rotation"], 30)
+        gone = dict(model, bones=[dict(b, parent="belly") if b["name"] == "chest" else b
+                                  for b in model["bones"] if b["name"] != "turn"])
+        moved = dict(model, bones=[dict(b, parent="belly") if b["name"] == "chest" else b for b in model["bones"]])
+        for m in (gone, moved):
+            with self.assertRaises(ValueError) as e:
+                self.rp.save_rig(folder, m)
+            self.assertIn('"chest" moves in a turned frame', str(e.exception))
+            self.assertEqual(self.files(folder), before)
+
+    def test_scale_still_locks(self):
+        folder = self.copy("robber")
+        sk = json.loads(raw(folder, "skeleton.json"))
+        sk["bones"][1]["scaleX"] = 1.5
         with open(os.path.join(folder, "skeleton.json"), "w", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(sk, indent=1) + "\n")
         before = self.files(folder)
         o = self.rp.open_rig(folder)
-        self.assertIn("rotation", o["model"]["locked"])
+        self.assertIn("scale", o["model"]["locked"])
         self.rp.save_rig(folder, o["model"])                               # unchanged: nothing written
         self.assertEqual(self.files(folder), before)
         o["model"]["bones"][1]["px"] += 5
@@ -531,8 +604,8 @@ class MotionReview(Rigs):
         before = self.files(folder)
         self.rp.save_rig(folder, json.loads(json.dumps(self.rp.open_rig(folder)["model"])))
         self.assertEqual(self.files(folder), before)
-        # a locked rig (a rotation) with such keys: its picture can still be saved
-        self.edit_json(folder, "skeleton.json", lambda sk: sk["bones"][1].update(rotation=10))
+        # a locked rig (a scale) with such keys: its picture can still be saved
+        self.edit_json(folder, "skeleton.json", lambda sk: sk["bones"][1].update(scaleX=1.5))
         o = self.rp.open_rig(folder)
         self.assertTrue(o["model"]["locked"])
         self.rp.save_rig(folder, o["model"], {"game": "images/x.png"})
@@ -586,6 +659,47 @@ class MotionReview(Rigs):
         self.assertEqual(o["errors"], ["idle translate of root is not a list of keys"])
         self.rp.save_rig(folder, json.loads(json.dumps(o["model"])))
         self.assertEqual(self.files(folder), before)
+
+
+class Masks(Rigs):
+    """0.9.13: the model's masks: the PNG files in the rig folder, and the recipes kept in masks.json."""
+
+    def test_masks_json_kept(self):
+        folder = self.copy("bandit")
+        before = self.files(folder)
+        model = self.rp.open_rig(folder)["model"]
+        self.assertEqual(model["masks"], {"files": ["fold_line.png", "fold_mask.png"], "recipes": {}})
+        self.rp.save_rig(folder, json.loads(json.dumps(model)))
+        self.assertEqual(self.files(folder), before)                       # no recipes: no masks.json
+        recipe = {"from": "polygon", "points": [[10, 10], [200, 15], [120, 300]], "feather": 2.0, "colour": [255, 255, 255]}
+        model["masks"]["recipes"]["clip.png"] = recipe
+        self.rp.save_rig(folder, model)
+        self.assertEqual(json.loads(raw(folder, "masks.json")), {"format": 1, "masks": {"clip.png": recipe}})
+        text = raw(folder, "masks.json")
+        again = self.rp.open_rig(folder)["model"]
+        self.assertEqual(again["masks"]["recipes"], {"clip.png": recipe})
+        win = json.loads(json.dumps(again).replace("2.0", "2"))              # the window's JSON: 2.0 is 2
+        win["bones"][1]["px"] += 1
+        self.rp.save_rig(folder, win)
+        self.assertEqual(raw(folder, "masks.json"), text)                   # kept as written
+
+    def test_the_rig_s_picture_isnt_a_mask(self):
+        folder = self.copy("bandit")
+        with open(os.path.join(folder, "body.png"), "wb") as f:
+            f.write(b"not really a picture")
+        with open(os.path.join(folder, "studio.json"), "w", encoding="utf-8") as f:
+            json.dump({"format": 1, "picture": {"file": "body.png"}}, f)
+        self.assertEqual(self.rp.open_rig(folder)["model"]["masks"]["files"], ["fold_line.png", "fold_mask.png"])
+
+    def test_masks_json_left_aside(self):
+        folder = self.copy("robber")
+        with open(os.path.join(folder, "masks.json"), "w", encoding="utf-8") as f:
+            f.write('{"format": 7}')
+        model = self.rp.open_rig(folder)["model"]
+        self.assertTrue(any("masks.json" in n for n in model["motion"]["notes"]))
+        model["bones"][1]["px"] += 1
+        self.rp.save_rig(folder, model)
+        self.assertEqual(raw(folder, "masks.json"), b'{"format": 7}')
 
 
 if __name__ == "__main__":

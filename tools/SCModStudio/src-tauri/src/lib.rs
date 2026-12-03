@@ -46,6 +46,9 @@ pub fn run() {
             commands::rig_check,
             commands::rig_picture,
             commands::rig_preview,
+            commands::rig_import,
+            commands::rig_export,
+            commands::rig_mask_write,
         ])
         .run(tauri::generate_context!())
         .expect("SC Mod Studio couldn't start");

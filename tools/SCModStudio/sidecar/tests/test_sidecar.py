@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.5.0")
+        self.assertEqual(r["studio_sidecar"], "0.6.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -396,6 +396,19 @@ class Rigs(unittest.TestCase):
         e = self.s.call("rig.save", folder=folder, model=m, picture=None)["error"]
         self.assertEqual((e["kind"], e["message"]), ("failed", "hip x: a lag is a part of a stroke, -1 to 1"))
 
+    def test_import_export_through_the_protocol(self):
+        if not os.path.isdir(os.path.join(SCMOTION_RIGS, "robber")):
+            self.skipTest("SC Motion's rigs aren't here")
+        src = os.path.join(self.tmp, "robber")
+        shutil.copytree(os.path.join(SCMOTION_RIGS, "robber"), src)
+        p, e = os.path.join(self.tmp, "P"), os.path.join(self.tmp, "E")
+        self.assertEqual(self.s.call("rig.import", source=src, folder=p, picture=None, size=None)["result"], {"notes": []})
+        self.assertEqual(self.s.call("rig.export", folder=p, to=e)["result"],
+                         {"written": ["scene.json", "skeleton.json", "skin.json"]})
+        err = self.s.call("rig.export", folder=p, to=e)["error"]
+        self.assertEqual(err["kind"], "failed")
+        self.assertIn("has files", err["message"])
+
     def test_kitrig_fixture_current(self):
         # the window's rig maths (ui/src/lib/kitrig.ts) is tested against numbers the kit's own maths gave: a change in
         # the kit not exported again fails here (python -I tools/SCModStudio/sidecar/kitrig_fixture.py)
@@ -457,7 +470,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.5.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.0")
         finally:
             s.close()
 
