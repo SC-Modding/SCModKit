@@ -10,6 +10,7 @@ in isn't written. The kit's own checks (kitmath, the game's code) say what the g
     save_rig(folder, model, picture=None) -> {"errors"}
     check_rig(folder, model) -> [mistakes]
     new_rig(folder, picture, size)
+    preview_rig(folder, model) -> what the kit would play after a save (written nowhere)
 
 A model the files can't take raises ValueError with a plain message. Nothing here reads or writes a picture.
 """
@@ -369,6 +370,35 @@ def save_rig(folder, model, picture=None):
     if picture is not None and picture != r.picture():
         rigfile.write_json(os.path.join(r.folder, "studio.json"), {"format": 1, "picture": picture})
     return {"errors": _check(sk, skin)}
+
+
+PREVIEW_KNOBS = ("grid", "max_bones", "rate", "samples", "smooth_keys", "springs")
+
+
+def preview_rig(folder, model):
+    """What the kit would play after a save, written nowhere: the files saving would write (build, the same code),
+    read by the kit's own rig (kitmath). The kit's words when it refuses them; otherwise the dicts, the animation to
+    play (scene.json's, else the first), the deepest moment, each quality tier's knobs and drawn skin bones, and the
+    kit's skin shader for each bone count drawn."""
+    from scrig_core import kitmath
+    r = _Rig(folder)
+    sk, skin = r.build(model)
+    try:
+        rig = kitmath.Rig(sk, skin)
+    except ValueError as e:
+        return {"errors": [str(e)]}
+    anim = r.scene.get("anim")
+    drawn = {t: [b[0] for b in rig.drawn_skin(t)] for t in kitmath.SCMK_TIERS}
+    shaders = {}
+    for names in drawn.values():
+        if str(len(names)) not in shaders:
+            variables, code = kitmath._scmk_rig_skin_shader(len(names))
+            shaders[str(len(names))] = {"variables": variables, "code": code}
+    knobs = {t: {k: (list(v) if isinstance(v, tuple) else v) for k, v in kitmath.knobs(t).items() if k in PREVIEW_KNOBS}
+             for t in kitmath.SCMK_TIERS}
+    return {"errors": [], "skeleton": sk, "skin": skin,
+            "anim": anim if isinstance(anim, str) and anim in rig.anims else rig.anim, "deep": rig.deep,
+            "tiers": list(kitmath.SCMK_TIERS), "knobs": knobs, "drawn": drawn, "shaders": shaders}
 
 
 def new_rig(folder, picture, size):

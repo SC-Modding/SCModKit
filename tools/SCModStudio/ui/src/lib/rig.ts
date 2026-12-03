@@ -2,6 +2,9 @@
 // pinned edges, as the sidecar gives them (scmk_rig_project.py). Each edit gives a new model or throws plain words;
 // the sidecar writes only what changed when it's saved.
 
+import type { Skeleton, Skin } from "./kitrig";
+import type { Shader } from "./skingl";
+
 export type Side = "left" | "right" | "top" | "bottom";
 export const SIDES: Side[] = ["left", "right", "top", "bottom"];
 
@@ -31,6 +34,29 @@ export interface RigModel {
 }
 
 export type Picture = { game: string } | { file: string };
+
+/** A quality tier's knobs the preview follows, as the kit's table has them. */
+export interface Knobs {
+  grid: [number, number];
+  max_bones: number;
+  rate: number;
+  samples: number | null;
+  smooth_keys: boolean;
+  springs: boolean;
+}
+
+/** What the kit would play after a save (the sidecar's rig.preview): only errors when the kit refuses the rig. */
+export interface PreviewData {
+  errors: string[];
+  skeleton?: Skeleton;
+  skin?: Skin;
+  anim?: string;
+  deep?: number;
+  tiers?: string[];
+  knobs?: Record<string, Knobs>;
+  drawn?: Record<string, string[]>;
+  shaders?: Record<string, Shader>;
+}
 
 export type Hit = { kind: "bone"; name: string } | { kind: "centre"; bone: string } | { kind: "edge"; bone: string };
 
@@ -164,4 +190,28 @@ export function pictureNote(picture: Picture | null, hasGame: boolean, loaded: [
     return `The picture is ${loaded[0]} x ${loaded[1]}, the skin says ${size[0]} x ${size[1]}: the bones may sit wrong.`;
   }
   return "";
+}
+
+/** How long an animation of a skeleton runs, as the kit reads it: its last key's time (0 for a still one). */
+export function animLength(skeleton: Skeleton | undefined, anim: string): number {
+  const tl = skeleton?.animations?.[anim]?.bones ?? {};
+  let end = 0;
+  for (const kinds of Object.values(tl)) {
+    for (const keys of [kinds.translate, kinds.rotate]) for (const k of keys ?? []) end = Math.max(end, Number(k.time ?? 0));
+  }
+  return end;
+}
+
+/** What the Preview says instead of (or over) the playing rig: the kit's refusal, a still animation, or "". */
+export function previewNote(preview: PreviewData, anim: string): string {
+  if (preview.errors.length) return `The kit refuses this rig: ${preview.errors.join("; ")}`;
+  if (animLength(preview.skeleton, anim) <= 0) return "This animation doesn't move (0 s): 0.9.12 makes motion.";
+  return "";
+}
+
+/** Where the deepest moment (the hold's pose, t = deep) sits on the scrub bar, 0 to 1; null when nothing moves. */
+export function deepMark(deep: number, length: number): number | null {
+  if (!(length > 0)) return null;
+  const m = deep % length;
+  return (m < 0 ? m + length : m) / length;
 }

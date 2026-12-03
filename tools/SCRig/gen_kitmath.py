@@ -5,7 +5,8 @@
 The rig itself (SCMKRig: its tables, poses, springs, skin weights) is taken from SCModKit/scmk_67_rig.rpy and the
 quality tiers' table from scmk_66_motion.rpy, with Python's own parser, so kitmath is the kit's code and not a copy
 that drifts: tools/SCRig/tests/test_scrig.py fails when the file is out of date. What draws on the screen (Ren'Py's
-models, shaders and transforms) is left out."""
+models, shaders and transforms) is left out; the skin shader's text (_scmk_rig_skin_shader) is kept, for SC Mod
+Studio's preview, which runs it."""
 import ast
 import builtins
 import os
@@ -17,7 +18,8 @@ OUT = os.path.join(HERE, "scrig_core", "kitmath.py")
 
 RIG_FILE, MOTION_FILE = "scmk_67_rig.rpy", "scmk_66_motion.rpy"
 RIG_NAMES = ["_SCMK_RIG_LIST", "SCMK_RIG_MAX_BONES", "_scmk_rig_mul", "_scmk_rig_inv", "_scmk_rig_local",
-             "_scmk_rig_apply", "_scmk_rig_sample", "_scmk_rig_smooth", "_scmk_rig_call", "_scmk_rig_num", "SCMKRig"]
+             "_scmk_rig_apply", "_scmk_rig_sample", "_scmk_rig_skin_shader", "_scmk_rig_smooth", "_scmk_rig_call",
+             "_scmk_rig_num", "SCMKRig"]
 MOTION_NAMES = ["SCMK_TIERS", "SCMK_TIER_KNOBS"]
 DRAWING = {"skinned", "matrix", "rigid", "displayable"}        # SCMKRig's methods that make Ren'Py displayables
 

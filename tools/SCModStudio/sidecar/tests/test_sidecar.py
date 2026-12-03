@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.3.0")
+        self.assertEqual(r["studio_sidecar"], "0.4.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -360,6 +360,31 @@ class Rigs(unittest.TestCase):
         self.assertEqual(e["kind"], "failed")
         self.assertIn("isn't a rig", e["message"])
 
+    def test_rig_preview_through_the_protocol(self):
+        folder = os.path.join(self.tmp, "MyRig")
+        o = self.s.call("rig.new", folder=folder, picture={"game": "images/x.png"}, size=[800, 600])["result"]
+        before = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}
+        m = o["model"]
+        m["bones"].append({"name": "hip", "parent": "root", "px": 500, "py": 350, "used": []})
+        p = self.s.call("rig.preview", folder=folder, model=m)["result"]
+        self.assertEqual(p["errors"], [])
+        self.assertEqual([b["name"] for b in p["skeleton"]["bones"]], ["root", "hip"])   # the unsaved model's
+        self.assertEqual((p["anim"], p["deep"]), ("still", 0.0))
+        self.assertEqual(p["drawn"]["high"], ["root"])
+        self.assertIn("1", p["shaders"])
+        self.assertEqual({n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder)}, before)
+        m["bones"].append({"name": "hip", "parent": "root", "px": 1, "py": 1, "used": []})
+        e = self.s.call("rig.preview", folder=folder, model=m)["error"]
+        self.assertEqual((e["kind"], e["message"]), ("failed", 'two bones are called "hip"'))
+
+    def test_kitrig_fixture_current(self):
+        # the window's rig maths (ui/src/lib/kitrig.ts) is tested against numbers the kit's own maths gave: a change in
+        # the kit not exported again fails here (python -I tools/SCModStudio/sidecar/kitrig_fixture.py)
+        sys.path.insert(0, SIDECAR)
+        import kitrig_fixture
+        with open(kitrig_fixture.OUT, encoding="utf-8") as f:
+            self.assertEqual(json.loads(json.dumps(kitrig_fixture.fixture())), json.load(f))
+
 
 class LongJobs(unittest.TestCase):
     """Progress lines before the answer, and the model downloads (from a server on this PC)."""
@@ -413,7 +438,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.3.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.4.0")
         finally:
             s.close()
 
@@ -423,6 +448,8 @@ class BuiltSidecar(unittest.TestCase):
         try:
             o = s.call("rig.new", folder=os.path.join(tmp, "R"), picture={"game": "images/x.png"}, size=[640, 480])
             self.assertEqual(o["result"]["errors"], [], o)
+            p = s.call("rig.preview", folder=os.path.join(tmp, "R"), model=o["result"]["model"])["result"]
+            self.assertIn("gl_Position", p["shaders"]["1"]["code"])           # the kit's shader, bundled
         finally:
             s.close()
             shutil.rmtree(tmp, True)

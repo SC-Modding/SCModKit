@@ -1,7 +1,7 @@
 // One typed wrapper per command of the Studio's Rust core. A command's error becomes a message in the bar and the
 // wrapper gives null: nothing throws into the interface.
 import type { Rows, Spec, Values } from "./lists";
-import type { Picture, RigModel } from "./rig";
+import type { Picture, PreviewData, RigModel } from "./rig";
 import type { Kind, Project } from "./state";
 
 export type Invoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -131,6 +131,7 @@ export function makeApi(invoke: Invoke, push: Push) {
     rigSave: (folder: string, model: RigModel, picture: Picture | null) =>
       attempt<string[]>("rig_save", { folder, model, picture }),
     rigCheck: (folder: string, model: RigModel) => attempt<string[]>("rig_check", { folder, model }),
+    rigPreview: (folder: string, model: RigModel) => attempt<PreviewData>("rig_preview", { folder, model }),
     rigPicture: (profileId: string | null, folder: string, picture: Picture) =>
       attempt<ArrayBuffer | number[]>("rig_picture", { profileId, folder, picture }),
     modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),

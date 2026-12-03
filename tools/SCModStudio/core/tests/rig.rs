@@ -115,3 +115,21 @@ fn the_picture_is_read_not_copied() {
     assert!(e.message.contains("choose the game"), "{}", e.message);
     assert_eq!(files(dir.path()), before);
 }
+
+#[test]
+fn preview_writes_nothing() {
+    // 0.9.11: what the kit would play after a save (the unsaved model's files, the kit's shader), written nowhere
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("MyRig");
+    let mut s = sidecar();
+    let o = rig::new(&mut s, &[], &folder, &json!({"game": "images/scenes/body.png"}), &json!([800, 600])).unwrap();
+    let before = files(dir.path());
+    let mut model = o["model"].clone();
+    model["bones"].as_array_mut().unwrap().push(json!({"name": "hip", "parent": "root", "px": 500, "py": 350, "used": []}));
+    let p = rig::preview(&mut s, &folder, &model).unwrap();
+    assert_eq!(p["errors"], json!([]));
+    assert_eq!(p["skeleton"]["bones"][1]["name"], "hip");
+    assert_eq!(p["anim"], "still");
+    assert!(p["shaders"]["1"]["code"].as_str().unwrap().contains("u_c0"));
+    assert_eq!(files(dir.path()), before);
+}

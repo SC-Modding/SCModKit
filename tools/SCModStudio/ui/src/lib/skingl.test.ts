@@ -1,0 +1,97 @@
+// The preview's drawing without a graphics card: the kit's shader in Ren'Py's frame, the grid mesh, the uniforms as
+// the kit writes them, the picture-to-screen matrix, and what it says when it can't draw.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import { KitRig } from "./kitrig";
+import { fitTransform, gridMesh, SkinDrawer, skinUniforms, vertexSource } from "./skingl";
+
+const fx = JSON.parse(readFileSync(new URL("./fixtures/kitrig.json", import.meta.url), "utf-8"));
+
+// a WebGL context that does nothing; `over` replaces what a test needs
+function fakeGl(over: Record<string, unknown>): unknown {
+  return new Proxy({}, {
+    get: (_, p) => (typeof p === "string" && p in over ? over[p] : typeof p === "string" && /^[A-Z0-9_]+$/.test(p) ? p : () => ({})),
+  });
+}
+
+function fakeCanvas(gl: unknown): HTMLCanvasElement & { fire(name: string): void } {
+  const on: Record<string, (e: Event) => void> = {};
+  return { getContext: () => gl, addEventListener: (n: string, f: (e: Event) => void) => (on[n] = f), removeEventListener() {},
+           width: 100, height: 100, fire: (n: string) => on[n]?.({ preventDefault() {} } as Event) } as unknown as
+    HTMLCanvasElement & { fire(name: string): void };
+}
+
+describe("skin drawing", () => {
+  it("prelude_wraps_the_kit_text", () => {
+    const src = vertexSource(fx.shader3);
+    const lines = src.split("\n");
+    expect(lines.slice(0, 4)).toEqual(["precision highp float;", "uniform mat4 u_transform;", "attribute vec2 a_tex_coord;",
+                                       "varying vec2 v_tex_coord;"]);
+    const v = src.indexOf(fx.shader3.variables), main = src.indexOf("void main() {\ngl_Position = a_position;\n");
+    const c = src.indexOf(fx.shader3.code), end = src.indexOf("gl_Position = u_transform * gl_Position;\nv_tex_coord = a_tex_coord;\n}");
+    expect(v).toBeGreaterThan(0);
+    expect(main).toBeGreaterThan(v);
+    expect(c).toBeGreaterThan(main);
+    expect(end).toBeGreaterThan(c);
+  });
+
+  it("grid_mesh", () => {
+    const m = gridMesh(800, 600, 3, 2);
+    expect(m.pos.length / 2).toBe(6);
+    expect(m.index.length / 3).toBe(4);
+    expect([m.pos[0], m.pos[1]]).toEqual([0, 0]);
+    expect([m.pos[10], m.pos[11]]).toEqual([800, 600]);
+    expect([m.pos[2], m.pos[3], m.uv[2], m.uv[3]]).toEqual([400, 0, 0.5, 0]);
+    expect([m.uv[10], m.uv[11]]).toEqual([1, 1]);
+    expect(Math.max(...m.index)).toBe(5);
+  });
+
+  it("uniforms_order", () => {
+    const rig = new KitRig(fx.skeleton, fx.skin);
+    const pose = rig.pose(0, "thrust");
+    pose.root = [1, 2, 3, 4, 5, 6];
+    const u = skinUniforms(rig, ["root", "hip"], pose);
+    expect(u.u_m0).toEqual([1, 3, 2, 4]);                                      // the kit's (a, c, b, d)
+    expect(u.u_t0).toEqual([5, 6]);
+    expect(u.u_c0).toEqual([400, 300, 500, 1]);
+    expect(u.u_c1).toEqual([500, 350, 120, 2]);                                // its strength
+    expect(u.u_c2).toBeUndefined();
+    expect(u.u_floor).toEqual([0.03]);
+    expect(u.u_pin).toEqual([0, 40, 0, 30]);
+    expect(u.u_size).toEqual([800, 600]);
+  });
+
+  it("fit_transform", () => {
+    const m = fitTransform(800, 600, 400, 400);                                // scale 0.5, 50 px above and below
+    const clip = (x: number, y: number) =>
+      [m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13]].map((v) => Math.round(v * 1e6) / 1e6);
+    expect(clip(0, 0)).toEqual([-1, 0.75]);                                    // a mat4 is float32: 6 places
+    expect(clip(800, 600)).toEqual([1, -0.75]);
+    expect([m[10], m[15]]).toEqual([1, 1]);
+  });
+
+  it("no_webgl_says_so", () => {
+    const d = new SkinDrawer(fakeCanvas(null));
+    expect(d.error).toBe("This PC can't draw the preview (WebGL is off). Editing still works.");
+    d.dispose();
+  });
+
+  it("a_lost_context_says_so", () => {
+    // the graphics card resets: the canvas must say so, not go blank
+    const said: string[] = [];
+    const c = fakeCanvas(fakeGl({}));
+    const d = new SkinDrawer(c, (m) => said.push(m));
+    c.fire("webglcontextlost");
+    expect(d.error).toBe("The graphics card stopped drawing the preview (its context was lost). Leave Preview and come back.");
+    expect(said).toEqual([d.error]);
+  });
+
+  it("a_refused_shader_says_so", () => {
+    const gl = fakeGl({ getShaderParameter: () => false, getShaderInfoLog: () => "ERROR: 0:3: 'u_c9' : bad" });
+    const d = new SkinDrawer(fakeCanvas(gl));
+    expect(d.error).toBe("");
+    expect(d.setShader(fx.shader3)).toBe(false);
+    expect(d.error).toBe("The graphics card refused the kit's shader: ERROR: 0:3: 'u_c9' : bad");
+  });
+});

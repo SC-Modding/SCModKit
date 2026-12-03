@@ -94,6 +94,21 @@ pub fn run() -> i32 {
         });
     step(&mut lines, "rig", made);
 
+    // its preview: the kit's own rig reads the new rig (no mistakes), and the kit's skin shader comes back
+    let previewed = studio_core::rig::open(&mut sc, &root.join("SelfRig"))
+        .and_then(|o| studio_core::rig::preview(&mut sc, &root.join("SelfRig"), &o["model"]))
+        .map_err(|e| e.message)
+        .and_then(|p| {
+            if p["errors"] != json!([]) {
+                Err(p["errors"].to_string())
+            } else if p["shaders"]["1"]["code"].as_str().is_some_and(|c| c.contains("gl_Position")) {
+                Ok(())
+            } else {
+                Err("no skin shader came back".to_string())
+            }
+        });
+    step(&mut lines, "preview", previewed);
+
     drop(sc);
     let _ = fs::remove_dir_all(&root);
     let text = lines.join("\n") + "\n";

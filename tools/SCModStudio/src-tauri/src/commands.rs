@@ -13,7 +13,7 @@ use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_I
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::Emitter;
 
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
@@ -353,6 +353,13 @@ pub fn rig_save(studio: tauri::State<Studio>, folder: PathBuf, model: Value, pic
 pub fn rig_check(studio: tauri::State<Studio>, folder: PathBuf, model: Value) -> Result<Vec<String>, StudioError> {
     studio.busy.check()?;
     rig::check(&mut studio.sidecar.lock().unwrap(), &folder, &model)
+}
+
+/// What the kit would play after a save of the model, written nowhere (the Rigs section's Preview).
+#[tauri::command(async)]
+pub fn rig_preview(studio: tauri::State<Studio>, folder: PathBuf, model: Value) -> Result<Value, StudioError> {
+    studio.busy.check()?;
+    rig::preview(&mut studio.sidecar.lock().unwrap(), &folder, &model)
 }
 
 /// The rig's picture, read by reference (the chosen game's, or a file in the rig folder), for the canvas.

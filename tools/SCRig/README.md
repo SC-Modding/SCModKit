@@ -5,7 +5,8 @@ its masks and its files. Package `scrig_core`:
 
 - `kitmath`: the kit's own rig maths (`SCMKRig` and the quality tiers), generated from `SCModKit/scmk_67_rig.rpy` and
   `scmk_66_motion.rpy` by `gen_kitmath.py`. Never edit it: run `python -I tools/SCRig/gen_kitmath.py` after the kit's
-  rig changes (a test fails until you do).
+  rig changes (a test fails until you do). It also carries the text of the kit's skin shader
+  (`_scmk_rig_skin_shader(n)`: its variables and vertex code for n skin bones), which SC Mod Studio's preview runs.
 - `gen`: motion generators (an ease, pushes with a lag, a damped spring, keys by hand) baked into a skeleton's keys.
 - `rigfile`: the rig's files (`skeleton.json`, `skin.json`, `scene.json`): made from pivots and centres, read
   back, written the same way every time (an error leaves the old file as it was). `rigfile.check(skeleton, skin)`

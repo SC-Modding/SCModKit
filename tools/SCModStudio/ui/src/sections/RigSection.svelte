@@ -2,15 +2,18 @@
   // Rigs: a rig folder (skeleton.json, skin.json) opened on its picture, read by reference from the game or the
   // rig folder. Bones are added, moved and re-parented; reach circles, the floor and the pinned edges set. Save writes
   // only what changed (the sidecar keeps every other number as it was); the kit's own checks show its mistakes.
+  // Preview plays the rig being edited as the kit would after a save: the kit's skin shader and pose maths, with a
+  // clock, speed, force, the quality tier, scrubbing and the deepest moment (the hold's pose).
   import { untrack } from "svelte";
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import { toBytes, type Api } from "../lib/api";
   import Card from "../lib/Card.svelte";
   import RigCanvas from "../lib/RigCanvas.svelte";
-  import { rigState } from "../lib/rigstate";
+  import RigPreview from "../lib/RigPreview.svelte";
+  import { previewClock as clock, previewLook, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
-  import { pictureNote, renameBone, removeBone, removeCircle, setCircle, setParent, moveBone, SIDES, type Picture,
-           type RigModel } from "../lib/rig";
+  import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
+           moveBone, SIDES, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
   let { api, game, push }: {
     api: Api;
@@ -37,6 +40,14 @@
   let typed = $state("");
   let newFolder = $state("");
   let names = $state<string[]>([]);
+  // the Preview: its settings and clock are kept outside the section too (rigstate.ts)
+  let look = $state(get(previewLook));
+  $effect(() => previewLook.set({ ...look }));
+  let shown = $state<PreviewData | null>(null);
+  let asked = 0;                 // the preview request answered last counts only if nothing changed meanwhile
+  let phase = $state(0);
+  let paused = $state(clock.paused);
+  const TIERS: Record<string, string> = { light: "Light", medium: "Medium", high: "High", ultra: "Ultra", extreme: "Extreme" };
 
   const dirty = $derived(!!model && (JSON.stringify(model) !== saved || JSON.stringify(picture) !== savedPicture));
   const note = $derived(model ? pictureNote(picture, !!game, loaded, model.size) : "");
@@ -44,6 +55,11 @@
   const sel = $derived(model?.bones.find((b) => b.name === selected) ?? null);
   const circle = $derived(model?.skin.find((c) => c.bone === selected) ?? null);
   const offered = $derived(names.filter((n) => !sceneFiles || n.startsWith(sceneFiles)));
+  const anims = $derived(shown?.skeleton ? Object.keys(shown.skeleton.animations) : []);
+  const anim = $derived(look.anim && anims.includes(look.anim) ? look.anim : (shown?.anim ?? anims[0] ?? ""));
+  const length = $derived(animLength(shown?.skeleton, anim));
+  const mark = $derived(shown?.deep !== undefined ? deepMark(shown.deep, length) : null);
+  const said = $derived(shown ? previewNote(shown, anim) : "");
 
   function depth(name: string): number {
     let d = 0;
@@ -96,6 +112,9 @@
     errors = o.errors;
     sceneFiles = o.scene_files;
     selected = null;
+    look.view = "edit";
+    shown = null;
+    asked++;
     showPicture();
   }
 
@@ -225,6 +244,57 @@
     push(errors.length ? "error" : "ok", errors.length ? `The kit says: ${errors[0]}` : "No mistakes");
   }
 
+  // Preview: what the kit would play after a save of the model being edited (written nowhere)
+  async function startPreview() {
+    if (!model) return;
+    const n = ++asked, m = model, at = folder;
+    const r = await api.rigPreview(at, m);
+    if (n !== asked || model !== m || folder !== at) return;     // Move chosen, or another rig opened, meanwhile
+    if (!r.ok) {
+      look.view = "edit";
+      return push("error", r.error);
+    }
+    shown = r.value;
+    look.view = "preview";
+  }
+
+  function edit(t: "move" | "add" | "circle") {
+    asked++;
+    tool = t;
+    look.view = "edit";
+  }
+
+  function playPause() {
+    if (clock.paused) clock.play();
+    else clock.pause();
+    paused = clock.paused;
+  }
+
+  function seek(at: number) {
+    clock.pause();
+    clock.seek(at);
+    paused = true;
+    phase = at;
+  }
+
+  function setPeriod(v: number) {
+    if (!(v >= 0.2 && v <= 5)) return push("error", "The clock is 0.2 to 5 seconds a stroke.");
+    clock.setPeriod(v);
+    look.period = v;
+  }
+
+  function setSpeed(v: number) {
+    clock.setSpeed(v / 100);
+    look.speed = v;
+  }
+
+  // the rig shown again after leaving the section: its preview again, from the model kept
+  $effect(() => {
+    untrack(() => {
+      if (look.view === "preview" && model && !shown) startPreview();
+    });
+  });
+
   function num(e: Event): number {
     return Number((e.currentTarget as HTMLInputElement).value);
   }
@@ -261,16 +331,71 @@
 {#if model}
   <div class="tools" role="toolbar">
     {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"]] as [id, label] (id)}
-      <button class:on={tool === id} onclick={() => (tool = id as typeof tool)}>{label}</button>
+      <button class:on={look.view === "edit" && tool === id} onclick={() => edit(id as typeof tool)}>{label}</button>
     {/each}
-    {#if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
+    <span class="sep"></span>
+    <button class:on={look.view === "preview"} onclick={startPreview}>Preview</button>
+    {#if look.view === "preview" && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
   </div>
   <div class="work">
-    <div class="canvas">
-      <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => (model = m)}
-                 onselect={(n) => (selected = n)} onerror={(t) => push("error", t)} />
+    <div class="left">
+      <div class="canvas">
+        {#if look.view === "preview" && shown && !shown.errors.length}
+          <RigPreview preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones}
+                      ontick={(p) => (phase = p)} />
+        {:else if look.view === "preview" && shown}
+          <p class="refused">{said}</p>
+        {:else if look.view === "preview"}
+          <p class="loading">Getting the preview…</p>
+        {:else}
+          <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => (model = m)}
+                     onselect={(n) => (selected = n)} onerror={(t) => push("error", t)} />
+        {/if}
+      </div>
+      {#if look.view === "preview" && shown && !shown.errors.length && length > 0}
+        <div class="transport">
+          <button class="play" onclick={playPause}>{paused ? "Play" : "Pause"}</button>
+          <div class="bar">
+            <input type="range" min="0" max="1" step="0.001" value={phase} aria-label="The place in the stroke"
+                   disabled={length <= 0} oninput={(e) => seek(num(e))} />
+            {#if mark !== null}
+              <button class="deep" style="left: calc(8px + {mark} * (100% - 16px))" title="The deepest moment: the hold's pose"
+                      onclick={() => seek(mark!)}>deepest</button>
+            {/if}
+          </div>
+          <span class="time">{(phase * look.period).toFixed(2)} s of {look.period.toFixed(2)}</span>
+        </div>
+      {/if}
     </div>
     <aside class="side">
+    {#if look.view === "preview"}
+      <section>
+        <h3 class="label">Preview</h3>
+        {#if !shown?.errors.length}
+        <div class="grid">
+          <span class="name">Animation</span>
+          <select value={anim} onchange={(e) => (look.anim = (e.currentTarget as HTMLSelectElement).value)}>
+            {#each anims as a (a)}<option value={a}>{a}</option>{/each}
+          </select>
+          <span class="name">Quality</span>
+          <select bind:value={look.tier}>
+            {#each shown?.tiers ?? Object.keys(TIERS) as t (t)}<option value={t}>{TIERS[t] ?? t}</option>{/each}
+          </select>
+          <span class="name">Clock (s a stroke)</span>
+          <input type="number" min="0.2" max="5" step="0.1" value={look.period} onchange={(e) => setPeriod(num(e))} />
+          <span class="name">Speed {look.speed}%</span>
+          <input type="range" min="50" max="200" step="10" value={look.speed} aria-label="Speed"
+                 oninput={(e) => setSpeed(num(e))} />
+          <span class="name">Force {look.force}%</span>
+          <input type="range" min="0" max="150" step="10" bind:value={look.force} aria-label="Force" />
+          <span class="name">Bones</span>
+          <input type="checkbox" class="check" bind:checked={look.bones} />
+        </div>
+        {/if}
+        <p class="muted">The rig as the kit would play it after a save: its own shader and maths, at the quality the
+          game draws. Choose Move, Add bone or Circle to edit again.</p>
+      </section>
+    {:else}
       <section>
         <h3 class="label">Bones</h3>
         <ul class="tree">
@@ -362,6 +487,7 @@
           <ul class="errors">{#each errors as e, i (i)}<li>{e}</li>{/each}</ul>
         </section>
       {/if}
+    {/if}
     </aside>
   </div>
 {:else if !making}
@@ -408,6 +534,68 @@
   .locked, .note {
     color: var(--warn);
     font-size: var(--size-small);
+  }
+  .sep {
+    width: 1px;
+    align-self: stretch;
+    background: var(--border);
+    margin: 0 var(--space-1);
+  }
+  .left {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .refused {
+    margin: var(--space-4);
+    color: var(--error);
+  }
+  .loading {
+    margin: var(--space-4);
+    color: var(--muted);
+  }
+  .transport {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    background: var(--surface);
+    border-radius: var(--radius-big);
+    padding: var(--space-2) var(--space-3);
+  }
+  .play {
+    min-width: 72px;
+  }
+  .bar {
+    position: relative;
+    flex: 1;
+    padding-top: 18px;
+  }
+  .bar input {
+    width: 100%;
+    margin: 0;
+  }
+  .deep {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    border-radius: 4px;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    background: var(--panel);
+  }
+  .time {
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: var(--size-small);
+    white-space: nowrap;
+  }
+  .check {
+    justify-self: start;
   }
   .work {
     display: grid;

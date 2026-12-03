@@ -3,7 +3,7 @@
 A desktop app for making Saintly Corruption mods, and later scenes on a rig. It will replace the Mod Maker
 (`tools/SCModMaker`); until its packaged download comes (kit 0.9.13) both are here.
 
-**0.3.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section's first part. The files it makes are the
+**0.4.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section's bones (since 0.3.0) and live preview. The files it makes are the
 Mod Maker's, byte for byte (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with
   mistakes too, as the Mod Maker: the game keeps such a mod off), recent mods.
@@ -26,8 +26,18 @@ Mod Maker's, byte for byte (the forms are one Python module both apps use, `side
   path, nothing else (`{"format": 1, "picture": {"game": "images/..."}}` or `{"file": "<in the rig folder>"}`).
   Bone names are a to z, 0 to 9 and `_`; a bone an animation, `scene.json`, `springs` or `detail` names can't be
   removed; a rig whose bones have a rotation can be looked at only. The rig open last comes back.
+- Rigs, Preview: the rig being edited, saved or not, played as the kit would play it after a save, written nowhere.
+  The sidecar builds the files saving would write and has the kit's own rig read them (`kitmath`): its refusal shows
+  instead of the preview. The window draws the picture with the kit's own skin shader (its GLSL text, from the kit,
+  in the frame Ren'Py runs it in) on the quality tier's mesh, posed by the kit's pose maths ported to TypeScript
+  (`ui/src/lib/kitrig.ts`, held to numbers the kit's maths gave: `ui/src/lib/fixtures/kitrig.json`, written by
+  `sidecar/kitrig_fixture.py`). Animation, quality tier (High at first; each tier's mesh, bones drawn, frame rate,
+  samples, smooth keys and springs as the game has them), clock (seconds a stroke, 0.8 at first), speed (50 to 200
+  %), force (0 to 150 %), the bones drawn over it, Play/Pause and a scrub bar with the deepest moment (the hold's
+  pose) marked. Without a picture it bends a plain grid. Only the skin's picture plays; a scene's other layers wait
+  for 0.9.13.
 
-Next: a live preview of the rig (0.9.11), motion (0.9.12), masks and import (0.9.13).
+Next: motion (0.9.12), masks and import (0.9.13).
 
 ## Its parts
 
@@ -50,7 +60,9 @@ keeps nothing. Methods:
 - the game and the zip: `mod.install`, `mod.zip`;
 - `convert.run`, `translate.status`, `translate.download`, `translate.run`;
 - rigs: `rig.open` (the model, the picture's path, the kit's mistakes, the scene's picture folder), `rig.new`,
-  `rig.save` (only what changed), `rig.check`.
+  `rig.save` (only what changed), `rig.check`, `rig.preview` (what the kit would play after a save: the files,
+  the animation, the deepest moment, each tier's knobs and drawn bones, the kit's skin shader; or the kit's
+  refusal).
 
 ## Build and run
 
@@ -66,7 +78,8 @@ src-tauri/target/debug/sc-mod-studio.exe --selftest
 
 A build made in this repo runs the sidecar's script with the PC's Python; next to `scmk-sidecar.exe` it runs that
 instead. `--selftest` checks the sidecar, the three templates, opening a mod, that a game folder is refused, that
-machine translation can run, that Convert makes its copy and that a new rig is made and saved, without a window; its lines also go to
+machine translation can run, that Convert makes its copy, that a new rig is made and saved and that its preview
+comes back with the kit's shader, without a window; its lines also go to
 `%TEMP%\scmk_studio_selftest.txt`. `cargo test` in `src-tauri/` builds the app without its window files (it would
 look for the development server): build it with the Tauri CLI again before running it.
 

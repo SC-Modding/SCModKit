@@ -76,6 +76,15 @@ class KitMath(unittest.TestCase):
             self.assertEqual(theirs.deep, mine.deep)
         kitmath.set_tier("high")
 
+    def test_skin_shader_text(self):
+        # the kit's skin shader as text (SC Mod Studio's preview runs it): its variables and its vertex code
+        from scrig_core import kitmath
+        var, code = kitmath._scmk_rig_skin_shader(2)
+        self.assertIsInstance(var, str)
+        self.assertIn("uniform vec4 u_c1;", var)
+        self.assertIn("u_c1", code)
+        self.assertIn("smoothstep", code)
+
     def test_set_tier(self):
         from scrig_core import kitmath
         with self.assertRaises(ValueError):

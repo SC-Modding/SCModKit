@@ -1,0 +1,348 @@
+// The kit's rig maths for the Rigs section's Preview: SC Mod Kit's SCMKRig (scmk_67_rig.rpy) ported line for line,
+// so the window poses a rig as the game does. The sidecar's rig.preview has the kit itself read the rig first (its
+// refusals, the deepest moment, each tier's drawn bones), so nothing is checked again here. The numbers are pinned by
+// fixtures/kitrig.json, which the kit's own maths wrote (sidecar/kitrig_fixture.py): keep the order of operations.
+
+export type Affine = [number, number, number, number, number, number];   // (a, b, c, d, tx, ty): x' = a x + b y + tx
+export type Pose = Record<string, Affine>;
+
+interface Key { time?: number; x?: number; y?: number; value?: number; angle?: number; curve?: string }
+interface Kinds { translate?: Key[]; rotate?: Key[] }
+type Timeline = Record<string, Kinds>;
+export interface Skeleton {
+  bones: { name: string; parent?: string | null; x?: number; y?: number; rotation?: number }[];
+  animations: Record<string, { bones?: Timeline }>;
+}
+export interface Skin {
+  size: number[];
+  skin: Record<string, number[]>;
+  root_floor?: number;
+  pin?: Partial<Record<"left" | "right" | "top" | "bottom", number>>;
+  springs?: Record<string, { follow: string; k: number; c: number; scale: number[]; lag?: number }>;
+}
+type Spring = [string, number, number, [number, number], number];    // (follow, k, c, scale, lag)
+interface SpringState { now: number; t: number; S: Record<string, number>; V: Record<string, number>; X: Record<string, number> }
+type Table = Record<string, [[number, number][] | null, number[] | null]>;
+
+// a key of an object read from JSON, its own only: a bone or animation named "constructor" is not Object's
+function own<T>(o: Record<string, T>, k: string): T | undefined {
+  return Object.hasOwn(o, k) ? o[k] : undefined;
+}
+
+// Python's float % (the sign of the divisor), exactly: fmod, then the divisor added only when the signs differ
+export function pymod(a: number, b: number): number {
+  const m = a % b;
+  return m !== 0 && (m < 0) !== (b < 0) ? m + b : m;
+}
+
+export function mul(A: Affine, B: Affine): Affine {
+  const [a, b, c, d, tx, ty] = A;
+  const [e, f, g, h, ux, uy] = B;
+  return [a * e + b * g, a * f + b * h, c * e + d * g, c * f + d * h, a * ux + b * uy + tx, c * ux + d * uy + ty];
+}
+
+export function inv(A: Affine): Affine {
+  const [a, b, c, d, tx, ty] = A;
+  const det = a * d - b * c;
+  return [d / det, -b / det, -c / det, a / det, (b * ty - d * tx) / det, (c * tx - a * ty) / det];
+}
+
+function local(x: number, y: number, deg: number): Affine {
+  // Spine's bone: move to (x, y), turn counter-clockwise (y up)
+  const r = deg * (Math.PI / 180);
+  const c = Math.cos(r), s = Math.sin(r);
+  return [c, -s, s, c, x, y];
+}
+
+export function apply(m: Affine, x: number, y: number): [number, number] {
+  const [a, b, c, d, tx, ty] = m;
+  return [a * x + b * y + tx, c * x + d * y + ty];
+}
+
+function val(k: Key, f: string): number {
+  let v = (k as Record<string, unknown>)[f] as number | undefined | null;
+  if ((v === undefined || v === null) && f === "value") v = k.angle;   // Spine 3's name for it
+  return Number(v || 0);
+}
+
+const time = (k: Key) => k.time ?? 0;
+
+/** The keys' value at t: straight between two keys, or (smooth) on a Catmull-Rom curve through them; a stepped key
+ *  holds until the next. */
+export function sample(keys: Key[], t: number, fields: string[], smooth = false): number[] {
+  if (t <= time(keys[0])) return fields.map((f) => val(keys[0], f));
+  for (let j = 0; j < keys.length - 1; j++) {
+    const a = keys[j], b = keys[j + 1];
+    const ta = time(a), tb = time(b);
+    if (ta <= t && t < tb) {
+      if (a.curve === "stepped") return fields.map((f) => val(a, f));
+      const u = (t - ta) / (tb - ta);
+      if (!smooth) return fields.map((f) => val(a, f) + (val(b, f) - val(a, f)) * u);
+      // a loop (the last key the same as the first) wraps round its seam: no kink where it starts again
+      const loop = keys.length > 2 && fields.every((f) => val(keys[0], f) === val(keys[keys.length - 1], f));
+      let k0: Key, k3: Key;
+      if (loop) {
+        k0 = j > 0 ? keys[j - 1] : keys[keys.length - 2];
+        k3 = j + 2 < keys.length ? keys[j + 2] : keys[1];
+      } else {
+        k0 = keys[Math.max(j - 1, 0)];
+        k3 = keys[Math.min(j + 2, keys.length - 1)];
+      }
+      return fields.map((f) => {
+        const p0 = val(k0, f), p1 = val(a, f), p2 = val(b, f), p3 = val(k3, f);
+        return 0.5 * (2 * p1 + (p2 - p0) * u + (2 * p0 - 5 * p1 + 4 * p2 - p3) * u * u +
+                      (3 * p1 - p0 - 3 * p2 + p3) * u * u * u);
+      });
+    }
+  }
+  return fields.map((f) => val(keys[keys.length - 1], f));
+}
+
+/** GLSL's smoothstep(0, width, d). */
+function smoothEdge(width: number, d: number): number {
+  if (width <= 0) return 1.0;
+  const t = Math.min(Math.max(d / width, 0.0), 1.0);
+  return t * t * (3.0 - 2.0 * t);
+}
+
+export class KitRig {
+  size: [number, number];
+  bones: string[] = [];
+  parent: Record<string, string | null> = {};
+  anims: Record<string, Timeline> = {};
+  durations: Record<string, number> = {};
+  anim: string;
+  circle: Record<string, [number, number, number]> = {};     // each skin bone's (cx, cy, radius); its order is the
+  strength: Record<string, number> = {};                     // drawn list's (JSON keys that look like numbers move)
+  floor: number;
+  pin: [number, number, number, number];
+  springs: Record<string, Spring> = {};
+  private C: Affine;
+  private setup: Record<string, [number, number, number]> = {};
+  private post: Record<string, Affine> = {};
+  private setupWorld: Record<string, Affine>;
+  private springState: Record<string, SpringState> = {};
+  private tables = new Map<string, Table>();
+  private last: [string | null, Pose | null] = [null, null];
+
+  constructor(skeleton: Skeleton, skin: Skin, readonly springTime: () => number = () => performance.now() / 1000) {
+    this.size = [Math.round(Number(skin.size[0])), Math.round(Number(skin.size[1]))];
+    const [w, h] = this.size;
+    // Spine (origin at the picture's centre, y up) to the picture (y down) and back
+    this.C = [1.0, 0.0, 0.0, -1.0, w / 2.0, h / 2.0];
+    const Ci = inv(this.C);
+    const world: Record<string, Affine> = {};
+    for (const b of skeleton.bones) {
+      const n = b.name, p = b.parent ?? null;
+      const x = Number(b.x ?? 0), y = Number(b.y ?? 0), rot = Number(b.rotation ?? 0);
+      this.bones.push(n);
+      this.parent[n] = p;
+      this.setup[n] = [x, y, rot];
+      const l = local(x, y, rot);
+      world[n] = p ? mul(world[p], l) : l;
+      this.post[n] = mul(inv(world[n]), Ci);
+    }
+    for (const [name, a] of Object.entries(skeleton.animations)) {
+      const tl = a.bones ?? {};
+      let end = 0.0;
+      for (const kinds of Object.values(tl)) {
+        for (const kind of ["translate", "rotate"] as const) {
+          const keys = kinds[kind];
+          if (!keys) continue;
+          end = Math.max(end, Math.max(...keys.map((k) => Number(k.time ?? 0))));
+        }
+      }
+      this.anims[name] = tl;
+      this.durations[name] = end;
+    }
+    this.anim = Object.keys(skeleton.animations)[0];
+    for (const [bone, v] of Object.entries(skin.skin)) {
+      this.circle[bone] = [Number(v[0]), Number(v[1]), Number(v[2])];
+      this.strength[bone] = v.length === 4 ? Number(v[3]) : 1.0;
+    }
+    this.floor = Number(skin.root_floor ?? 0.02);
+    const pin = skin.pin ?? {};
+    this.pin = [Number(pin.left ?? 0), Number(pin.right ?? 0), Number(pin.top ?? 0), Number(pin.bottom ?? 0)];
+    for (const [bone, sp] of Object.entries(skin.springs ?? {})) {
+      this.springs[bone] = [sp.follow, Number(sp.k), Number(sp.c), [Number(sp.scale[0]), Number(sp.scale[1])], Number(sp.lag ?? 0)];
+    }
+    this.setupWorld = world;
+  }
+
+  private table(anim: string, samples: number, smooth: boolean): Table {
+    // each moving bone's keys sampled at samples + 1 even steps over the stroke (made once, when first asked for)
+    const key = `${anim}\u0000${samples}\u0000${smooth}`;
+    let table = this.tables.get(key);
+    if (!table) {
+      const tl = this.anims[anim], end = this.durations[anim];
+      const times = Array.from({ length: samples + 1 }, (_, i) => (i * end) / samples);
+      table = {};
+      for (const n of this.bones) {
+        const kinds = own(tl, n) ?? {};
+        const tr = kinds.translate?.length ? times.map((t) => sample(kinds.translate!, t, ["x", "y"], smooth) as [number, number]) : null;
+        const ro = kinds.rotate?.length ? times.map((t) => sample(kinds.rotate!, t, ["value"], smooth)[0]) : null;
+        if (tr || ro) table[n] = [tr, ro];
+      }
+      this.tables.set(key, table);
+    }
+    return table;
+  }
+
+  private locals(t: number, anim: string, amount: number, samples: number | null, smooth: boolean): Record<string, [number, number, number]> {
+    // each bone's (x, y, degrees) at t (already within the stroke), from the keys or the tables
+    const tl = this.anims[anim], end = this.durations[anim];
+    let table: Table | null = null;
+    let i = 0, w = 0;
+    if (samples && end > 0) {
+      table = this.table(anim, samples, smooth);
+      const f = (t / end) * samples;
+      i = Math.min(Math.trunc(f), samples - 1);
+      w = f - i;
+    }
+    const out: Record<string, [number, number, number]> = {};
+    for (const n of this.bones) {
+      let [x, y, rot] = this.setup[n];
+      if (table !== null) {
+        const [tr, ro] = own(table, n) ?? [null, null];
+        if (tr) {
+          const [ax, ay] = tr[i], [bx, by] = tr[i + 1];
+          x = x + (ax + (bx - ax) * w) * amount;
+          y = y + (ay + (by - ay) * w) * amount;
+        }
+        if (ro) rot += (ro[i] + (ro[i + 1] - ro[i]) * w) * amount;
+      } else {
+        const kinds = own(tl, n) ?? {};
+        if (kinds.translate?.length) {
+          const [dx, dy] = sample(kinds.translate, t, ["x", "y"], smooth);
+          x = x + dx * amount;
+          y = y + dy * amount;
+        }
+        if (kinds.rotate?.length) rot += sample(kinds.rotate, t, ["value"], smooth)[0] * amount;
+      }
+      out[n] = [x, y, rot];
+    }
+    return out;
+  }
+
+  private worlds(locs: Record<string, [number, number, number]>): Record<string, Affine> {
+    const world: Record<string, Affine> = {};
+    for (const n of this.bones) {
+      const l = local(...locs[n]);
+      const p = this.parent[n];
+      world[n] = p ? mul(world[p], l) : l;
+    }
+    return world;
+  }
+
+  private followX(bone: string, world: Record<string, Affine>): number {
+    // how far a bone has moved sideways from where it's set up, against the skeleton's first bone
+    const root = this.bones[0];
+    return (world[bone][4] - world[root][4]) - (this.setupWorld[bone][4] - this.setupWorld[root][4]);
+  }
+
+  private springOffsets(t: number, anim: string, amount: number, samples: number | null, smooth: boolean,
+                        locs: Record<string, [number, number, number]>): Record<string, [number, number]> {
+    // Extreme's live secondary motion, as the kit steps it (see scmk_67_rig.rpy _spring_offsets)
+    const end = this.durations[anim];
+    const targets: Record<string, number> = {}, here: Record<string, number> = {};
+    const worlds = new Map<number, Record<string, Affine>>([[0.0, this.worlds(locs)]]);
+    for (const [bone, [follow, , , , lag]] of Object.entries(this.springs)) {
+      if (!worlds.has(lag)) worlds.set(lag, this.worlds(this.locals(pymod(t - lag, end), anim, amount, samples, smooth)));
+      targets[bone] = this.followX(follow, worlds.get(lag)!);
+      here[bone] = this.followX(follow, worlds.get(0.0)!);
+    }
+    const now = this.springTime();
+    let st = own(this.springState, anim);
+    let jumped = false;
+    if (st !== undefined) {
+      let moved = pymod(t - st.t, end);
+      moved = Math.min(moved, end - moved);
+      jumped = moved > Math.max(end / 4.0, 6.0 * 2.0 * Math.max(0.0, now - st.now));
+    }
+    if (st === undefined || jumped || !(0 <= now - st.now && now - st.now <= end / 2.0)) {
+      st = this.springState[anim] = { now, t, S: {}, V: {}, X: { ...targets } };
+      const tl = this.anims[anim];
+      for (const [bone, [, , , scale]] of Object.entries(this.springs)) {
+        const keys = own(tl, bone)?.translate;
+        const baked = keys && keys.length ? sample(keys, t, ["x"], smooth)[0] * amount : 0.0;
+        st.S[bone] = here[bone] + (scale[0] ? baked / scale[0] : 0.0);
+        st.V[bone] = 0.0;
+      }
+    } else {
+      const dt = now - st.now;
+      if (dt > 0) {
+        const steps = Math.max(1, Math.trunc(Math.ceil(dt / (end / 240.0))));
+        const h = dt / steps;
+        for (const [bone, [, k, c]] of Object.entries(this.springs)) {
+          const x0 = st.X[bone], x1 = targets[bone];
+          let s = st.S[bone], v = st.V[bone];
+          for (let j = 1; j <= steps; j++) {
+            v += (k * (x0 + ((x1 - x0) * j) / steps - s) - c * v) * h;
+            s += v * h;
+          }
+          st.S[bone] = s;
+          st.V[bone] = v;
+        }
+      }
+      st.now = now;
+      st.t = t;
+      st.X = { ...targets };
+    }
+    const out: Record<string, [number, number]> = {};
+    for (const [bone, [, , , scale]] of Object.entries(this.springs)) {
+      const d = st.S[bone] - here[bone];
+      out[bone] = [scale[0] * d, scale[1] * d];
+    }
+    return out;
+  }
+
+  /** Each bone's skin matrix at t seconds into anim, looping, the moves times amount. samples: from tables of that
+   *  many samples a stroke (null: the keys themselves). smooth, springs: as the tier says (the caller passes them).
+   *  The last pose is kept: asking again for the same moment costs nothing (don't change what it gives). */
+  pose(t: number, anim: string | null = null, amount = 1.0, samples: number | null = 240, smooth = false, springs = false): Pose {
+    anim = anim || this.anim;
+    if (!Object.hasOwn(this.anims, anim)) throw new Error(`the rig has no animation ${anim}`);
+    const end = this.durations[anim];
+    t = end > 0 ? pymod(t, end) : 0.0;
+    springs = springs && Object.keys(this.springs).length > 0 && end > 0;
+    const key = JSON.stringify([anim, Math.round(t * 1e4) / 1e4, amount, samples, smooth, springs]);
+    if (this.last[0] === key) return this.last[1]!;
+    const locs = this.locals(t, anim, amount, samples, smooth);
+    if (springs) {
+      for (const [bone, [dx, dy]] of Object.entries(this.springOffsets(t, anim, amount, samples, smooth, locs))) {
+        const [x, y] = this.setup[bone];
+        locs[bone] = [x + dx, y + dy, locs[bone][2]];
+      }
+    }
+    const world = this.worlds(locs);
+    const out: Pose = {};
+    for (const n of this.bones) out[n] = mul(this.C, mul(world[n], this.post[n]));
+    this.last = [key, out];
+    return out;
+  }
+
+  /** Where the picture's point (x, y) is in pose, weighted as the graphics card does over the drawn skin bones (the
+   *  quality tier's, from rig.preview, in the kit's order: its first holds the rest). */
+  at(pose: Pose, x: number, y: number, drawn: string[]): [number, number] {
+    let ax = 0.0, ay = 0.0, tot = 0.0;
+    drawn.forEach((bone, i) => {
+      const [cx, cy, r] = this.circle[bone];
+      let w = Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * this.strength[bone];
+      if (i === 0) w = Math.max(w, this.floor);
+      const [px, py] = apply(pose[bone], x, y);
+      ax += w * px;
+      ay += w * py;
+      tot += w;
+    });
+    const [left, right, top, bottom] = this.pin, [sw, sh] = this.size;
+    const k = smoothEdge(left, x) * smoothEdge(right, sw - x) * smoothEdge(top, y) * smoothEdge(bottom, sh - y);
+    return [x + (ax / tot - x) * k, y + (ay / tot - y) * k];
+  }
+
+  /** A bone's pivot on the picture (y down), moved by its matrix in pose: where the preview draws its dot. */
+  pivot(pose: Pose, bone: string): [number, number] {
+    const w = this.setupWorld[bone];
+    const [px, py] = apply(this.C, w[4], w[5]);
+    return apply(pose[bone], px, py);
+  }
+}

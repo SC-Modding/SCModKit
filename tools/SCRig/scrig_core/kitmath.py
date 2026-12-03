@@ -97,6 +97,26 @@ def _scmk_rig_sample(keys, t, fields, smooth=False):
     return [val(keys[-1], f) for f in fields]
 
 
+def _scmk_rig_skin_shader(n):
+    # the skin's weights for n bones; the same sums as Rig.at
+    var = "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\n"
+    code = "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\n"
+    for i in range(n):
+        var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\nuniform vec4 u_c{0};\n".format(i)
+        code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i)
+        if i == 0:
+            code += "w = max(w, u_floor);\n"
+        code += "acc += w * (mat2(u_m{0}.xy, u_m{0}.zw) * p + u_t{0});\ntot += w;\n".format(i)
+    # pinned edges (left, right, top, bottom; 0 = not pinned): the bending fades out toward them, as Rig.at
+    code += ("float k = 1.0;\n"
+             "if (u_pin.x > 0.0) k *= smoothstep(0.0, u_pin.x, p.x);\n"
+             "if (u_pin.y > 0.0) k *= smoothstep(0.0, u_pin.y, u_size.x - p.x);\n"
+             "if (u_pin.z > 0.0) k *= smoothstep(0.0, u_pin.z, p.y);\n"
+             "if (u_pin.w > 0.0) k *= smoothstep(0.0, u_pin.w, u_size.y - p.y);\n"
+             "gl_Position = vec4(mix(p, acc / tot, k), gl_Position.z, gl_Position.w);\n")
+    return var, code
+
+
 def _scmk_rig_smooth(width, d):
     # GLSL's smoothstep(0, width, d)
     if width <= 0:

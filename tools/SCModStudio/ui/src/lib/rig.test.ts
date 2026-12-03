@@ -122,3 +122,23 @@ describe("review fixes", () => {
     expect(get(rigDirty)).toBe(false);
   });
 });
+
+describe("preview", () => {
+  it("preview_note", async () => {
+    const { previewNote } = await import("./rig");
+    expect(previewNote({ errors: ["the skin has 25 bones, 24 at most"] }, "thrust"))
+      .toBe("The kit refuses this rig: the skin has 25 bones, 24 at most");
+    const still = { errors: [], skeleton: { bones: [{ name: "root" }], animations: { still: { bones: { root: { translate: [{ time: 0, x: 0, y: 0 }] } } } } } };
+    expect(previewNote(still, "still")).toBe("This animation doesn't move (0 s): 0.9.12 makes motion.");
+    const moving = { errors: [], skeleton: { bones: [{ name: "root" }], animations: { thrust: { bones: { root: { translate: [{ time: 0, x: 0, y: 0 }, { time: 0.8, x: 5, y: 0 }] } } } } } };
+    expect(previewNote(moving, "thrust")).toBe("");
+  });
+
+  it("deep_mark", async () => {
+    const { deepMark } = await import("./rig");
+    expect(deepMark(0.6, 0.8)).toBeCloseTo(0.75, 12);
+    expect(deepMark(1.0, 0.8)).toBeCloseTo(0.25, 12);
+    expect(deepMark(0, 0.8)).toBe(0);
+    expect(deepMark(0.4, 0)).toBeNull();
+  });
+});

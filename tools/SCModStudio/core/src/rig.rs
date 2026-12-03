@@ -40,6 +40,13 @@ pub fn check(sc: &mut Sidecar, folder: &Path, model: &Value) -> Result<Vec<Strin
     Ok(strings(&r["errors"]))
 }
 
+/// What the kit would play after a save, written nowhere: the files saving would write, the kit's words if it
+/// refuses them, the animation, the deepest moment, each quality tier's knobs and drawn bones, and the kit's skin
+/// shader (scmk_rig_project.preview_rig).
+pub fn preview(sc: &mut Sidecar, folder: &Path, model: &Value) -> Result<Value, StudioError> {
+    Ok(sc.call("rig.preview", json!({"folder": folder, "model": model}), TIMEOUT)?)
+}
+
 /// The rig's picture, its bytes: {"game": name} from the chosen game, {"file": name} from the rig folder.
 pub fn picture(profile: Option<&Profile>, folder: &Path, picture: &Value) -> Result<Vec<u8>, StudioError> {
     if let Some(name) = picture.get("game").and_then(Value::as_str) {

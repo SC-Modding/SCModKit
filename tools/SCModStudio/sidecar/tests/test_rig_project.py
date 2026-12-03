@@ -26,7 +26,9 @@ def bone(model, name):
     return next(b for b in model["bones"] if b["name"] == name)
 
 
-class RigProject(unittest.TestCase):
+class Rigs(unittest.TestCase):
+    """Copies of SC Motion's rigs in a temp folder."""
+
     def setUp(self):
         import scmk_rig_project
         self.rp = scmk_rig_project
@@ -43,6 +45,8 @@ class RigProject(unittest.TestCase):
     def files(self, folder):
         return {n: raw(folder, n) for n in sorted(os.listdir(folder))}
 
+
+class RigProject(Rigs):
     def test_six_rigs_round_trip(self):
         for key in RIGS:
             with self.subTest(key):
@@ -256,6 +260,71 @@ class RigProject(unittest.TestCase):
             with self.subTest(bad):
                 with self.assertRaises(ValueError):
                     self.rp.save_rig(folder, m, bad)
+
+
+class Preview(Rigs):
+    """0.9.11: what the kit would play after a save (rig.preview), written nowhere."""
+
+    def stamps(self, folder):
+        return {n: (raw(folder, n), os.stat(os.path.join(folder, n)).st_mtime_ns) for n in sorted(os.listdir(folder))}
+
+    def test_preview_is_what_saving_writes(self):
+        for key in RIGS:
+            with self.subTest(key):
+                folder = self.copy(key)
+                before = self.stamps(folder)
+                model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+                p = self.rp.preview_rig(folder, model)
+                self.assertEqual(p["errors"], [], key)
+                self.assertEqual(p["skeleton"], json.loads(raw(folder, "skeleton.json")))
+                self.assertEqual(p["skin"], json.loads(raw(folder, "skin.json")))
+                self.assertEqual(self.stamps(folder), before, key)
+        folder = os.path.join(self.tmp, "bandit")
+        before = self.stamps(folder)
+        model = self.rp.open_rig(folder)["model"]
+        bone(model, "belly")["px"] += 10
+        p = self.rp.preview_rig(folder, model)
+        sk, skin = self.rp._Rig(folder).build(model)
+        self.assertEqual((p["skeleton"], p["skin"]), (sk, skin))
+        self.assertNotEqual(p["skeleton"], json.loads(raw(folder, "skeleton.json")))
+        self.assertEqual(self.stamps(folder), before)                       # nothing written
+        self.assertEqual(p["anim"], "thrust")                               # scene.json's
+
+    def test_preview_kit_refusal(self):
+        folder = self.copy("robber")
+        model = self.rp.open_rig(folder)["model"]
+        root = model["bones"][0]["name"]
+        i = 0
+        while len(model["skin"]) < 25:
+            model["bones"].append({"name": "extra{}".format(i), "parent": root, "px": 100 + i, "py": 100, "used": []})
+            model["skin"].append({"bone": "extra{}".format(i), "x": 100 + i, "y": 100, "r": 20, "s": None})
+            i += 1
+        self.assertEqual(self.rp.preview_rig(folder, model), {"errors": ["the skin has 25 bones, 24 at most"]})
+
+    def test_preview_still_rig(self):
+        folder = os.path.join(self.tmp, "MyRig")
+        self.rp.new_rig(folder, {"game": "images/scenes/x/body.png"}, [800, 600])
+        p = self.rp.preview_rig(folder, self.rp.open_rig(folder)["model"])
+        self.assertEqual(p["errors"], [])
+        self.assertEqual(p["anim"], "still")
+        self.assertEqual(p["deep"], 0.0)
+
+    def test_preview_tiers(self):
+        folder = self.copy("bandit")
+        p = json.loads(json.dumps(self.rp.preview_rig(folder, self.rp.open_rig(folder)["model"])))
+        self.assertEqual(p["tiers"], ["light", "medium", "high", "ultra", "extreme"])
+        detail = p["skin"].get("detail", [])
+        self.assertTrue(detail)
+        self.assertLessEqual(len(p["drawn"]["light"]), 6)
+        self.assertFalse(set(p["drawn"]["light"]) & set(detail))
+        self.assertEqual(p["drawn"]["high"], list(p["skin"]["skin"]))
+        self.assertEqual(set(p["shaders"]), {str(len(v)) for v in p["drawn"].values()})
+        n = len(p["drawn"]["high"])
+        self.assertIn("uniform vec4 u_c{};".format(n - 1), p["shaders"][str(n)]["variables"])
+        self.assertEqual(p["knobs"]["high"], {"grid": [65, 37], "max_bones": 24, "rate": 0, "samples": 240,
+                                              "smooth_keys": False, "springs": False})
+        self.assertEqual(p["knobs"]["extreme"]["springs"], True)
+        self.assertGreater(p["deep"], 0)
 
 
 if __name__ == "__main__":

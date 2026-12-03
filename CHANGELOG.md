@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.11 (2026-12-03, no download)
+SC Mod Studio 0.4.0: the Rigs section's live preview, with the kit's own shader.
+
+**For modders**
+- SC Mod Studio, Rigs, Preview: the rig you are editing, saved or not, plays on its picture as the kit would play it
+  after a save, through the kit's own skin shader and pose maths; nothing is written. Choose the animation, the
+  quality tier (High at first; Light to Extreme draw as the game does), the clock (seconds a stroke), speed (50 to
+  200 %), force (0 to 150 %) and whether the bones are drawn; Play/Pause and a scrub bar, with the deepest moment
+  (the hold's pose) marked: a click on it goes there. A rig the kit refuses shows the kit's words instead; a still
+  animation (a new rig's) says so; without a picture a plain grid bends.
+
+**For programmers**
+- `tools/SCRig`: `kitmath` also carries the kit's skin shader text (`_scmk_rig_skin_shader`), copied by
+  `gen_kitmath.py`.
+- The sidecar's `rig.preview`: the files saving would write, read by the kit's own rig (`kitmath`): its refusal, or
+  the dicts, the animation, the deepest moment, each tier's knobs and drawn bones, and the shader for each bone count.
+  The Rust core's `rig::preview`, the command `rig_preview`.
+- The window: `kitrig.ts` (the kit's `SCMKRig` pose maths, springs and skin weights, ported line for line), held to
+  `fixtures/kitrig.json`, which the kit's own maths wrote (`sidecar/kitrig_fixture.py`; a test fails when it is out
+  of date); `clock.ts` (the kit's clock, with pause, seek and a stroke length changed in place); `skingl.ts` (the
+  kit's GLSL in the frame Ren'Py runs it in, its grid mesh and uniforms); `RigPreview.svelte`.
+- `--selftest` adds `preview`.
+- Tests: kit 249; Studio: sidecar 51 (rig project 17, preview 4), core 48, app 2 (`--selftest`, 10 lines),
+  interface 51 (kit rig 9, drawing 7); in the built app, bandit's posed bones are where the kit puts them and a test
+  picture's dots are drawn where the kit's skin puts them.
+
 ## 0.9.10 (2026-12-03, no download)
 SC Mod Studio 0.3.0: the Rigs section's first part, a rig's bones on its picture.
 
