@@ -38,7 +38,7 @@ Your mod's `scmk.json` now has:
 - Only the keys you list change. A game update that adds new texts loses nothing.
 - Keep the game's `{tags}` (colours, sizes) and `[names]` where they were, if a text has them.
 
-You can also type keys and texts into `scmk.json` by hand, or in the desktop Mod Maker's **Texts** tab.
+You can also type keys and texts into `scmk.json` by hand, or in SC Mod Studio's **Texts** section.
 
 ## Translating
 To improve a whole translation, put every fixed text under its language. Players keep the game's file; yours goes on top. Tell them which game version you checked: new versions bring new texts.

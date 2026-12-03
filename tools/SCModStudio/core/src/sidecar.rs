@@ -139,13 +139,26 @@ impl Sidecar {
         Ok(())
     }
 
-    fn stop(&mut self) -> String {
+    /// Stops it and gives the last line it wrote to stderr. `graceful`: its stdin closed, it ends by itself and cleans
+    /// up after itself (the built program unpacks into %TEMP%\_MEI*, which a kill leaves behind, about 115 MB), killed
+    /// only if it hasn't within 3 s. Not graceful (it hung or broke): killed at once.
+    fn stop(&mut self, graceful: bool) -> String {
         match self.running.take() {
-            Some(mut r) => {
-                let _ = r.child.kill();
-                let _ = r.child.wait();
+            Some(r) => {
+                let Running { mut child, stdin, lines, stderr } = r;
+                drop(stdin);
+                let since = Instant::now();
+                while graceful && since.elapsed() < Duration::from_secs(3) {
+                    if let Ok(Some(_)) = child.try_wait() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(30));
+                }
+                let _ = child.kill(); // nothing when it has ended already
+                let _ = child.wait();
+                drop(lines);
                 thread::sleep(Duration::from_millis(50)); // its last stderr lines
-                let tail = r.stderr.lock().unwrap();
+                let tail = stderr.lock().unwrap();
                 tail.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default()
             }
             None => String::new(),
@@ -177,7 +190,7 @@ impl Sidecar {
             r.stdin.write_all(line.as_bytes()).and_then(|_| r.stdin.flush())
         };
         if wrote.is_err() {
-            return Err(SidecarError::Crashed(self.stop()));
+            return Err(SidecarError::Crashed(self.stop(false)));
         }
         let mut deadline = Instant::now() + timeout;
         loop {
@@ -205,10 +218,10 @@ impl Sidecar {
                     return Ok(answer.get("result").cloned().unwrap_or(Value::Null));
                 }
                 Err(RecvTimeoutError::Timeout) => {
-                    self.stop();
+                    self.stop(false);
                     return Err(SidecarError::Timeout(method.into()));
                 }
-                Err(RecvTimeoutError::Disconnected) => return Err(SidecarError::Crashed(self.stop())),
+                Err(RecvTimeoutError::Disconnected) => return Err(SidecarError::Crashed(self.stop(false))),
             }
         }
     }
@@ -216,6 +229,6 @@ impl Sidecar {
 
 impl Drop for Sidecar {
     fn drop(&mut self) {
-        self.stop();
+        self.stop(true);
     }
 }

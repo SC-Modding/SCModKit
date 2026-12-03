@@ -414,7 +414,7 @@ init -900 python:
                     named(where, b.get("give_status"))
         return data, errors
     # ---- the Mod Maker's forms ---------------------------------------------------
-    # The desktop app (tools/SCModMaker) and the in-game form make statuses and skills from a form's answers
+    # The desktop app (SC Mod Studio) and the in-game form make statuses and skills from a form's answers
     # with these, so both write the same scmk.json. A form is a dict of answers: "name", "text", "turns",
     # "how1"/"what1"/"by1" (a change: add, stamina, 5)... An answer the form doesn't have keeps the old value.
     SCMK_FORM_HER = ("stamina", "energy", "willpower", "arousal", "corruption", "fatigue", "momentum")

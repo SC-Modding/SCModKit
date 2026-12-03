@@ -2,7 +2,7 @@
 
 ## Before you share
 - **Test it** with a new game and with a save, and with the popular mods switched on too.
-- **Check it**: the Mod Maker's **Check**, or your log (`mod_logs/<id>.txt`) after a start of the game.
+- **Check it**: the **Check** of SC Mod Studio or the in-game Mod Maker, or your log (`mod_logs/<id>.txt`) after a start of the game.
 - **Write README.txt**: the first lines are what players read in Modifications and on your page. Say what it does, that it needs SC Mod Kit, and which game version you tested.
 - **In other languages too** (optional): `README.ru.txt`, `README.fr.txt`, `README.es.txt`, `README.de.txt`, `README.zh-Hans.txt` next to `README.txt`. With SC Mod Kit on, a player who plays in that language sees that file in Modifications and on your page, everyone else sees `README.txt`. A short one is enough: what it does, how to install, and a line saying the full description is in `README.txt`. Use the game's own names for its menus ("Модификации", "Appliquer et redémarrer"...). See [Descriptions in other languages](#descriptions-in-other-languages).
 - **Raise the version** in `mod.json` (`0.1.0`, then `0.1.1` for a fix, `0.2.0` for something new).
@@ -19,7 +19,7 @@ QuickFights-0.1.0.zip
     scmk.json
 ```
 
-The desktop Mod Maker's **Make the zip** does exactly this. By hand: right-click your mod's folder > Send to > Compressed (zipped) folder.
+SC Mod Studio's **Make the zip** does exactly this. By hand: right-click your mod's folder > Send to > Compressed (zipped) folder.
 
 ## Where
 Where the game's community shares mods: its Discord, and SCModStore's catalog (ask 0pt1mist). Say in your post:
@@ -43,7 +43,7 @@ QuickFights/
 - A machine translation is better than none, but say so on its first line ("Machine translated, corrections welcome"), so a player who knows the language can send you a better one. The game does the same: its Russian, Spanish, French and German are marked "(ML)" in its language list.
 
 ### Machine translation on your PC
-In the desktop Mod Maker: **Translate...** ([The Mod Maker](MOD_MAKER.md#translate)). Without the app, `tools/scmk_translate.py` (in the modder download) translates your `README.txt`, your `translation/en/mod_<id>.json` and the texts of your `scmk.json` into the game's languages, offline:
+In SC Mod Studio: **Translate** ([SC Mod Studio](MOD_STUDIO.md#translate)). Without the app, `tools/scmk_translate.py` (in the modder download) translates your `README.txt`, your `translation/en/mod_<id>.json` and the texts of your `scmk.json` into the game's languages, offline:
 
 ```
 python -m pip install ctranslate2 sentencepiece

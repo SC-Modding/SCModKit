@@ -96,7 +96,7 @@ mods\MyPack\
   assets\MyPack\  your own pictures, if you link any
 ```
 
-Open `scmk.json` in Notepad to see how little it takes ([all of it explained](../nocode/NUMBERS_AND_RULES.md)). The desktop Mod Maker's **Pictures** tab edits the same links and edits.
+Open `scmk.json` in Notepad to see how little it takes ([all of it explained](../nocode/NUMBERS_AND_RULES.md)). SC Mod Studio's **Pictures** section edits the same links and edits.
 
 ## Before you share
 - Write what the pack changes in `README.txt`, and the game version you made it for.

@@ -48,7 +48,7 @@ mods/MyPack/
 - `"folder"` (optional): another folder than `images`, like `{"folder": "gui"}` for `assets/MyPack/gui/...`.
 - The switch applies after a restart: pictures already loaded keep their look until then.
 
-Make it in one step: the template `NoCodePictures`, or the Mod Maker's "Pictures" kind.
+Make it in one step: the template `NoCodePictures`, or the "Pictures" kind in SC Mod Studio or the in-game Mod Maker.
 
 ### Your pictures under any name: "link"
 Instead of copying the game's folders, name the game's picture and yours:

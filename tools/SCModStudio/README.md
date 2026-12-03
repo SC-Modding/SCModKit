@@ -1,7 +1,8 @@
 # SC Mod Studio
 
-A desktop app for making Saintly Corruption mods, and later scenes on a rig. It will replace the Mod Maker
-(`tools/SCModMaker`); until its packaged download comes (kit 0.9.13) both are here.
+A desktop app for making Saintly Corruption mods, and scenes on a rig. It replaced the desktop Mod Maker in kit 0.9.13
+(the same forms, the same files). The modder download carries it ready to run, in `tools/SCModStudio/app/`; build that
+folder with `package.ps1` (below).
 
 **0.6.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
 (since 0.4.0), motion (since 0.5.0), masks, import and export. The files it makes are the

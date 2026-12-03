@@ -4,7 +4,7 @@ A skill is something the heroine can do in battle, from her Willpower or Attack 
 row that lasts some turns and can do something every turn. Both go in `scmk.json`, next to
 [numbers, rules and settings](NUMBERS_AND_RULES.md). The game shows, charges and counts them like its own.
 
-The [Mod Maker](MOD_MAKER.md) makes them with forms: every field on your desktop, and a short form for a skill
+[SC Mod Studio and the in-game Mod Maker](MOD_STUDIO.md) make them with forms: every field on your desktop, and a short form for a skill
 in the game. The example `examples/CalmingWordNoCode` is the whole thing: a skill with a cut-in that calms the enemy and makes
 the heroine Calm for 3 turns. `examples/CalmingWord` is the same mod in code.
 
@@ -74,7 +74,7 @@ a save loads.
 ## Mistakes
 
 The kit checks the file when the game starts. A mistake is written in your mod's log (`mod_logs\<your mod>.txt`)
-with its line, in plain words, and your mod stays off until it's fixed. The [Mod Maker](MOD_MAKER.md) checks it
+with its line, in plain words, and your mod stays off until it's fixed. [SC Mod Studio and the in-game Mod Maker](MOD_STUDIO.md) check it
 while you edit. A key the game or another mod already has gives a short notice; that one status or skill is left
 out and the rest of your mod works. A change to something that isn't there (`"enemy.lust"`) gives a notice the
 first time the skill is used, and the battle goes on.

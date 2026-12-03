@@ -9,7 +9,7 @@ mods/QuickFights/
   scmk.json      what your mod changes: read by SC Mod Kit
 ```
 
-This page explains every part of `scmk.json` but two: skills and statuses have [their own page](SKILLS_AND_STATUSES.md). You can write it by hand in Notepad, or let the [Mod Maker](MOD_MAKER.md) do it. The templates `NoCodeRules`, `NoCodeBalance` and `NoCodePictures` are ready-made starts.
+This page explains every part of `scmk.json` but two: skills and statuses have [their own page](SKILLS_AND_STATUSES.md). You can write it by hand in Notepad, or let [SC Mod Studio or the in-game Mod Maker](MOD_STUDIO.md) do it. The templates `NoCodeRules`, `NoCodeBalance` and `NoCodePictures` are ready-made starts.
 
 ## A whole example
 
@@ -47,7 +47,7 @@ A mistake doesn't crash the game. The kit turns your mod off, tells the player i
 scmk.json, line 6: a comma is missing (between two entries, after a value)
 ```
 
-The Mod Maker's **Check** button shows the same, before you even start the game.
+The **Check** of SC Mod Studio or the in-game Mod Maker shows the same, before you even start the game.
 
 ## The parts
 
@@ -176,10 +176,10 @@ The game has hundreds of numbers, written in CAPITALS: pause lengths, costs, cha
 python -I tools/scmk_game_index.py --game "C:\Games\SaintlyCorruption" --out C:\mods\index
 ```
 
-`C:\mods\index\game_index.md` lists every number with the game's value, every status with its key, and more. The desktop Mod Maker can load it and offer the names in a list. The index describes your own copy of the game: keep it for yourself.
+`C:\mods\index\game_index.md` lists every number with the game's value, every status with its key, and more. SC Mod Studio can load it and offer the names in a list. The index describes your own copy of the game: keep it for yourself.
 
 ## Testing
-1. Put your folder in the game's `mods` folder (or use the Mod Maker's **Try it in the game**).
+1. Put your folder in the game's `mods` folder (or use SC Mod Studio's **Try it in the game**).
 2. Modifications: tick SC Mod Kit and your mod, Apply and Restart.
 3. Your mod has a tab in the kit window (Modifications > your mod > **Options**). Its log is `mod_logs/<id>.txt`: it lists what your mod set up, every number it changed, and any mistake.
 

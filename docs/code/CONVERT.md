@@ -6,7 +6,7 @@ Already have a mod that works without the kit? `tools/scmk_convert.py` makes a c
 python -I tools/scmk_convert.py C:\mods\MyOldMod
 ```
 
-It writes the copy to `C:\mods\MyOldMod_kit\MyOldMod`, and `CONVERT_REPORT.txt` next to it, which lists every change and what is left for you. Line numbers in the report are the copy's. Want to see the report first? Add `--report-only`: nothing is written. Without the command line: the desktop Mod Maker's **Convert a mod...** does the same, with a Preview button ([The Mod Maker](../nocode/MOD_MAKER.md#convert-a-mod)).
+It writes the copy to `C:\mods\MyOldMod_kit\MyOldMod`, and `CONVERT_REPORT.txt` next to it, which lists every change and what is left for you. Line numbers in the report are the copy's. Want to see the report first? Add `--report-only`: nothing is written. Without the command line: SC Mod Studio's **Convert** does the same, with a Preview button ([SC Mod Studio](../nocode/MOD_STUDIO.md#convert-a-mod)).
 
 | Option | What it does |
 |---|---|

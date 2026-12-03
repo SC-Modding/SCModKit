@@ -2,10 +2,9 @@
 *.bak
 __pycache__/
 mod_logs/
-tools/SCModMaker/build/
-tools/SCModMaker/dist/
 tools/SCModStudio/sidecar/build/
 tools/SCModStudio/sidecar/dist/
+tools/SCModStudio/dist/
 tools/SCModStudio/src-tauri/target/
 tools/SCModStudio/src-tauri/gen/
 tools/SCModStudio/src-tauri/binaries/

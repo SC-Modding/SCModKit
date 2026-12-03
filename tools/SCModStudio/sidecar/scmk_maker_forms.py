@@ -1,6 +1,7 @@
 """The Mod Maker's forms without a window: what each form asks, what it starts with, and what its answer does to
-the mod. The desktop Mod Maker (SCModMaker.pyw) and SC Mod Studio's sidecar both use it, so both write the same
-scmk.json. Golden cases recorded from the Mod Maker pin it (tests/golden_forms.json, tests/test_forms.py).
+the mod. SC Mod Studio's sidecar uses it (the desktop Mod Maker did too, until the Studio replaced it in kit 0.9.13),
+so both wrote the same scmk.json. Golden cases recorded from the Mod Maker pin it (tests/golden_forms.json,
+tests/test_forms.py).
 
 A form is a kind and, when it edits something, where that is ("at"):
     toggle, slider, choice, section, note   a setting; at: its row

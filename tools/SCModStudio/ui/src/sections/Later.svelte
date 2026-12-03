@@ -10,7 +10,6 @@
   <h2>{section.label}</h2>
   <p>{section.about}</p>
   <span class="badge">Comes in {section.comes}</span>
-  {#if section.id !== "rigs"}<p class="hint">Until then the Mod Maker (tools\SCModMaker) does it.</p>{/if}
 </div>
 
 <style>
@@ -48,9 +47,5 @@
     color: var(--accent);
     font-size: var(--size-small);
     font-weight: 600;
-  }
-  .hint {
-    font-size: var(--size-small);
-    color: var(--faint);
   }
 </style>

@@ -12,7 +12,7 @@ Your log has the mistake in plain words, with its line:
 - **"... is not a setting of this file"**: a rule's `"if"` or `"$name"` names a setting your `"settings"` doesn't have. Check the spelling.
 - **"... goes in mod.json"**: `name`, `author` and `version` belong in `mod.json`.
 
-The Mod Maker's **Check** (in the game or on the desktop) shows the same without starting the game.
+The **Check** of the Mod Maker in the game, or of SC Mod Studio on the desktop, shows the same without starting the game.
 
 ## My rule does nothing
 - **Its switch is off**: the rule's `"if"` names a switch; is it on, on your page?

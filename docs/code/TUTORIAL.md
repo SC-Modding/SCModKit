@@ -24,7 +24,7 @@ In the commands below, change `C:\modkit` and `C:\Games\SaintlyCorruption` to wh
 ## 1. Make the mod
 In the game: Modifications > SC Mod Kit > **Options**, Game page, switch on **I make mods**. On the new **Make mods** tab: Kind **Rules**, Name `Second Wind`, your name, **Make it and restart**.
 
-(Or by hand: copy `template/NoCodeRules` to the game's `mods` folder as `SecondWind`, and in its three files change `NoCodeRules` to `SecondWind`, `nocoderules` to `secondwind` and `No Code Rules` to `Second Wind`. The desktop Mod Maker or `python -I tools/scmk_new.py SecondWind --from NoCodeRules` do the same.)
+(Or by hand: copy `template/NoCodeRules` to the game's `mods` folder as `SecondWind`, and in its three files change `NoCodeRules` to `SecondWind`, `nocoderules` to `secondwind` and `No Code Rules` to `Second Wind`. SC Mod Studio or `python -I tools/scmk_new.py SecondWind --from NoCodeRules` do the same.)
 
 ## 2. Look at scmk.json
 Open `mods/SecondWind/scmk.json`:

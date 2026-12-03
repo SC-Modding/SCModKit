@@ -28,6 +28,35 @@ kit's own drawing of the same rig, checked against a screenshot of the game.
   71 (masks 7); in the built app, bandit imported and exported byte for byte and masks made in the Mask tool; against
   the kit, the preview of bandit at its deepest moment is within 0.5 of 255 on average of the game's own screenshot.
 
+### 0.9.13, part 2: SC Mod Studio replaces the Mod Maker
+**For modders**
+- The modder download carries SC Mod Studio ready to run, in `tools/SCModStudio/app/`: double-click
+  `sc-mod-studio.exe` (keep `scmk-sidecar.exe`, its helper, next to it). It needs no Python: Windows 11 has the
+  WebView2 that draws its window. `LICENSES/` lists everything it bundles, with each licence.
+- The desktop Mod Maker is gone: SC Mod Studio does all it did, and the mods it makes are the same, file for file.
+  The docs name SC Mod Studio; [SC Mod Studio and the in-game Mod Maker](docs/nocode/MOD_STUDIO.md) is the app's page
+  (it was MOD_MAKER.md), and tutorials 4 and 7 follow the Studio's buttons (their pictures and video still show the Mod
+  Maker, until the docs are redone in 0.9.21). A mod's `README.txt` is written in Notepad (the Studio has no README
+  button).
+- Your mods live in a folder of yours: the Studio never writes in the game's folder (only **Try it in the game** copies
+  a mod in). A mod made in the game's `mods` folder before: copy its folder out and open the copy.
+
+**For programmers**
+- `tools/SCModStudio/package.ps1` builds `tools/SCModStudio/dist/SCModStudio/` (not in git): the release app, the
+  sidecar, `LICENSES/` (`licenses.py`: the Rust crates, npm packages and Python packages it bundles, from this PC's
+  own copies, the Python ones read from the sidecar build's record; a package without a licence file gets its
+  licence's text from another bundled package, said so; the vendors' libraries, cuDNN and Intel OpenMP in
+  ctranslate2, the WebView2 loader, OpenSSL and the C runtime, are named with their licence and where its text is),
+  `README.txt` and `VERSION.txt`.
+- The sidecar is stopped by closing its input (it ends and cleans up after itself, killed after 3 s); a hung or broken
+  one is still killed at once. A kill left its unpacked files (about 115 MB) in the temp folder each time (the
+  self-test did it on every run).
+- `tools/SCModMaker/` removed. The tests already used the forms and the core from `tools/SCModStudio/sidecar`.
+- Tests: kit 251 (the docs name the Studio, and no doc puts a Studio mod in the game's folder); Studio: sidecar 92
+  (the package 6: its licences, against what the build bundled too, its files, no picture, its selftest from a folder
+  with a space and a non-ASCII letter and no Python on the PATH, and nothing left in the temp folder); the
+  modder download unzipped, its Studio makes the Mod Maker's files byte for byte.
+
 ## 0.9.12 (2026-12-03, no download)
 SC Mod Studio 0.5.0: the Rigs section makes a rig's motion.
 
@@ -433,7 +462,7 @@ Covers 0.7.1 to 0.7.3 (0.7.1 and 0.7.2 had no download).
   folder is refused, so the game's art never goes in a mod.
 - The in-game Mod Maker has a fifth part, **Skills and statuses**: the mod's list with any mistakes, and a short
   form for a new skill (name, menu, cost, one change to the enemy or to her, a wait of some turns). It writes
-  the same `scmk.json` as the desktop forms. [The Mod Maker](docs/nocode/MOD_MAKER.md).
+  the same `scmk.json` as the desktop forms. [The Mod Maker](docs/nocode/MOD_STUDIO.md).
 
 **For programmers**
 - The forms' functions are in the checker's block of scmk_70_datamods.rpy (`scmk_form_status`,

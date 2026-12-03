@@ -7,7 +7,7 @@ A modder asks for a feature, on Discord or as an issue, and says which mods need
 ## The aims
 
 ### 1. Lower the barrier
-Someone with a good idea shouldn't have to learn Ren'Py's internals and the game's code before they can try it, or learn to code at all. Pictures, texts, numbers and simple rules ("after an orgasm, she gets stamina back") need only a small text file, or a few clicks in the Mod Maker. For coders, the template runs as soon as it's installed, events say when things happen, and a recipe shows each common task. A first mod should take an evening, not a week.
+Someone with a good idea shouldn't have to learn Ren'Py's internals and the game's code before they can try it, or learn to code at all. Pictures, texts, numbers and simple rules ("after an orgasm, she gets stamina back") need only a small text file, or a few clicks in the Mod Maker or SC Mod Studio. For coders, the template runs as soon as it's installed, events say when things happen, and a recipe shows each common task. A first mod should take an evening, not a week.
 
 ### 2. Mods that get along
 Players want to run several mods at once. Today two mods can patch the same function, take the same key, or ship a file with the same name, and one of them quietly stops working. Nobody knows why. The kit gives mods shared ways to do these things:

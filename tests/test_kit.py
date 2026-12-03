@@ -1335,6 +1335,32 @@ class Reference(unittest.TestCase):
                             bad.append("{}: {}".format(os.path.relpath(p, REPO), link))
         self.assertEqual(bad, [])
 
+    def test_docs_name_the_studio(self):
+        # 0.9.13: SC Mod Studio replaces the desktop Mod Maker; no doc or readme sends anyone to tools/SCModMaker (the
+        # changelog's history aside), and the app's page is MOD_STUDIO.md
+        bad = []
+        for root, dirs, files in os.walk(REPO):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "target", "dist", "build")]
+            for f in files:
+                if f.endswith((".md", ".txt")) and f != "CHANGELOG.md":
+                    p = os.path.join(root, f)
+                    if "SCModMaker" in _read(p, "utf-8"):
+                        bad.append(os.path.relpath(p, REPO))
+        self.assertEqual(bad, [])
+        self.assertTrue(os.path.isfile(os.path.join(REPO, "docs", "nocode", "MOD_STUDIO.md")))
+        self.assertFalse(os.path.exists(os.path.join(REPO, "docs", "nocode", "MOD_MAKER.md")))
+        self.assertFalse(os.path.exists(os.path.join(REPO, "tools", "SCModMaker")))
+
+    def test_the_studio_s_mods_live_outside_the_game(self):
+        # SC Mod Studio never writes in a game folder (only Try it copies a mod in): no doc tells to make or keep a
+        # Studio mod in the game's mods folder, and its page says where a mod goes
+        for t in ("04_RULES_AND_NUMBERS.md", "07_SKILL_WITHOUT_CODE.md"):
+            text = _read(os.path.join(REPO, "docs", "tutorials", t), "utf-8")
+            self.assertNotIn("the game's `mods` folder is easiest", text, t)
+            self.assertNotIn("If you made the mod in the game's `mods` folder", text, t)
+        page = _read(os.path.join(REPO, "docs", "nocode", "MOD_STUDIO.md"), "utf-8")
+        self.assertIn("never writes in the game's folder", page)
+
     def test_up_to_date_and_complete(self):
         import scmk_docs
         text, missing = scmk_docs.build()
