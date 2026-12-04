@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.19 (2026-12-05, no download)
+Whole new sex events from a mod, made of the game's pictures by reference: nothing of the game's is copied.
+
+**For modders**
+- `MOD.scene(key, spec)` and `"scenes"` in `scmk.json` (API.md, "New scenes"): a key starting with the mod id;
+  the title, the desire and its limit, the enemy types that can pick it; the layers and their pictures; the men's
+  places, each with steps (the game's status and act, the pictures they change) and where he can finish; her
+  orgasm's pictures; a picture over her for each place she's cummed at; the end; a gallery entry; a rig scene.
+- It runs on the game's own fight: her skills, the men's turns (more men than places watch and stroke themselves, as
+  in the game's events), their finish, her orgasm, the end back in the fight; the gallery entry unlocks when the
+  scene is first seen, and replays it.
+- A wrong shape names the field in the mod's log; a name the game doesn't have (a status, an enemy type, a picture)
+  switches that scene off when the game starts, with a plain warning, and the rest of the mod stays on.
+- Saves made inside a mod's scene load. Without that mod (or with it off), the player gets a notice and is back in
+  the fight.
+- `scmk_scene_check(key, spec, mod_id)`: a scene's mistakes; SC Mod Studio 0.6.1's scmk.json check uses it.
+- Tests: 286.
+
 ## 0.9.18 (2026-12-04, no download)
 What Exploration: Comfort Yourself, Night Faithful, After the Rite: Event 1 and the cult hideout's explore pictures
 needed (SC Motion 0.2.11): loops slower than the clock, frames that loop, a picture inside a Transform.

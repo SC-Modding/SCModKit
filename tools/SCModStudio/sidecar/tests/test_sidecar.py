@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.6.0")
+        self.assertEqual(r["studio_sidecar"], "0.6.1")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -251,6 +251,24 @@ class Sidecar(unittest.TestCase):
         self.assertEqual(self.s.call("mod.check", folder=folder, info=opened["info"],
                                      data=opened["data"])["result"]["errors"], [])
         self.assertEqual(open(os.path.join(folder, "scmk.json"), "rb").read(), before)
+
+    def test_check_scenes(self):
+        # "scenes" (MOD.scene in scmk.json): checked by the kit's own scmk_scene_check, as in the game
+        folder = self.s.call("mod.new", template="NoCodeRules", mod_id="SelfScene", name="", author="me",
+                             out=self.tmp)["result"]["folder"]
+        opened = self.s.call("mod.open", folder=folder)["result"]
+        scene = {"title": "Grind", "desire": "pussy", "enemies": ["bandit"], "layers": ["body"],
+                 "pictures": {"body": "images/scenes/sex_event_type_bandit/body.png"},
+                 "positions": [{"key": "main", "main": True, "steps": [{"status": "vaginal_sex", "act": "pussy_fuck"}]}]}
+        good = dict(opened["data"], scenes={"selfscene_grind": scene})
+        self.assertEqual(self.s.call("mod.check", folder=folder, info=opened["info"], data=good)["result"]["errors"], [])
+        bad_scene = dict(scene, positions=[{"key": "main", "main": True,
+                                            "steps": [{"status": "vaginal_sex", "act": "pussy_fukc"}]}])
+        errors = self.s.call("mod.check", folder=folder, info=opened["info"],
+                             data=dict(opened["data"], scenes={"selfscene_grind": bad_scene}))["result"]["errors"]
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("act", errors[0])
+        self.assertIn("pussy_fukc", errors[0])
 
     def test_open_not_a_mod(self):
         e = self.s.call("mod.open", folder=self.tmp)["error"]
@@ -470,7 +488,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.1")
         finally:
             s.close()
 
@@ -533,6 +551,12 @@ class CoreUnchanged(unittest.TestCase):
         old = subprocess.run(["git", "-C", REPO, "show", "618a72c:tools/SCModMaker/scmk_maker_core.py"],
                              capture_output=True, check=True).stdout.decode("utf-8").splitlines()
         new = open(os.path.join(SIDECAR, "scmk_maker_core.py"), encoding="utf-8").read().splitlines()
+
+        def without_checker(lines):
+            # checker() reads the kit's scene checker too since step 0.9.19 ("scenes" in scmk.json): left out here
+            a, b = lines.index("def checker():"), lines.index("def _form(name):")
+            return lines[:a] + lines[b:]
+        old, new = without_checker(old), without_checker(new)
         self.assertEqual(len(old), len(new))
         diff = [(a, b) for a, b in zip(old, new) if a != b]
         self.assertEqual(len(diff), 1, diff)

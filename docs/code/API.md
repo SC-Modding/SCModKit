@@ -1,4 +1,4 @@
-# SC Mod Kit by topic (0.9.16)
+# SC Mod Kit by topic (0.9.19)
 
 How the kit's parts fit together, for coded mods. Every function with all its arguments: [the reference](../reference/API_REFERENCE.md). Mods without code (pictures, texts, numbers, rules) need none of this: [Start here](../START_HERE.md).
 
@@ -142,6 +142,51 @@ scmk.scene.parts("sex_event_ass_1")       # what scene_picture can change in tha
 - `scene_pool` is per enemy type (`"bandit"`, `"robber"`, `"beggar"`, `"cultist"`...). Weights: 1 is the game's, 2 twice as likely, 0 never. Several mods' adds and removes add up; for one key's weight, the mod that loads last wins.
 - `scene_picture` takes a part of the scene: an image part (`"head"`) or a file of its folder (`"body_25.png"`). Your picture, or one of the game's by its path; nothing is copied. A part the scene doesn't have gives a plain warning once the game has started.
 - Data mods: the rule effect `"start_scene"` ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md)). The example `examples/SceneTweaks` has a weight and a picture behind a switch.
+
+## New scenes
+
+A whole new sex event, made of the game's pictures (or yours) by reference. It runs on the game's own fight: her skills, the men's turns, their finish, her orgasm, the end back in the fight, the gallery.
+
+```python
+B, I = "images/scenes/sex_event_type_bandit/", "image_sex_event_type_bandit_"
+MYMOD.scene("mymod_grind", {
+    "title": {"en": "Grind", "ru": "..."}, "hint": "Shown on its gallery card",
+    "desire": "pussy", "limit": 80,                 # the desire she needs, and how high (as the game's events)
+    "enemies": ["bandit"],                          # enemy types that can pick it
+    "layers": ["body", "head", "penis"],            # drawing order, over the room (blurred, as the game's)
+    "pictures": {"body": B + "body.png", "head": I + "head_default", "penis": I + "penis_out"},
+    "positions": [
+        {"key": "main", "main": True, "cum": ["pussy_in", "pussy_on"], "steps": [
+            {"status": "vaginal_petting", "act": "pussy_touch"},
+            {"status": "vaginal_sex", "act": "pussy_fuck", "pictures": {"penis": I + "penis_in", "head": I + "head_sex"}}]},
+        {"key": "left_hand", "cum": ["hand"], "steps": [{"status": "left_hand_handjob", "act": "handjob"}]},
+    ],
+    "orgasm": {"head": I + "head_sex_cum"},          # what changes when she climaxes
+    "cum_pictures": {"pussy_in": B + "cum_pussy_in.png"},
+    "gallery": {"location": "landingbay", "enemies": ["bandit"], "preview": "images/scenes/gallery/sex_event_type_bandit.png"},
+})
+```
+
+| Part | What it is |
+|---|---|
+| key | lower case, starting with your mod id (`"mymod_grind"`; other characters of the id as `_`). It is the scene's folder name, gallery id and profile key: `scmk.scene.start` works on it. Its pictures are its spec's (`MOD.scene_picture` is for the game's scenes), and `"enemies"` puts it in those enemy types' choice (`MOD.scene_pool` with its key works once the game has started) |
+| `"title"`, `"hint"` | the gallery card's title (also the scene's name in the desire tooltip) and hint; one text or one per language |
+| `"desire"`, `"limit"` | `"cock"`, `"mouth"`, `"breast"`, `"pussy"` or `"ass"`; 0 to 100, default 80 |
+| `"enemies"` | enemy types (`"bandit"`, `"robber"`, `"cultist"`...) that can pick it, with the game's rules for starting it: she is down, one of his kinks is that desire, hers is high enough. Inside the scene the game's own events also check her desire for each act (a man may stay at petting, a side place may turn him away); a mod scene doesn't yet: each man plays his next step every turn |
+| `"layers"`, `"pictures"` | the layers in drawing order, and each one's picture at the start: a game path, a game image name, or a picture of your mod |
+| `"positions"` | the men's places, exactly one `"main": true`. More men than places watch and stroke themselves, as in the game's events |
+| `"steps"` | per place: `"status"` (the game's status name without `_status`, like `"vaginal_sex"`; each status in one place only), `"act"` (one of the game's: `cock`, `handjob`, `mouth_fingers`, `mouth_touch`, `breast_nipples`, `breast_touch`, `breast_slap`, `footjob`, `titjob`, `pussy_clitor`, `pussy_fingers`, `pussy_touch`, `ass_touch`, `ass_smash`, `anal_fingers`, `anal_hole`, `mouth_fuck`, `pussy_fuck`, `anal_fuck`) and the `"pictures"` it changes. A man plays his next step each turn; the last repeats |
+| `"cum"` | per place, where he can finish, one picked at random: `miss`, `hair`, `hand`, `legs`, `breast`, `mouth`, `face`, `pussy_in`, `pussy_on`, `ass_in`, `ass_on` |
+| `"orgasm"`, `"cum_pictures"` | the layers that change when she climaxes; a picture over her for each place she's cummed at |
+| `"end"` | `"down"` (default: back to the fight) or a label of yours |
+| `"gallery"` | `"location"` (`"landingbay"`, `"underdecks"` or `"culthideout"`), the `"enemies"` of the replay, a `"preview"`. It unlocks when the scene is first seen, as the game's. No `"gallery"`, no entry |
+| `"rig"` | optional: a rig scene of your mod (`scmk.motion.rig_scene`), on only while this scene is |
+
+- A wrong shape gives False and names the field in your log. The game's names (statuses, enemy types, pictures) are checked when the game starts: a wrong one switches that scene off with a plain warning, the rest of your mod stays on.
+- In `scmk.json`: `"scenes": {"mymod_grind": {...}}`, the same parts ([Numbers and rules](../nocode/NUMBERS_AND_RULES.md#scenes)).
+- Saves: a save made inside a scene loads as long as the kit is there. Without the scene's mod (or with it off), the player gets a notice and is back in the fight. Without the kit, such a save can't load.
+- How it runs: the scene's label (`prepare_<key>_event`) doesn't exist; the kit's `config.missing_label_callback` sends it to the kit's own labels. The kit answers only its scenes' labels; any other goes to the callback that was there before, and a mod that sets its own later gets the kit's put back in front of it when the game starts. One scene class, `SCMKNewScene`, for every mod's scene.
+- `"rig"`: the rig scene is on only while this scene is, so the game's own scene with the same pictures isn't bent.
 
 ## Motion
 

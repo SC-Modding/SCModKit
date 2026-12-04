@@ -4,7 +4,7 @@ A desktop app for making Saintly Corruption mods, and scenes on a rig. It replac
 (the same forms, the same files). The modder download carries it ready to run, in `tools/SCModStudio/app/`; build that
 folder with `package.ps1` (below).
 
-**0.6.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
+**0.6.1:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
 (since 0.4.0), motion (since 0.5.0), masks, import and export. The files it makes are the
 Mod Maker's, byte for byte (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with

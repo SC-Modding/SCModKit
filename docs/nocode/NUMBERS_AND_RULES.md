@@ -61,6 +61,7 @@ The **Check** of SC Mod Studio or the in-game Mod Maker shows the same, before y
 | `"numbers"` | new values for the game's numbers. |
 | `"texts"` | changes to the game's own texts. See [Texts](TEXTS.md). |
 | `"pictures"` | a picture pack: your pictures in place of the game's (`"link"`), or the game's pictures changed in memory (`"edit"`). See [Pictures](PICTURES.md). |
+| `"scenes"` | whole new sex events made of the game's pictures. See [Scenes](#scenes) below. |
 
 `"name"`, `"author"` and `"version"` go in `mod.json`, not here.
 
@@ -177,6 +178,32 @@ python -I tools/scmk_game_index.py --game "C:\Games\SaintlyCorruption" --out C:\
 ```
 
 `C:\mods\index\game_index.md` lists every number with the game's value, every status with its key, and more. SC Mod Studio can load it and offer the names in a list. The index describes your own copy of the game: keep it for yourself.
+
+## Scenes
+
+A whole new sex event, made of the game's pictures (or yours) by reference: nothing of the game's is copied. Its key starts with your mod id:
+
+```json
+"scenes": {
+  "mymod_grind": {
+    "title": "Grind",
+    "desire": "pussy",
+    "enemies": ["bandit"],
+    "layers": ["body", "head", "penis"],
+    "pictures": {"body": "images/scenes/sex_event_type_bandit/body.png",
+                 "head": "image_sex_event_type_bandit_head_default",
+                 "penis": "image_sex_event_type_bandit_penis_out"},
+    "positions": [
+      {"key": "main", "main": true, "cum": ["pussy_in", "pussy_on"],
+       "steps": [{"status": "vaginal_sex", "act": "pussy_fuck",
+                  "pictures": {"penis": "image_sex_event_type_bandit_penis_in"}}]}
+    ],
+    "gallery": {"location": "landingbay", "enemies": ["bandit"]}
+  }
+}
+```
+
+Every part of a scene, and what each can be, is in [API.md, "New scenes"](../code/API.md#new-scenes). A step-by-step tutorial comes with the kit's docs update. Mistakes in a scene's shape are shown like any other; a name the game doesn't have (a status, an enemy type, a picture) switches that scene off when the game starts, with a notice, and your log says which.
 
 ## Testing
 1. Put your folder in the game's `mods` folder (or use SC Mod Studio's **Try it in the game**).

@@ -1,6 +1,6 @@
 [package]
 name = "studio_core"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2021"
 description = "SC Mod Studio's core without a window: game archives (read only), game profiles, the sidecar, the project"
 license = "MIT"

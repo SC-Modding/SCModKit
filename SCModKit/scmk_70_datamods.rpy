@@ -14,6 +14,7 @@
 #   "rules"           "when X happens, change Y": after an orgasm, add stamina
 #   "statuses"        statuses of the mod's own (icon, turns, what they do each turn)
 #   "skills"          skills in the heroine's battle menus (cost, target, what they do)
+#   "scenes"          whole new sex events, made of the game's pictures by reference (MOD.scene)
 #
 # The full guides are docs/nocode/NUMBERS_AND_RULES.md and SKILLS_AND_STATUSES.md, with examples. A mistake
 # in the file is shown to the mod's author in plain words with its line, in
@@ -40,7 +41,7 @@ init -900 python:
                         "status_gained", "orgasm")
     SCMK_DATA_EFFECTS = ("set", "add", "sub", "mult", "give_status", "notify", "start_scene")
     SCMK_DATA_TOP = ("kit", "game", "needs", "title", "settings", "pictures", "texts", "numbers", "rules", "statuses",
-                     "skills")
+                     "skills", "scenes")
     SCMK_DATA_STATUS = ("key", "icon", "turns", "infinite", "stats", "group", "battle_only", "every_turn", "tooltip", "short")
     SCMK_DATA_SKILL = ("key", "name", "tooltip", "menu", "cost", "cost_type", "target", "cutin", "icon", "not_while",
                        "does", "message")
@@ -384,6 +385,18 @@ init -900 python:
                     for i, block in enumerate(does, 1):
                         check_effects("{}, does {}".format(where, i), block, need_one=True)
 
+        # scenes: key -> spec, each checked as MOD.scene does (the game's names wait for the game)
+        scenes = data.get("scenes")
+        if scenes is not None:
+            if not isinstance(scenes, _scmk_bdict):
+                err("scenes", "a {} of scene key -> scene, like {}".format("{ }", '{"mymod_grind": { ... }}'),
+                    '"scenes"')
+            else:
+                for key, spec in scenes.items():
+                    mod_id = own_prefix[:-1] if own_prefix else str(key).split("_")[0]
+                    for field, msg in scmk_scene_check(key, spec, mod_id):
+                        err("scenes, {}".format(key), "{}: {}".format(field, msg), '"{}"'.format(key))
+
         # the statuses named in skills, statuses and rules: this file's, or (when it can be known) the game's
         if known_statuses is not None or own_prefix:
             mine = set(e.get("key") for e in data.get("statuses") or [] if isinstance(e, _scmk_bdict))
@@ -687,7 +700,8 @@ init -900 python:
 
     SCMKKit.json_check = (lambda self, text, known_events=None, known_statuses=None:
                           scmk_json_check(text, known_events, known_statuses))
-    SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None, "battle": []}
+    SCMK_DATA = {"numbers": [], "texts": [], "hooked_texts": False, "status_cache": None, "battle": [],
+                 "scenes": []}
 
     def _scmk_data_text(v):
         # a text, or the player's language from {"en": ..., "ru": ...}
@@ -908,6 +922,10 @@ init -900 python:
         # rules
         for n, r in enumerate(data.get("rules", []), 1):
             m.on(r["on"], _scmk_data_rule(m, n, r))
+
+        # scenes: registered once MOD.scene exists (scmk_69, init -869)
+        if data.get("scenes"):
+            SCMK_DATA["scenes"].append((m, data["scenes"]))
 
         # statuses and skills: made once the game has made its own classes (_scmk_data_make_battle, init 50)
         if data.get("statuses") or data.get("skills"):

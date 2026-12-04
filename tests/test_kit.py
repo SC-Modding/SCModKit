@@ -2092,7 +2092,10 @@ class GameNames(unittest.TestCase):
                   "PRE_ACTION_CALC", "POST_ACTION_CALC", "Skill", "get_basic_willpower_skills", "get_basic_stamina_skills",
                   "BATTLE_ANIMATION_DURATION", "BATTLE_LABEL", "MAIN_MENU_ID", "SKILL_TARGET_NONE",
                   "SKILL_TARGET_CURRENT_ENEMY", "WILLPOWER_LABEL", "STAMINA_LABEL", "ENERGY_LABEL", "MOMENTUM_LABEL",
-                  "SEX_EVENT_PROFILES", "EVENT_SOURCE_DOWN", "choose_enemy_sex_event", "enemy_allows_sex_actions"):
+                  "SEX_EVENT_PROFILES", "EVENT_SOURCE_DOWN", "choose_enemy_sex_event", "enemy_allows_sex_actions",
+                  "SceneManager", "SEX_EVENT_MENU_ID", "jerk_status", "ORGASM_CAUSE_ENEMY_INTERACTION",
+                  "ENEMY_SEX_REPLICA", "ENEMY_HARASSMENT_REPLICA", "REPLICA_SEX_REACTION_KEY",
+                  "REPLICA_HARASSMENT_REACTION_KEY", "TAGS_SEXUAL"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
                                                   "configure_event_scene": 1, "clean_scene_setup": 1,
                                                   "check_status": 1, "get_value": 1, "check_available": 1,
@@ -5350,6 +5353,360 @@ class DataSkills(unittest.TestCase):
         for cb in k["config"].after_load_callbacks:
             cb()
         self.assertFalse(k["scmk"].status.has("hero", "d_calm"))
+
+
+class NewScene(unittest.TestCase):
+    # MOD.scene (scmk_69_newscene.rpy): a whole new sex event made of the game's pictures by reference
+    KEY = "examplenewscene_grind"
+    B = "images/scenes/sex_event_type_bandit/"
+    IMAGES = ("image_sex_event_type_bandit_head_default", "image_sex_event_type_bandit_head_sex",
+              "image_sex_event_type_bandit_head_sex_cum", "image_sex_event_type_bandit_penis_out",
+              "image_sex_event_type_bandit_penis_in")
+
+    def spec(self, **over):
+        b = self.B
+        s = {
+            "title": {"en": "Grind", "ru": "Трение"}, "hint": "A test scene",
+            "desire": "pussy", "limit": 70, "enemies": ["bandit"],
+            "layers": ["body", "head", "penis"],
+            "pictures": {"body": b + "body.png", "head": "image_sex_event_type_bandit_head_default",
+                         "penis": "image_sex_event_type_bandit_penis_out"},
+            "positions": [
+                {"key": "main", "main": True, "cum": ["pussy_in", "pussy_on"], "steps": [
+                    {"status": "vaginal_petting", "act": "pussy_touch"},
+                    {"status": "vaginal_sex", "act": "pussy_fuck",
+                     "pictures": {"penis": "image_sex_event_type_bandit_penis_in",
+                                  "head": "image_sex_event_type_bandit_head_sex"}}]},
+                {"key": "hand", "cum": ["hand"], "steps": [{"status": "left_hand_handjob", "act": "handjob"}]},
+            ],
+            "orgasm": {"head": "image_sex_event_type_bandit_head_sex_cum"},
+            "cum_pictures": {"pussy_in": b + "cum_pussy_in.png"},
+            "gallery": {"location": "landingbay", "enemies": ["bandit"],
+                        "preview": "images/scenes/gallery/sex_event_type_bandit.png"},
+        }
+        s.update(over)
+        return s
+
+    def kit(self):
+        k, store, enemy, asked = Scenes("test_profiles").kit()
+        for p in store.SEX_EVENT_PROFILES.values():
+            p["scene_name_key"] = "ui.statuses.game_scene"
+        images = with_images(k)
+        for n in self.IMAGES:
+            images[(n,)] = n
+        files = {self.B + "body.png", self.B + "cum_pussy_in.png", "images/scenes/gallery/sex_event_type_bandit.png"}
+        k["renpy"].loadable = lambda p: p in files
+        for s in ("vaginal_petting", "vaginal_sex", "left_hand_handjob", "jerk"):
+            setattr(store, s + "_status", types.SimpleNamespace(key=s))
+        store.ENEMY_BANDIT = {"enemy_type": "bandit"}
+        store.ENEMY_CULTIST = {"enemy_type": "cultist"}
+        store.REPLAY_MENU_DATA = []
+        store.Translate = type("Translate", (), {})
+        screens = []
+        k["renpy"].define_screen = lambda name, fn, **kw: screens.append((name, kw.get("tag"), kw.get("zorder")))
+        k["config"].missing_label_callback = None
+        k["SCMK_NEWSCENE_STATE"].update(finished=False, route=False, prev=None)   # as at the mods' init
+        return k, store, enemy, screens
+
+    def mod(self, k, mid="ExampleNewScene"):
+        m = k["scmk"].register(mid)
+        m.lines = []
+        m.log = m.lines.append
+        return m
+
+    def test_scene_registers(self):
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        self.assertTrue(a.scene(self.KEY, self.spec()))
+        k["_scmk_newscene_finish"]()
+        p = store.SEX_EVENT_PROFILES[self.KEY]
+        self.assertEqual(p["label"], "prepare_examplenewscene_grind_event")
+        self.assertEqual((p["desire_key"], p["desire_limit"]), ("pussy", 70))
+        self.assertTrue(p["scene_name_key"])
+        prof = {x["key"]: x for x in k["scmk"].scene.profiles()}
+        self.assertEqual(prof[self.KEY]["scene"], self.KEY)
+        # picked at choice time: also by an enemy built before the mod was on (its own list stays as it was)
+        b = self.mod(k, "B")
+        b.scene_pool("bandit", remove=["vaginal"])
+        self.assertEqual(store.choose_enemy_sex_event(enemy, None, 1, is_down=True),
+                         ("prepare_examplenewscene_grind_event", "pussy"))
+        self.assertEqual(enemy.sex_event_pool, ["vaginal"])
+        self.assertTrue(a.enabled)
+        self.assertEqual(a.warnings, [])
+
+    def test_scene_refused(self):
+        main = lambda **o: dict({"key": "main", "main": True, "steps": [{"status": "vaginal_sex", "act": "pussy_fuck"}]}, **o)
+        bad_now = [
+            ("key", "grind", {}),                                            # not the mod's id
+            ("desire", self.KEY, {"desire": "feet"}),
+            ("limit", self.KEY, {"limit": 120}),
+            ("positions", self.KEY, {"positions": [dict(main(), main=False)]}),            # no main
+            ("positions", self.KEY, {"positions": [main(), main(key="b", steps=[
+                {"status": "left_hand_handjob", "act": "handjob"}])]}),                         # two
+            ("status", self.KEY, {"positions": [main(), {"key": "b", "steps": [{"status": "vaginal_sex", "act": "handjob"}]}]}),
+            ("act", self.KEY, {"positions": [main(steps=[{"status": "vaginal_sex", "act": "pussy_fukc"}])]}),
+            ("cum", self.KEY, {"positions": [main(cum=["knee"])]}),
+            ("location", self.KEY, {"gallery": {"location": "moon", "enemies": ["bandit"]}}),
+            ("pictures", self.KEY, {"pictures": {"tail": self.B + "body.png"}}),     # a layer not in "layers"
+        ]
+        for field, key, over in bad_now:
+            k, store, enemy, screens = self.kit()
+            a = self.mod(k)
+            self.assertFalse(a.scene(key, self.spec(**over)), field)
+            k["_scmk_newscene_finish"]()
+            self.assertNotIn(key, store.SEX_EVENT_PROFILES, field)
+            self.assertEqual(len([l for l in a.lines if field in l]), 1, (field, a.lines))
+            self.assertTrue(a.enabled, field)
+        # the game's names are known only once the game has started: checked then, the scene off, the mod on
+        bad_later = [
+            ("status", {"positions": [main(steps=[{"status": "vaginal_seks", "act": "pussy_fuck"}])]}),
+            ("enemies", {"enemies": ["dragon"]}),
+            ("pictures", {"pictures": {"body": self.B + "bodyy.png"}}),
+        ]
+        for field, over in bad_later:
+            k, store, enemy, screens = self.kit()
+            a = self.mod(k)
+            self.assertTrue(a.scene(self.KEY, self.spec(**over)), field)
+            k["_scmk_newscene_finish"]()
+            self.assertNotIn(self.KEY, store.SEX_EVENT_PROFILES, field)
+            self.assertEqual(len([l for l in a.lines if field in l]), 1, (field, a.lines))
+            self.assertEqual(len(a.warnings), 1, field)
+            self.assertTrue(a.enabled, field)
+        # a key taken: by the game, or by a scene already registered
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k, "Vaginal")
+        self.assertFalse(a.scene("vaginal", self.spec()))
+        a = self.mod(k)
+        self.assertTrue(a.scene(self.KEY, self.spec()))
+        self.assertFalse(a.scene(self.KEY, self.spec()))
+
+    def test_missing_label_routes(self):
+        k, store, enemy, screens = self.kit()
+        k["config"].missing_label_callback = lambda name: "x" if name == "other" else None    # another mod's
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        k["_scmk_newscene_finish"]()
+        cb = k["config"].missing_label_callback
+        self.assertEqual(cb("prepare_examplenewscene_grind_event"), "scmk_scene_prepare")
+        self.assertEqual(cb("other"), "x")
+        self.assertIsNone(cb("prepare_nope_event"))
+        self.assertIsNone(cb("examplenewscene_grind"))
+
+    def test_route_answers_its_own_first(self):
+        # final review I-3: a catch-all callback set earlier doesn't take the kit's scenes
+        k, store, enemy, screens = self.kit()
+        k["config"].missing_label_callback = lambda name: "somewhere_safe"
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        k["_scmk_newscene_finish"]()
+        cb = k["config"].missing_label_callback
+        self.assertEqual(cb("prepare_examplenewscene_grind_event"), "scmk_scene_prepare")
+        self.assertEqual(cb("other"), "somewhere_safe")
+
+    def test_route_kept_after_another_mod(self):
+        # final review I-3: a mod that sets the callback later without chaining: the kit puts its own back at the
+        # game's start (and after a load), keeping that mod's behind it
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        k["_scmk_newscene_finish"]()
+        k["config"].missing_label_callback = lambda name: "theirs" if name == "x" else None
+        keep = k["_scmk_ns_keep_route"]
+        self.assertIn(keep, k["config"].start_callbacks)
+        self.assertIn(keep, k["config"].after_load_callbacks)
+        keep()
+        cb = k["config"].missing_label_callback
+        self.assertEqual(cb("prepare_examplenewscene_grind_event"), "scmk_scene_prepare")
+        self.assertEqual(cb("x"), "theirs")
+        keep()                                                   # already the kit's: no chain of itself
+        self.assertIs(k["config"].missing_label_callback, cb)
+
+    def test_rig_only_in_its_scene(self):
+        # final review I-1: a scene's rig draws only while that scene is on, not on the game's own scene
+        k, store, enemy, screens = self.kit()
+        asked = []
+        k["scmk"].motion.rig_scene = lambda path, mod=None, active=None, **kw: asked.append(active) or object()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec(rig="rigs/grind"))
+        k["_scmk_newscene_finish"]()
+        active = asked[0]
+        self.assertIsNotNone(active)
+        store.current_scene = types.SimpleNamespace()                 # the game's own scene
+        self.assertFalse(active())
+        store.current_scene = k["SCMKNewScene"](self.KEY)
+        self.assertTrue(active())
+        a.fail("test")
+        self.assertFalse(active())
+
+    def test_key_from_a_folder_name(self):
+        # final review I-4: a data mod's id is its folder name; the key's prefix is the kit's own rule for ids
+        # (scmk_form_prefix: lower case, other characters as _), so "Example-Mod" takes "example_mod_..."
+        check = self.kit()[0]["scmk_scene_check"]
+        self.assertEqual([f for f, m in check("example_mod_grind", self.spec(), "Example-Mod")], [])
+        self.assertEqual([f for f, m in check("grind", self.spec(), "Example-Mod")], ["key"])
+
+    def test_new_scene_pickles(self):
+        import pickle
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        k["_scmk_newscene_finish"]()
+        cls = k["SCMKNewScene"]
+        home = types.ModuleType("scmk_test_store")           # Ren'Py's classes live in the "store" module
+        home.SCMKNewScene = cls
+        sys.modules["scmk_test_store"] = home
+        cls.__module__ = "scmk_test_store"
+        # a round trip of the kit's own object, as Ren'Py's saves pickle it (test only, nothing loaded from outside)
+        s = pickle.loads(pickle.dumps(cls(self.KEY)))
+        self.assertEqual((s.SCENE_DIRECTORY, s.SPRITE_SCREEN, s.scmk_key),
+                         (self.KEY, self.KEY + "_sprite", self.KEY))
+        self.assertEqual(s.pics, {"body": self.B + "body.png", "head": "image_sex_event_type_bandit_head_default",
+                                  "penis": "image_sex_event_type_bandit_penis_out"})
+        s.update({"head": "image_sex_event_type_bandit_head_sex"})
+        self.assertEqual(s.pics["head"], "image_sex_event_type_bandit_head_sex")
+        with self.assertRaises(ValueError):
+            s.update({"tail": "x"})
+        self.assertTrue(s.check_directory())
+        del k["SCMK_NEWSCENES"][self.KEY]
+        self.assertFalse(s.check_directory())
+
+    def test_screens_and_gallery(self):
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        k["_scmk_newscene_finish"]()
+        self.assertIn((self.KEY + "_sprite", "event_sprite", "-1"), screens)
+        self.assertIn((self.KEY + "_screen", "event_ui", "10"), screens)
+        e = [x for x in store.REPLAY_MENU_DATA if x.get("id") == self.KEY]
+        self.assertEqual(len(e), 1)
+        self.assertEqual(e[0]["label"], "scmk_scene_replay")
+        self.assertEqual(e[0]["location"], "landingbay")
+        self.assertEqual(tuple(e[0]["enemies"]), (store.ENEMY_BANDIT,))
+        self.assertEqual(e[0]["preview"], "images/scenes/gallery/sex_event_type_bandit.png")
+        self.assertIsNot(getattr(store.persistent, self.KEY), True)        # unlocked once seen, as the game's
+        # no "gallery": no entry
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec(gallery=None))
+        k["_scmk_newscene_finish"]()
+        self.assertEqual(store.REPLAY_MENU_DATA, [])
+
+    def test_tooltip_scene_name(self):
+        # the game's tooltip (gui/tooltip.rpy:165-185): the first profile with the desire, its scene_name_key
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        a.scene("examplenewscene_cock", self.spec(desire="cock", gallery=None, title="Cock grind"))
+        k["_scmk_newscene_finish"]()
+        first = lambda d: next(p for key, p in store.SEX_EVENT_PROFILES.items()
+                               if key != "boss_1" and p["desire_key"] == d)
+        self.assertEqual(first("pussy")["label"], "prepare_sex_event_type_bandit_event")
+        mine = first("cock")
+        self.assertEqual(mine["label"], "prepare_examplenewscene_cock_event")
+        self.assertEqual(getattr(store.Translate, mine["scene_name_key"]), "Cock grind")
+
+    def test_json_scenes_checked(self):
+        k, store, enemy, screens = self.kit()
+        check = k["scmk_json_check"]
+        data, errors = check(json.dumps({"scenes": {self.KEY: self.spec()}}, indent=2), own_prefix="examplenewscene_")
+        self.assertEqual(errors, [])
+        bad = self.spec()
+        bad["positions"][0]["steps"][1]["act"] = "pussy_fukc"
+        data, errors = check(json.dumps({"scenes": {self.KEY: bad}}, indent=2), own_prefix="examplenewscene_")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertTrue(errors[0].startswith("line 3, scenes, examplenewscene_grind: act: position 1, step 2"), errors)
+        self.assertIn("pussy_fukc", errors[0])
+        data, errors = check(json.dumps({"scenes": {"other_grind": self.spec()}}), own_prefix="examplenewscene_")
+        self.assertEqual(len(errors), 1, errors)                        # not this mod's key
+        self.assertIn("key", errors[0])
+        data, errors = check(json.dumps({"scenes": [self.spec()]}))
+        self.assertEqual(len(errors), 1, errors)                        # a dict of key -> scene
+
+    def test_json_scenes_registered(self):
+        k, store, enemy, screens = self.kit()
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "ExampleNewScene"))
+        _write(os.path.join(tmp, "ExampleNewScene", "scmk.json"),
+               json.dumps({"scenes": {self.KEY: self.spec()}}).encode("utf-8"))
+        m = k["_scmk_data_load"]("ExampleNewScene", {"path": os.path.join(tmp, "ExampleNewScene"), "version": "1.0",
+                                                     "name": "ExampleNewScene"})
+        self.assertNotIn(self.KEY, k["SCMK_NEWSCENES"])                  # read at init -898, before MOD.scene
+        k["_scmk_ns_data_register"]()                                    # the kit's step once MOD.scene exists
+        k["_scmk_newscene_finish"]()
+        self.assertIs(k["SCMK_NEWSCENES"][self.KEY]["mod"], m)
+        self.assertEqual(store.SEX_EVENT_PROFILES[self.KEY]["label"], "prepare_examplenewscene_grind_event")
+
+    def ready(self):
+        # a registered, settled scene and a fight in it: the main man, the hand man, and one without a place
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        a.scene(self.KEY, self.spec())
+        k["_scmk_newscene_finish"]()
+        main, hand, extra = (types.SimpleNamespace(name=n) for n in ("main", "hand", "extra"))
+        where = {"main": {"key": "main"}, "hand": {"key": "hand"}}
+        requested = []
+        store.event_manager.is_sex_event = True
+        store.event_manager.get_event_scene_position = lambda e: where.get(e.name)
+        store.event_manager.request_transition = requested.append
+        for n in ("PUSSY_SEX", "PETTING", "HANDJOB", "COCK_WATCH"):
+            setattr(store, "STATISTIC_KEY_ORGASM_BY_" + n, "orgasm_by_" + n.lower())
+        store.current_scene = k["SCMKNewScene"](self.KEY)
+        return k, store, a, (main, hand, extra), requested
+
+    def test_turn_steps(self):
+        k, store, a, (main, hand, extra), requested = self.ready()
+        step = k["_scmk_scene_step"]
+        t = step(main)
+        self.assertEqual((t["status"].key, t["act"], t["orgasm_by"]),
+                         ("vaginal_petting", "arousal_event.pussy_touch", "orgasm_by_petting"))
+        self.assertEqual(t["pictures"]["penis"], "image_sex_event_type_bandit_penis_out")
+        self.assertEqual(t["cum"], ["cum_event.in_pussy", "cum_event.on_pussy"])
+        self.assertEqual([s.key for s in t["drop"]], ["vaginal_sex"])
+        t = step(main)                                                 # the next step
+        self.assertEqual((t["status"].key, t["act"], t["orgasm_by"]),
+                         ("vaginal_sex", "arousal_event.pussy_fuck", "orgasm_by_pussy_sex"))
+        self.assertEqual([s.key for s in t["drop"]], ["vaginal_petting"])    # his step before goes, as the game's
+        self.assertEqual((t["pictures"]["penis"], t["pictures"]["head"]),
+                         ("image_sex_event_type_bandit_penis_in", "image_sex_event_type_bandit_head_sex"))
+        self.assertEqual(step(main)["status"].key, "vaginal_sex")      # the last repeats
+        t = step(hand)                                                 # his own steps; the main man's pictures stay
+        self.assertEqual((t["status"].key, t["act"], t["cum"]), ("left_hand_handjob", "arousal_event.handjob",
+                                                                  ["cum_event.hand"]))
+        self.assertEqual(t["pictures"]["penis"], "image_sex_event_type_bandit_penis_in")
+        t = step(extra)                                                # no place: he watches, as the game's jerk
+        self.assertEqual((t["status"].key, t["act"], t["orgasm_by"]), ("jerk", "arousal_event.cock",
+                                                                        "orgasm_by_cock_watch"))
+        self.assertEqual(sorted(t["cum"]), ["cum_event.breast", "cum_event.face", "cum_event.hair", "cum_event.miss"])
+        # her orgasm: base, then the steps played, then the orgasm's pictures
+        pics = k["_scmk_scene_pics"](store.current_scene, orgasm=True)
+        self.assertEqual((pics["head"], pics["penis"], pics["body"]),
+                         ("image_sex_event_type_bandit_head_sex_cum", "image_sex_event_type_bandit_penis_in",
+                          self.B + "body.png"))
+        # the drawing order: the layers, then each place she's cummed at with a picture
+        store.hero = types.SimpleNamespace(is_cummed=lambda p: p == "pussy_in")
+        store.current_scene.update(k["_scmk_scene_pics"](store.current_scene))     # as the turn label does
+        self.assertEqual(k["_scmk_ns_draw"](store.current_scene),
+                         [self.B + "body.png", "image_sex_event_type_bandit_head_sex",
+                          "image_sex_event_type_bandit_penis_in", self.B + "cum_pussy_in.png"])
+        a.fail("test")                                                 # its mod went off mid-scene
+        self.assertIsNone(step(main))
+
+    def test_load_unknown_scene_explained(self):
+        k, store, a, men, requested = self.ready()
+        notices = []
+        k["scmk"]._notice = notices.append
+        after = k["_scmk_ns_after_load"]
+        self.assertIn(after, k["config"].after_load_callbacks)
+        after()                                                        # its mod is on: nothing
+        self.assertEqual((notices, requested), ([], []))
+        del k["SCMK_NEWSCENES"][self.KEY]                              # the mod gone (or off)
+        after()
+        self.assertEqual(requested, ["prepare_down_event"])
+        self.assertEqual(len(notices), 1)
+        self.assertIn("scene", notices[0])
+        store.current_scene = types.SimpleNamespace()                  # a game scene: nothing
+        after()
+        self.assertEqual(len(requested), 1)
 
 
 if __name__ == "__main__":

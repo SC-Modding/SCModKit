@@ -48,18 +48,21 @@ _CHECKER = {}
 def checker():
     """The kit's scmk_json_check and its lists of events and effects."""
     if not _CHECKER:
-        lines = _read(os.path.join(KIT_DIR, "scmk_70_datamods.rpy")).splitlines()
-        start = lines.index("init -900 python:")
-        body = []
-        for line in lines[start + 1:]:
-            if not line.strip() or line.startswith((" ", "\t")):
-                body.append(line)
-            elif line.startswith("#"):
-                continue                # a comment at the start of a line doesn't end the block
-            else:
-                break
         ns = {}
-        exec(compile(textwrap.dedent("\n".join(body)), "scmk_70_datamods.rpy", "exec"), ns)
+        # the game's names (scmk_10), the scene checker (scmk_69, for "scenes"), then the checker itself (scmk_70)
+        for fn, header in (("scmk_10_gamemap.rpy", "init -900 python:"), ("scmk_69_newscene.rpy", "init -899 python:"),
+                           ("scmk_70_datamods.rpy", "init -900 python:")):
+            lines = _read(os.path.join(KIT_DIR, fn)).splitlines()
+            start = lines.index(header)
+            body = []
+            for line in lines[start + 1:]:
+                if not line.strip() or line.startswith((" ", "\t")):
+                    body.append(line)
+                elif line.startswith("#"):
+                    continue                # a comment at the start of a line doesn't end the block
+                else:
+                    break
+            exec(compile(textwrap.dedent("\n".join(body)), fn, "exec"), ns)
         _CHECKER.update(check=ns["scmk_json_check"], events=list(ns["SCMK_DATA_EVENTS"]),
                         effects=list(ns["SCMK_DATA_EFFECTS"]), ns=ns)
     return _CHECKER

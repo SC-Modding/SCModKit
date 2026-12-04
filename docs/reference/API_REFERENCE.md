@@ -40,6 +40,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Motion](#motion)
 - [Motion](#motion)
 - [Motion](#motion)
+- [New scenes](#new-scenes)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
 ## Mods and the game
@@ -825,6 +826,18 @@ True while the game's picture by that name (as a layer's `"for"` names it: an im
 ### `RigScene.ready() -> bool`
 
 True while the rig may draw here, whatever the scene's phase: `active()` and a renderer with shaders (`on()` adds the descriptor's `when`). For a mod that picks the game's picture itself and must know beforehand whether the rig will draw it.
+
+## New scenes
+
+_From `SCModKit/scmk_69_newscene.rpy`._
+
+### `MOD.scene(key, spec) -> bool`
+
+Adds a whole new sex event made of the game's pictures (or yours) by reference. `key` is lower case and starts with your mod id (`"mymod_grind"`): it is also the scene's folder name, its gallery id and its profile key, so `scmk.scene.start` works on it (its pictures are its spec's; its `"enemies"` put it in those enemy types' choice). False, with the field named in your log, when the spec is wrong; the game's names (statuses, enemy types, pictures) are checked when the game starts, and a wrong one switches the scene off with a plain warning. The spec is described in API.md, "New scenes".
+
+### `scmk_scene_check(key, spec, mod_id, known=None) -> list`
+
+The mistakes in a scene's spec, as `(field, message)` pairs; empty when it's right. With `known` (the game's names) it checks them too. `scmk.json`'s `"scenes"` and SC Mod Studio use it.
 
 ## Data mods (scmk.json)
 
