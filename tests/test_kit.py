@@ -4159,6 +4159,10 @@ class RigScene(unittest.TestCase):
              "pace"),
             ("pace 1.5", dict(scene=self.scene(lambda sc: sc.__setitem__("anims", [{"anim": "move", "pace": 1.5}]))),
              "pace"),
+            ("shows nothing", dict(scene=self.scene(lambda sc: sc.__setitem__(
+                "anims", [{"when": {"shows": "nothing.png"}, "anim": "move"}, {"anim": "move"}]))), "nothing.png"),
+            ("shows a number", dict(scene=self.scene(lambda sc: sc.__setitem__(
+                "anims", [{"when": {"shows": 3}, "anim": "move"}, {"anim": "move"}]))), "shows"),
             ("mix a word", dict(scene=self.scene(lambda sc: sc.__setitem__(
                 "anims", [{"anim": "move", "mix": "yes"}, {"anim": "move"}]))), "mix"),
             ("amount_max -1", dict(scene=self.scene(lambda sc: sc.__setitem__("amount_max", -1))), "amount_max"),
@@ -4459,6 +4463,56 @@ class RigScene(unittest.TestCase):
     TWO_ANIMS = dict(Rig.SKELETON, animations=dict(Rig.SKELETON["animations"], other={"bones": {
         "root": {"translate": [{"time": 0, "x": 20}, {"time": 1, "x": 30}, {"time": 2, "x": 20}]}}}))
 
+    def test_frames_on_a_still_base(self):
+        # 0.9.17: the parts moving are mixed in over a base of no length ("still"): a set of frames still follows the
+        # clock's stroke (at rest, half way at the deepest moment); held, the deepest moment or at rest as before
+        skeleton = dict(Rig.SKELETON, animations=dict(Rig.SKELETON["animations"], still={"bones": {}}))
+
+        def change(sc):
+            sc["pictures"]["fr"] = {"frames": "img/x/f{:02d}.webp", "count": 3, "at": [10, 20]}
+            sc["layers"][3]["draw"] = {"frames": "fr"}
+            sc["anims"] = [{"when": {"store": "current_scene.mode", "is": "in"}, "anim": "move", "mix": True},
+                           {"anim": "still"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=skeleton)
+        self.assertIsNotNone(s, self.log(k))
+        self.assertEqual(s.rig.durations["still"], 0)
+        k["store"].X_RUN = True
+        s.offset = 0.0
+        hand = s.wrap(3, "the hand")
+        shown = lambda: hand.fn(0, 0)[0].children[0].child.filename
+        for phase, frame in ((0.0, "f00"), (0.5, "f02"), (0.25, "f01")):
+            s.clock = types.SimpleNamespace(phase=lambda p=phase: p)
+            self.next_frame(k)
+            self.assertIn(frame, shown(), phase)
+        k["store"].X_RUN, k["store"].X_FREEZE = False, 1.0
+        self.next_frame(k)
+        self.assertIn("f02", shown())
+        k["store"].X_FREEZE = None
+        self.next_frame(k)
+        self.assertIn("f00", shown())
+
+    def test_shows(self):
+        # 0.9.17: {"shows": name} holds while that picture of the game is on screen: one of the scene's layers drew it
+        # within the last SCMK_RIG_SHOWS_FOR seconds (a cinematic's pose, a picture in one of several slots)
+        def change(sc):
+            sc["anims"] = [{"when": {"shows": ["cum_a.png", "body.png"]}, "anim": "other"}, {"anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=self.TWO_ANIMS)
+        self.assertIsNotNone(s, self.log(k))
+        self.assertEqual(k["SCMK_RIG_SHOWS_FOR"], 0.25)
+        frame = k["renpy"].display.interface
+        self.assertFalse(s.shows("body.png"))
+        self.assertEqual(s.anim_now(), "move")
+        s.wrap(0, "game body", "body.png").fn(0, 0)
+        self.assertTrue(s.shows("body.png"))
+        self.assertEqual(s.anim_now(), "other")
+        frame.frame_time += 0.2
+        self.assertTrue(s.cond({"shows": "body.png"}))
+        frame.frame_time += 0.11
+        self.assertFalse(s.shows("body.png"))
+        s.wrap(2, "a head", "head_main").fn(0, 0)              # an image layer: the image name drawn, not its prefix
+        self.assertTrue(s.shows("head_main"))
+        self.assertFalse(s.shows("head_"))
+
     def test_when_in(self):
         # the scene's phase as one of several values (a picture and its cum version)
         k, m, s = self.ready(scene=self.scene(lambda s: s.__setitem__(
@@ -4613,6 +4667,11 @@ class RigScene(unittest.TestCase):
                 "turned", dict({"file": "img/x/his.webp"}, **bad))))
             self.assertIsNone(s, bad)
             self.assertIn(word, self.log(k))
+        # 0.9.16's review: a set of frames was read without its "matrix", silently; now refused
+        k, m, s = self.load_scene(scene=self.scene(lambda sc: sc["pictures"].__setitem__(
+            "fr", {"frames": "img/x/f{:02d}.webp", "count": 3, "at": [10, 20], "matrix": [1, 0, 0, 1, 0, 0]})))
+        self.assertIsNone(s)
+        self.assertIn('a set of frames takes no "matrix"', self.log(k))
 
     def test_subrig_checked(self):
         # a scene's own rig is checked when it loads: its files, a draw naming one it hasn't, "needs" "rigs"
@@ -4745,6 +4804,17 @@ class RigScene(unittest.TestCase):
             k3, m3, s3 = self.load_scene(scene=self.scene(lambda sc: sc.__setitem__("anims", anims(bad))))
             self.assertIsNone(s3, bad)
             self.assertIn('"deep"', self.log(k3))
+        # 0.9.16's review: two entries for one animation with different "deep": the first won, silently; now refused
+        # (the same "deep" twice, or one entry without it, stays fine)
+        two = lambda a, b: [dict({"when": {"store": "current_scene.hole", "is": "b"}, "anim": "move"}, **a),
+                            dict({"anim": "move"}, **b)]
+        k4, m4, s4 = self.load_scene(scene=self.scene(lambda sc: sc.__setitem__("anims", two({"deep": 0.25},
+                                                                                           {"deep": 0.5}))))
+        self.assertIsNone(s4)
+        self.assertIn('"anims" 1: "move" is deepest at 0.25 in "anims" 0', self.log(k4))
+        for a, b in (({"deep": 0.25}, {"deep": 0.25}), ({"deep": 0.25}, {})):
+            k5, m5, s5 = self.load_scene(scene=self.scene(lambda sc: sc.__setitem__("anims", two(a, b))))
+            self.assertIsNotNone(s5, self.log(k5))
 
     def test_anim_pace(self):
         # an animation may run a whole number of strokes per clock stroke (a scene's fast phase): at a quarter of the

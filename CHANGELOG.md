@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.17 (2026-12-04, no download)
+What Investigation: Failure, Investigation: Paired Interrogation and Chapel: Cleansing needed (SC Motion 0.2.10): a
+condition on the game's picture on screen.
+
+**For modders**
+- Rig scenes (API.md, "Rig scenes"): `{"shows": "body_2.png"}` or `{"shows": [names]}`, wherever a `"when"` goes,
+  holds while one of those pictures of the game is on screen (a layer of the scene drew it within the last quarter
+  second, `SCMK_RIG_SHOWS_FOR`). For a cinematic the game builds from picture paths, with no value saying which pose
+  it shows, and for a picture that can sit in any of several slots. Each name must be one a layer catches; one no
+  layer catches is refused when the scene loads. `RigScene.shows(name)` asks the same.
+- Fixed: a set of frames on a scene whose animation has no length (a still body) stayed at rest; it now follows the
+  clock's stroke.
+- Refused when a scene loads, with the reason in the log (they were ignored, silently): a `"matrix"` on a set of
+  frames, and two `"anims"` entries for one animation with different `"deep"`. The docs now say a picture's
+  `"matrix"` applies after its `"at"`, in the rig picture's pixels.
+- The three scenes were rigged in SC Mod Studio (made in its window); only `scene.json` by hand.
+- Tests: 263 (a picture on screen, frames on a still body, two refused descriptors).
+
 ## 0.9.16 (2026-12-04, no download)
 What Battle: The Mutant's Victory needed (SC Motion 0.2.9): he holds her still while she slides along his shaft.
 
