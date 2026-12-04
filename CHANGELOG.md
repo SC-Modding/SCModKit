@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.16 (2026-12-04, no download)
+What Battle: The Mutant's Victory needed (SC Motion 0.2.9): he holds her still while she slides along his shaft.
+
+**For modders**
+- Rig scenes (API.md, "Rig scenes"):
+  - a picture takes `"matrix": [a, b, c, d, tx, ty]`: laid out by that fixed affine, its point (x, y) going to
+    (a x + b y + tx, c x + d y + ty). A man's whole shaft is mapped onto the part of it the game draws outside her
+    (its own length and width), so she can slide along a still shaft;
+  - an `"anims"` entry takes `"deep"`: the share of the stroke where it is deepest, where a frozen hold stays. For an
+    animation whose furthest move isn't its deepest moment (a body lifted most at rest, the game's picture all the way
+    in);
+  - `"amount_max"` caps the force the scene is drawn with, for a scene whose pictures hold only the motion as made.
+- `RigScene.anims_now()` is in the reference now. A mixed animation whose check fails is left out alone: the mixes
+  after it still play (was: all of them left out).
+- A scene's own small rig works out its deepest moment once, not every frame it is held.
+- Battle: The Mutant's Victory was rigged in SC Mod Studio (the rig and eight masks, made in its window); only
+  `scene.json` by hand. Found for its next steps: a bone can't be marked "detail" in the window (the skin file keeps
+  the key).
+- Tests: 261 (a picture's matrix, an animation's deepest moment, the force cap, a failing mix).
+
 ## 0.9.15 (2026-12-04, no download)
 What Battle: Breast Sucking needed (SC Motion 0.2.8): several animations at once, and small rigs inside a scene.
 

@@ -4161,6 +4161,9 @@ class RigScene(unittest.TestCase):
              "pace"),
             ("mix a word", dict(scene=self.scene(lambda sc: sc.__setitem__(
                 "anims", [{"anim": "move", "mix": "yes"}, {"anim": "move"}]))), "mix"),
+            ("amount_max -1", dict(scene=self.scene(lambda sc: sc.__setitem__("amount_max", -1))), "amount_max"),
+            ("amount_max a word", dict(scene=self.scene(lambda sc: sc.__setitem__("amount_max", "full"))),
+             "amount_max"),
             ("no such bone", dict(scene=self.scene(layer3({"ride": "tail"}))), "tail"),
             ("no such picture", dict(scene=self.scene(layer3({"skin": "nope"}))), "nope"),
             ("no such knob", dict(scene=self.scene(layer3({"ride": "arm", "tier": "sparkle"}))), "sparkle"),
@@ -4493,6 +4496,22 @@ class RigScene(unittest.TestCase):
         self.assertEqual(s.pose_now(), s.rig.pose(0.0, "other", 1.0, samples=240))
         self.assertNotEqual(s.pose_now()["root"], s.rig.pose(0.0, "move", 1.0, samples=240)["root"])
 
+    def test_one_failing_mix_keeps_the_others(self):
+        # 0.9.16 (0.9.15's review): a mixed animation whose check fails is left out alone (once in the log); the mixes
+        # after it still play
+        class Broken(object):
+            def __getattr__(self, name):
+                raise RuntimeError("no " + name)
+
+        def change(sc):
+            sc["anims"] = [{"when": {"store": "broken.x", "is": 1}, "anim": "move", "mix": True},
+                           {"anim": "move", "mix": True}, {"anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change))
+        k["store"].broken = Broken()
+        self.assertEqual(s.anims_now(), [("move", 1), ("move", 1)])
+        s.anims_now()
+        self.assertEqual(self.log(k).count("mixed animation's check failed"), 1)
+
     def test_anims_mix(self):
         # 0.9.15: "mix" entries whose condition holds are added on top of the first plain entry that holds, each at
         # its own pace; held, each part at its own deepest moment (frozen) or at rest
@@ -4573,6 +4592,27 @@ class RigScene(unittest.TestCase):
             "small", {"file": "img/x/his.webp", "at": [30]})))
         self.assertIsNone(s)
         self.assertIn('"at" is [x, y]', self.log(k))
+
+    def test_picture_matrix(self):
+        # 0.9.16: a picture laid out by one fixed affine: a man's whole shaft mapped onto the part of it the game draws
+        # outside her (its own length and width)
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc["pictures"].__setitem__(
+            "turned", {"file": "img/x/his.webp", "matrix": [0, -2, 2, 0, 53, 4]})))
+        self.assertIsNotNone(s, self.log(k))
+        d = s._picture("turned", lambda: None)
+        self.assertIsInstance(d, FakeTransform)
+        self.assertEqual((d.matrixanchor, d.xysize), ((0, 0), (400, 200)))
+        got = d.matrixtransform[1]
+        want = s.rig.matrix((0.0, -2.0, 2.0, 0.0, 53.0, 4.0))[1]      # (x, y) -> (-2y + 53, 2x + 4): (10, 20) to (13, 24)
+        for a, b in zip(got, want):
+            self.assertAlmostEqual(a, b, places=9)
+        self.assertIs(s._picture("turned", lambda: None), d)                # made once
+        for bad, word in (({"matrix": [1, 0, 0, 1, 0]}, "matrix"), ({"matrix": "x"}, "matrix"),
+                          ({"matrix": [1, 2, 2, 4, 0, 0]}, "flat")):
+            k, m, s = self.load_scene(scene=self.scene(lambda sc: sc["pictures"].__setitem__(
+                "turned", dict({"file": "img/x/his.webp"}, **bad))))
+            self.assertIsNone(s, bad)
+            self.assertIn(word, self.log(k))
 
     def test_subrig_checked(self):
         # a scene's own rig is checked when it loads: its files, a draw naming one it hasn't, "needs" "rigs"
@@ -4657,6 +4697,54 @@ class RigScene(unittest.TestCase):
         self.next_frame(k)
         self.assertEqual(shown(), ["img/x/f02.webp", "img/x/f02.webp"])
         self.assertAlmostEqual(s.depth_now(0.5), 1.0)
+
+    ELEVEN = {"img/x/f{:02d}.webp".format(i): b"" for i in range(11)}
+
+    def eleven(self, draw, amount, **scene):
+        # 11 frames ("fr"), drawn by layer 3, with the force `amount` (a function's answer, as SC Motion's slider)
+        def change(s):
+            s["pictures"]["fr"] = {"frames": "img/x/f{:02d}.webp", "count": 11, "at": [0, 0]}
+            s["layers"][3]["draw"] = draw
+            s.update(scene)
+        k, m, s = self.ready(scene=self.scene(change), extra=self.ELEVEN, amount=lambda: amount)
+        self.assertIsNotNone(s, self.log(k))
+        k["store"].X_RUN = True
+        s.offset = 0.0
+        layer = s.wrap(3, "the frames")
+
+        def shown(phase):
+            s.clock = types.SimpleNamespace(phase=lambda: phase)
+            self.next_frame(k)
+            return int(layer.fn(0, 0)[0].children[0].child.filename[-7:-5])
+        return k, s, shown
+
+    def test_amount_max(self):
+        # a scene whose frames hold only the motion as made caps the force: above it, drawn as at the cap
+        k1, s1, shown1 = self.eleven({"frames": "fr"}, 1.0)
+        k2, s2, shown2 = self.eleven({"frames": "fr"}, 1.5, amount_max=1.0)
+        k3, s3, shown3 = self.eleven({"frames": "fr"}, 1.5)
+        for phase in (0.0, 0.2, 0.5):
+            self.assertEqual(shown2(phase), shown1(phase))
+            self.assertEqual(s2.pose_now(), s1.pose_now())
+            shown3(phase)
+        self.assertNotEqual(s3.pose_now(), s1.pose_now())            # no "amount_max": 1.5 as before
+        self.assertEqual(s3.pose_now(), s3.rig.pose(s3._now()["t"], s3.anim, 1.5, samples=s3.knobs_now()["samples"]))
+
+    def test_anim_deep(self):
+        # an animation whose furthest move is not its deepest moment (a body lifted most at rest, the game's picture
+        # all the way in): "deep" says where in the stroke it is deepest, and a frozen hold stays there
+        anims = lambda deep: [dict({"anim": "move"}, **({"deep": deep} if deep is not None else {}))]
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc.__setitem__("anims", anims(0.25))))
+        k["store"].X_RUN, k["store"].X_FREEZE = False, 1.0
+        self.assertAlmostEqual(s._now()["t"], 0.25 * s.rig.durations["move"])   # not its furthest move (half way)
+        self.assertAlmostEqual(s.depth_now(), 0.5)
+        k2, m2, s2 = self.ready(scene=self.scene(lambda sc: sc.__setitem__("anims", anims(None))))
+        k2["store"].X_RUN, k2["store"].X_FREEZE = False, 1.0
+        self.assertAlmostEqual(s2._now()["t"], s2.rig._furthest("move"))        # as before
+        for bad in (1.0, -0.1, "half"):
+            k3, m3, s3 = self.load_scene(scene=self.scene(lambda sc: sc.__setitem__("anims", anims(bad))))
+            self.assertIsNone(s3, bad)
+            self.assertIn('"deep"', self.log(k3))
 
     def test_anim_pace(self):
         # an animation may run a whole number of strokes per clock stroke (a scene's fast phase): at a quarter of the
