@@ -3465,7 +3465,7 @@ class Rig(unittest.TestCase):
         fake_display(k)
         k["Model"] = FakeModel
         renpy = k["renpy"]
-        renpy.easy = types.SimpleNamespace(displayable=lambda d: d)
+        renpy.easy = types.SimpleNamespace(displayable=lambda d: d, displayable_or_none=lambda d: d)
         self.invalidated = []
         renpy.display.render = types.SimpleNamespace(Render=FakeRender, invalidate=self.invalidated.append)
         renpy.display.im.unoptimized_texture = lambda d: d
@@ -4165,6 +4165,16 @@ class RigScene(unittest.TestCase):
                 "anims", [{"when": {"shows": 3}, "anim": "move"}, {"anim": "move"}]))), "shows"),
             ("mix a word", dict(scene=self.scene(lambda sc: sc.__setitem__(
                 "anims", [{"anim": "move", "mix": "yes"}, {"anim": "move"}]))), "mix"),
+            # 0.9.18: "strokes" and "loop"
+            ("strokes 0", dict(scene=self.scene(lambda sc: sc.__setitem__("anims", [{"anim": "move", "strokes": 0}]))),
+             "strokes"),
+            ("strokes 1.5", dict(scene=self.scene(lambda sc: sc.__setitem__(
+                "anims", [{"anim": "move", "strokes": 1.5}]))), "strokes"),
+            ("strokes with pace", dict(scene=self.scene(lambda sc: sc.__setitem__(
+                "anims", [{"anim": "move", "strokes": 2, "pace": 2}]))), '"strokes" or "pace"'),
+            ("frames strokes 0", dict(scene=self.frames_scene({"frames": "fr", "strokes": 0})), "strokes"),
+            ("loop a word", dict(scene=self.frames_scene({"frames": "fr", "loop": "yes"})), "loop"),
+            ("loop on a ride", dict(scene=self.scene(layer3({"ride": "arm", "loop": True}))), "loop"),
             ("amount_max -1", dict(scene=self.scene(lambda sc: sc.__setitem__("amount_max", -1))), "amount_max"),
             ("amount_max a word", dict(scene=self.scene(lambda sc: sc.__setitem__("amount_max", "full"))),
              "amount_max"),
@@ -4320,7 +4330,7 @@ class RigScene(unittest.TestCase):
         self.assertEqual(body.fn(0, 0), ("game body", None))
         flag[0] = True
         k["store"].current_scene.mode = "out"                                # not the rigged phase
-        self.assertEqual(body.fn(0, 0), ("game body", None))
+        self.assertEqual(body.fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
         k["store"].current_scene.mode = "in"
         k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
         self.assertEqual(body.fn(0, 0), ("game body", None))
@@ -4368,7 +4378,7 @@ class RigScene(unittest.TestCase):
         body = s.wrap(0, "game body")
         for i in range(3):
             self.next_frame(k)
-            self.assertEqual(body.fn(0, 0), ("game body", None))
+            self.assertEqual(body.fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
         log = self.log(k)
         self.assertEqual(log.count("rig frame failed"), 1)
         self.assertIn("no pose", log)
@@ -4386,12 +4396,12 @@ class RigScene(unittest.TestCase):
             raise AttributeError("'NoneType' object has no attribute 'penis'")
         k["store"].x_phase = broken
         for i in range(3):
-            self.assertEqual(body.fn(0, 0), ("game body", None))
+            self.assertEqual(body.fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
             self.assertFalse(s.on())
         self.assertEqual(self.log(k).count("'penis'"), 1)
         del k["store"].x_phase
         for i in range(3):
-            self.assertEqual(body.fn(0, 0), ("game body", None))
+            self.assertEqual(body.fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
         self.assertEqual(self.log(k).count("x_phase"), 1)
         k2, m2, s2 = self.ready(active=broken)
         self.assertEqual(s2.wrap(0, "game body").fn(0, 0), ("game body", None))
@@ -4411,7 +4421,7 @@ class RigScene(unittest.TestCase):
         k, m, s = self.ready(scene=self.scene(change))
         body = s.wrap(0, "game body")
         k["store"].x_phase = lambda: False
-        self.assertEqual(body.fn(0, 0), ("game body", None))
+        self.assertEqual(body.fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
         k["store"].x_phase = lambda: True
         self.assertIsInstance(body.fn(0, 0)[0], k["SCMKRigLayer"])
 
@@ -4432,7 +4442,7 @@ class RigScene(unittest.TestCase):
         self.assertEqual(hand.fn(0, 0)[0].child, "game hand")                # layer 3: riding
         self.assertEqual(len(shaft.fn(0, 0)[0].children), 4)                 # layer 4: the group
         k["store"].current_scene.mode = "out"
-        self.assertEqual(hand.fn(0, 0), ("game hand", None))
+        self.assertEqual(hand.fn(0, 0), ("game hand", k["SCMK_RIG_HOLD_POLL"]))
         k["store"].current_scene.mode = "in"
         self.assertEqual(images[("image_y_head_a",)], "other")               # another scene's
         self.assertEqual(images[("image_x_feet",)], "feet")                  # no layer for it
@@ -4441,6 +4451,20 @@ class RigScene(unittest.TestCase):
         self.assertIsInstance(easy("images\\scenes\\x\\cum_face.png"), FakeDD)
         self.assertEqual(easy("images/scenes/y/body.png"), "images/scenes/y/body.png")
         self.assertEqual(easy("images/scenes/x/bg.png"), "images/scenes/x/bg.png")
+
+    def test_files_hook_catches_transform_paths(self):
+        # 0.9.18: Ren'Py's Transform turns a path into a picture with renpy.easy.displayable_or_none, which skips
+        # renpy.easy.displayable (an explore panel's Transform(path, fit="contain")): caught by the same rule
+        k, m, s, images = self.hooked()
+        orn = k["renpy"].easy.displayable_or_none
+        self.assertIsInstance(orn("images/scenes/x/body.png").fn(0, 0)[0], k["SCMKRigLayer"])
+        self.assertEqual(orn("images/scenes/x/bg.png"), "images/scenes/x/bg.png")       # no layer for it
+        self.assertEqual(orn("images/scenes/y/body.png"), "images/scenes/y/body.png")   # another folder
+        thing = object()
+        self.assertIs(orn(thing), thing)                                    # a displayable passes through
+        self.assertIsNone(orn(None))
+        wrapped = k["renpy"].easy.displayable("images/scenes/x/body.png")
+        self.assertIs(orn(wrapped), wrapped)                                # never a wrapper inside a wrapper
 
     def test_images_added_later_are_wrapped(self):
         k, m, s, images = self.hooked()
@@ -4491,6 +4515,72 @@ class RigScene(unittest.TestCase):
         self.next_frame(k)
         self.assertIn("f00", shown())
 
+    def test_anim_strokes(self):
+        # 0.9.18: an animation slower than the clock ("strokes": 4 clock strokes for one of its own), seamless;
+        # "deep" a share of its own stroke; held at its deepest moment
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc.__setitem__(
+            "anims", [{"anim": "move", "strokes": 4, "deep": 0.5}])))
+        self.assertIsNotNone(s, self.log(k))
+        d = s.rig.durations["move"]
+        k["store"].X_RUN = True
+        s.offset = 0.0
+        for phase, share in ((1.0, 0.25), (4.0, 0.0), (2.0, 0.5)):
+            s.clock = types.SimpleNamespace(phase=lambda p=phase: p)
+            self.next_frame(k)
+            self.assertAlmostEqual(s._now()["t"], share * d, msg=phase)
+        self.assertAlmostEqual(s.depth_now(), 1.0)                          # its deepest moment at phase 2
+        k["store"].X_RUN, k["store"].X_FREEZE = False, 1.0
+        self.next_frame(k)
+        self.assertAlmostEqual(s._now()["t"], 0.5 * d)
+
+    def test_frames_loop(self):
+        # 0.9.18: frames that loop (a leak, a drip): first to last, then the first again, not there and back; with
+        # "strokes" on their own slower clock; held at rest, the first
+        def shown_at(draw, phase):
+            k, m, s = self.ready(scene=self.frames_scene(draw))
+            self.assertIsNotNone(s, self.log(k))
+            k["store"].X_RUN = True
+            s.offset = 0.0
+            s.clock = types.SimpleNamespace(phase=lambda: phase)
+            self.next_frame(k)
+            return s.wrap(3, "the hand").fn(0, 0)[0].children[0].child.filename, k, s
+        for phase, frame in ((0.0, "f00"), (0.4, "f01"), (0.7, "f02"), (1.0, "f00")):
+            self.assertIn(frame, shown_at({"frames": "fr", "loop": True}, phase)[0], phase)
+        self.assertIn("f01", shown_at({"frames": "fr", "loop": True, "strokes": 2}, 0.8)[0])
+        self.assertIn("f01", shown_at({"frames": "fr", "strokes": 2}, 0.5)[0])     # there and back, slower
+        name, k, s = shown_at({"frames": "fr", "loop": True}, 0.7)
+        k["store"].X_RUN, k["store"].X_FREEZE = False, None
+        self.next_frame(k)
+        self.assertIn("f00", s.wrap(3, "the hand").fn(0, 0)[0].children[0].child.filename)
+
+    def test_strokes_on_the_real_clock(self):
+        # 0.9.18, found in the hideout's gallery check: the kit's Clock.phase() wraps at every stroke, so "strokes"
+        # must read how many strokes have gone too (Clock.t() / period), or a slow loop never gets past its first part
+        now = [100.0]
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc.__setitem__("anims", [{"anim": "move", "strokes": 4}])))
+        self.assertIsNotNone(s, self.log(k))
+        clock = k["SCMKClock"](1.0, time=lambda: now[0])
+        s.clock, s.offset = clock, 0.0
+        k["store"].X_RUN = True
+        now[0] += 2.25                                                      # two strokes and a quarter gone
+        self.next_frame(k)
+        self.assertAlmostEqual(clock.phase(), 0.25)
+        self.assertAlmostEqual(s._now()["t"], (2.25 / 4) * s.rig.durations["move"])
+        self.assertAlmostEqual(s.share_now(0.0, 2), (2.25 / 2) % 1.0)
+
+    def test_subrig_strokes(self):
+        # 0.9.18: a scene's own rig slower than the clock ("strokes": 3)
+        rigs = {"tongue": {"skeleton": "tongue/skeleton.json", "skin": "tongue/skin.json", "anim": "lick",
+                           "strokes": 3}}
+        k, m, s = self.ready(scene=self.tongue_scene(rigs=rigs), extra=self.tongue_files())
+        self.assertIsNotNone(s, self.log(k))
+        sub = s.subrigs["tongue"]
+        s.clock, s.offset = types.SimpleNamespace(phase=lambda: 1.0), 0.0
+        k["store"].X_RUN = True
+        self.next_frame(k)
+        d = sub.durations["lick"]
+        self.assertEqual(s.subpose_now("tongue"), sub.pose(d / 3.0, "lick", 1.0, samples=240))
+
     def test_shows(self):
         # 0.9.17: {"shows": name} holds while that picture of the game is on screen: one of the scene's layers drew it
         # within the last SCMK_RIG_SHOWS_FOR seconds (a cinematic's pose, a picture in one of several slots)
@@ -4502,16 +4592,65 @@ class RigScene(unittest.TestCase):
         frame = k["renpy"].display.interface
         self.assertFalse(s.shows("body.png"))
         self.assertEqual(s.anim_now(), "move")
-        s.wrap(0, "game body", "body.png").fn(0, 0)
+        s.wrap(0, "game body", "body.png").render(100, 100, 0, 0)        # drawn (0.9.18: its render, not prediction)
         self.assertTrue(s.shows("body.png"))
         self.assertEqual(s.anim_now(), "other")
         frame.frame_time += 0.2
         self.assertTrue(s.cond({"shows": "body.png"}))
         frame.frame_time += 0.11
         self.assertFalse(s.shows("body.png"))
-        s.wrap(2, "a head", "head_main").fn(0, 0)              # an image layer: the image name drawn, not its prefix
+        s.wrap(2, "a head", "head_main").render(100, 100, 0, 0)   # an image layer: the image name drawn, not its prefix
         self.assertTrue(s.shows("head_main"))
         self.assertFalse(s.shows("head_"))
+
+    def test_shows_only_when_drawn(self):
+        # 0.9.17's review, minor: Ren'Py calls a DynamicDisplayable's function to predict and to visit too: only a
+        # picture really drawn (its render) is on screen
+        k, m, s = self.ready()
+        w = s.wrap(0, "game body", "body.png")
+        w.fn(0, 0)                                                         # predicted or visited
+        self.assertFalse(s.shows("body.png"))
+        w.render(100, 100, 0, 0)
+        self.assertTrue(s.shows("body.png"))
+
+    def test_layer_polls_while_ready(self):
+        # 0.9.17's review, minor: a layer drawn while the scene's phase is off asked for no redraw and stayed the game's
+        # picture for the whole interaction even when "shows" turned true a frame later; while the rig may draw here
+        # (ready), it polls
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc.__setitem__("when", {"shows": "body.png"})))
+        hand = s.wrap(3, "the hand")
+        self.assertEqual(hand.fn(0, 0), ("the hand", k["SCMK_RIG_HOLD_POLL"]))
+        k["store"].X_RIG_ON = False
+        s.active = lambda: False                                           # not ready: no poll, as before
+        self.assertEqual(hand.fn(0, 0), ("the hand", None))
+
+    def test_shows_prefers_the_newest(self):
+        # 0.9.17's review, minor: during a dissolve both pictures are drawn; the animation of the one that came on screen
+        # last wins (the first entry in the list did, so the leg's motion stayed until the old hand had faded)
+        def change(sc):
+            sc["anims"] = [{"when": {"shows": "body.png"}, "anim": "move"}, {"when": {"shows": "cum_a.png"}, "anim": "other"},
+                           {"anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=self.TWO_ANIMS)
+        frame = k["renpy"].display.interface
+        body, cum = s.wrap(0, "game body", "body.png"), s.wrap(1, "game cum", "cum_a.png")
+        body.render(100, 100, 0, 0)
+        self.assertEqual(s.anim_now(), "move")
+        frame.frame_time += 0.1
+        body.render(100, 100, 0, 0)
+        cum.render(100, 100, 0, 0)                                        # both on screen, the cum newer
+        self.next_frame(k)
+        self.assertEqual(s.anim_now(), "other")
+
+    def test_shows_after_a_long_frame(self):
+        # 0.9.17's review, minor: a frame longer than SCMK_RIG_SHOWS_FOR (a hitch, a restored window) dropped the motion
+        # for that frame: drawn in the frame before counts too
+        k, m, s = self.ready()
+        frame = k["renpy"].display.interface
+        s.wrap(0, "game body", "body.png").render(100, 100, 0, 0)
+        frame.frame_time += 0.6
+        self.assertTrue(s.shows("body.png"))
+        frame.frame_time += 0.02                                           # the next frame, not drawn again
+        self.assertFalse(s.shows("body.png"))
 
     def test_when_in(self):
         # the scene's phase as one of several values (a picture and its cum version)
@@ -4528,7 +4667,7 @@ class RigScene(unittest.TestCase):
             "when", {"store": "current_scene.hand", "is": "up"})))
         hand, body = s.wrap(3, "the hand"), s.wrap(0, "game body")
         k["store"].current_scene.hand = "down"
-        self.assertEqual(hand.fn(0, 0), ("the hand", None))
+        self.assertEqual(hand.fn(0, 0), ("the hand", k["SCMK_RIG_HOLD_POLL"]))
         self.assertIsInstance(body.fn(0, 0)[0], k["SCMKRigLayer"])
         k["store"].current_scene.hand = "up"
         self.assertIsInstance(hand.fn(0, 0)[0], FakeTransform)

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.18 (2026-12-04, no download)
+What Exploration: Comfort Yourself, Night Faithful, After the Rite: Event 1 and the cult hideout's explore pictures
+needed (SC Motion 0.2.11): loops slower than the clock, frames that loop, a picture inside a Transform.
+
+**For modders**
+- Rig scenes (API.md, "Rig scenes"):
+  - `"strokes": n` (a whole number) on an `"anims"` entry, a `"rigs"` entry or a `"frames"` draw: it takes n clock
+    strokes for one of its own, seamless (a robe drawn closed and open again, a slow handjob, a breath). An `"anims"`
+    entry takes `"strokes"` or `"pace"`, not both;
+  - `{"frames": set, "loop": true}`: first to last and round again (a leak, a drip), not there and back;
+  - a picture the game gives by path to a `Transform` (`Transform(path, fit="contain")`, which Ren'Py turns into a
+    picture with `renpy.easy.displayable_or_none`) is caught like one its screen adds.
+- `{"shows": ...}` is sharper: a picture counts as on screen when it is drawn, not when Ren'Py predicts it; one drawn
+  in the frame just before still counts, however long that frame was; while two `"shows"` pictures of an `"anims"`
+  list are on screen (a dissolve), the one that came on last picks the animation; a layer the rig doesn't draw yet
+  looks again soon while the rig may draw there, so it starts as soon as its phase does.
+- Tests: 272.
+
 ## 0.9.17 (2026-12-04, no download)
 What Investigation: Failure, Investigation: Paired Interrogation and Chapel: Cleansing needed (SC Motion 0.2.10): a
 condition on the game's picture on screen.
