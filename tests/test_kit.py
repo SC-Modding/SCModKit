@@ -5636,6 +5636,38 @@ class NewScene(unittest.TestCase):
         self.assertIs(k["SCMK_NEWSCENES"][self.KEY]["mod"], m)
         self.assertEqual(store.SEX_EVENT_PROFILES[self.KEY]["label"], "prepare_examplenewscene_grind_event")
 
+    def test_example_new_scene(self):
+        # examples/ExampleNewScene: a new scene of the bandit's pictures, its own grind rig (step 0.9.20)
+        k, store, enemy, screens = self.kit()
+        rigs = []
+        k["scmk"].motion.rig_scene = lambda path, mod=None, active=None, **kw: rigs.append(path) or object()
+        folder = os.path.join(REPO, "examples", "ExampleNewScene")
+        for p, code in sorted(python_blocks(os.path.join(folder, "examplenewscene_10.rpy"))):
+            exec(compile(code, "examplenewscene_10.rpy", "exec"), k)
+        m = k["EXAMPLENEWSCENE"]
+        spec = k["SCMK_NEWSCENES"]["examplenewscene_grind"]["spec"]
+        names = set()
+        for d in [spec["pictures"], spec.get("orgasm") or {}] + [s.get("pictures") or {} for p in spec["positions"]
+                                                                   for s in p["steps"]]:
+            names.update(v for v in d.values() if "/" not in v)
+        images = k["renpy"].display.image.images
+        for n in names:
+            images[(n,)] = n                                               # the game's image names, by reference
+        k["renpy"].loadable = lambda p: p.startswith(("images/scenes/sex_event_type_bandit/", "images/scenes/gallery/"))
+        k["_scmk_newscene_finish"]()
+        self.assertEqual(m.warnings, [])
+        self.assertTrue(k["scmk_scene_ok"]("examplenewscene_grind"))
+        self.assertEqual(store.SEX_EVENT_PROFILES["examplenewscene_grind"]["label"], "prepare_examplenewscene_grind_event")
+        self.assertEqual([e["id"] for e in store.REPLAY_MENU_DATA], ["examplenewscene_grind"])
+        self.assertEqual(rigs, ["assets/ExampleNewScene/rigs/grind/scene.json"])
+        b = self.mod(k, "B")
+        b.scene_pool("bandit", remove=["vaginal"])
+        self.assertEqual(store.choose_enemy_sex_event(enemy, None, 1, is_down=True)[0],
+                         "prepare_examplenewscene_grind_event")
+        # nothing of its own but the rig: no picture files in the example
+        own = [f for r, ds, fs in os.walk(folder) for f in fs if f.lower().endswith((".png", ".webp", ".jpg"))]
+        self.assertEqual(own, [])
+
     def ready(self):
         # a registered, settled scene and a fight in it: the main man, the hand man, and one without a place
         k, store, enemy, screens = self.kit()

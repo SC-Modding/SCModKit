@@ -1,0 +1,180 @@
+{
+ "format": 1,
+ "animations": {
+  "grind": {
+   "per_stroke": 16,
+   "bones": {
+    "pelvis": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -10,
+       "lag": 0
+      }
+     ],
+     "y": [
+      {
+       "kind": "push",
+       "amount": 3,
+       "lag": 0
+      }
+     ]
+    },
+    "belly": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -5,
+       "lag": 0.05
+      }
+     ]
+    },
+    "thigh_u": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -6,
+       "lag": 0
+      }
+     ]
+    },
+    "thigh_l": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -6,
+       "lag": 0
+      }
+     ]
+    },
+    "chest": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -2,
+       "lag": 0.1
+      }
+     ]
+    },
+    "breast_u": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -3,
+       "lag": 0.15
+      }
+     ],
+     "y": [
+      {
+       "kind": "push",
+       "amount": -2,
+       "lag": 0.15
+      }
+     ]
+    },
+    "breast_l": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -3,
+       "lag": 0.15
+      }
+     ],
+     "y": [
+      {
+       "kind": "push",
+       "amount": 2,
+       "lag": 0.15
+      }
+     ]
+    },
+    "neck": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -1.5,
+       "lag": 0.2
+      }
+     ]
+    }
+   }
+  },
+  "thrust": {
+   "per_stroke": 16,
+   "bones": {
+    "pelvis": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -12,
+       "lag": 0
+      }
+     ]
+    },
+    "belly": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -7,
+       "lag": 0.03
+      }
+     ]
+    },
+    "thigh_u": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -6,
+       "lag": 0
+      }
+     ]
+    },
+    "thigh_l": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -6,
+       "lag": 0
+      }
+     ]
+    },
+    "chest": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -4,
+       "lag": 0.08
+      }
+     ]
+    },
+    "breast_u": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -5,
+       "lag": 0.12
+      }
+     ]
+    },
+    "breast_l": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -5,
+       "lag": 0.12
+      }
+     ]
+    },
+    "neck": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -3,
+       "lag": 0.15
+      }
+     ]
+    }
+   }
+  }
+ }
+}
