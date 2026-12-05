@@ -17,7 +17,7 @@ Common tasks, and where they are below (each assumes `MYMOD = scmk.register(...)
 | let players turn a feature on and off | a [settings](#settings) toggle |
 | add a key | [`MYMOD.key`](#keys) |
 | show your own picture, swap or edit one of the game's | [Files](#files) |
-| run only when another mod or some content is there | [`has_mod`](#the-game-and-other-mods), [`needs=`](#register), [`has_replay`](#content-only-some-builds-have) |
+| run only when another mod or some content is there | [`has_mod`](#the-game-and-other-mods), [`"needs"` in mod.json](#register), [`has_replay`](#content-only-some-builds-have) |
 | ship files locked to content only some builds have | [Content only some builds have](#content-only-some-builds-have) |
 | texts in several languages | [Texts in the player's language](#texts-in-the-players-language) |
 | tell the player something went wrong, code that may fail | [Logs, warnings, the error guard](#logs-warnings-the-error-guard) |
@@ -29,7 +29,7 @@ The kit gets ready at `init -900` (see [How a mod loads](LIFECYCLE.md)). Use it 
 ```python
 init 10 python:
     if "scmk" in globals():
-        MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15")
+        MYMOD = scmk.register("MyMod", version="1.0.0")
         ...
 ```
 
@@ -40,19 +40,38 @@ Everything in `init python` shares one namespace with the game and with every ot
 ```python
 init 10 python:
     if "scmk" in globals():
-        MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15",
-                              needs={"Raise Arms": ">=1.0"})   # optional
+        MYMOD = scmk.register("MyMod", version="1.0.0", kit=">=0.9.20")
 ```
 
 - **id**: use your mod folder name (letters, digits, `_` and `-`).
 - **name**: by default, the `name` from your mod.json.
-- **game** and **needs** take version specs: `">=0.15"`, `">=1.0,<2"`, `"==0.15"`. A spec that doesn't match only warns, so the player knows why something may not work.
+
+What your mod needs goes in its `mod.json`, the one file SC Mod Kit and SCModStore both read (format 1):
+
+```json
+{
+  "schema_version": 1,
+  "id": "MyMod",
+  "name": "My Mod",
+  "version": "1.0.0",
+  "author": "you",
+  "game": ">=0.15",
+  "needs": {"SCModKit": ">=0.9.20", "RaiseArms": ">=1.0"}
+}
+```
+
+- **id** is your folder's name, and never changes. **version** is digits and dots only (`1.2.0`, no `-beta`).
+- **game** and every mod in **needs** (by its id, `"SCModKit"` included) take ranges: `">=0.15"`, `">=1.0,<2"`, `"==0.15"`; a bare version means `>=`, an empty one any.
+- A `game` or another mod's range that doesn't match only warns, so the player knows why something may not work. An older kit than `"SCModKit"` asks keeps your mod off (`MYMOD.enabled` is False) and tells the player to update the kit.
+- A mod without the kit (no `scmk.register`) gets the same warnings from its `mod.json`, when the kit is installed.
+- `register`'s `game=`, `needs=` and `kit=` (and `"game"`, `"needs"`, `"kit"` in `scmk.json`) are the older way: the kit still reads them when `mod.json` doesn't say, and writes a line to your log asking you to move them. Keep `kit=` (or `"kit"`) only so kits before 0.9.20, which can't read `mod.json`, switch your mod off too, and keep it equal to `mod.json`'s `"SCModKit"`.
+- `scmk.mod_info("OtherMod")` gives another mod's `mod.json`; `scmk.mod_json_check(text)` checks one.
 
 ## The game and other mods
 
 | Call | Gives |
 |---|---|
-| `scmk.has_mod("Raise Arms", ">=1.0")` | True if enabled (kit id, folder or mod.json name, any case) and the version matches |
+| `scmk.has_mod("Raise Arms", ">=1.0")` | True if enabled (kit id, folder, or mod.json id or name, any case) and the version matches |
 | `scmk.mod_version("RaiseArms")` | its version or None |
 | `scmk.game_version()` | `"0.15"` |
 | `scmk.has_label("some_label")` | the game has this label |

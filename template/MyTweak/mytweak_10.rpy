@@ -20,7 +20,8 @@ init 10 python:
         config.start_interact_callbacks.append(_mytweak_no_kit)
 
     if "scmk" in globals():
-        MYTWEAK = scmk.register("MyTweak", version="0.1.0", game=">=0.15", kit=">=0.3")
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        MYTWEAK = scmk.register("MyTweak", version="0.1.0", kit=">=0.3")
 
         def mytweak_apply_status(original, self, status):
             had_it = self.get_status(status.key) is not None      # the game returns the one she has: change new ones only

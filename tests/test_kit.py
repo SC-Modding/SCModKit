@@ -322,6 +322,227 @@ class Registration(unittest.TestCase):
                          sorted(e for e in k["SCMK_EVENTS"] if e != "label" and e not in k["SCMK_CODE_ONLY_EVENTS"]))
 
 
+class ModJson(unittest.TestCase):
+    # issue #1: one mod.json per mod; its "needs" (SCModKit included) and "game" win over the old kit=, needs=,
+    # game= and scmk.json's "kit"; the old ones are the fallback
+    def kit(self, mods):
+        # mods: {folder: (game's metadata, mod.json as a dict, bytes, or None for no file)}
+        k = load_kit(active={f: meta for f, (meta, mj) in mods.items()})
+        for f, (meta, mj) in mods.items():
+            root = k["store"].mod_support.active[f]
+            os.makedirs(root, exist_ok=True)
+            if mj is not None:
+                _write(os.path.join(root, "mod.json"), mj if isinstance(mj, bytes) else json.dumps(mj).encode("utf-8"))
+        return k
+
+    def mj(self, mod_id, **more):
+        d = {"schema_version": 1, "id": mod_id, "name": mod_id, "version": "1.0", "author": "me"}
+        d.update(more)
+        return d
+
+    def log(self, k, mod_id):
+        p = os.path.join(k["_tmp"], "mod_logs", mod_id + ".txt")
+        return _read(p, "utf-8") if os.path.isfile(p) else ""
+
+    def needs_warnings(self, k, m):
+        return [w for w in m.warnings if w.startswith(k["scmk_t"]("w_needs", other="", spec="").split(" ")[0])]
+
+    def test_mod_json_needs_win(self):
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"scmodkit": ">=9.0"}))})
+        m = k["scmk"].register("A", kit=">=0.3")
+        self.assertFalse(m.enabled)
+        self.assertTrue(any("9.0" in w for w in m.warnings))
+        log = self.log(k, "A")
+        self.assertIn(">=9.0", log)
+        self.assertIn(">=0.3", log)
+        self.assertIn("following mod.json", log)
+        k = self.kit({"B": ({"name": "B"}, self.mj("B", needs={"SCModKit": ">=0.3"}))})
+        self.assertTrue(k["scmk"].register("B", kit=">=9.0").enabled)
+
+    def test_kit_fallback_without_entry(self):
+        for mj in ({"name": "A", "author": "me", "version": "1.0"}, self.mj("A", needs={"Other": ">=1"})):
+            k = self.kit({"A": ({"name": "A"}, mj), "Other": ({"name": "Other", "version": "1.0"}, None)})
+            m = k["scmk"].register("A", kit=">=9.0")
+            self.assertFalse(m.enabled)
+            self.assertIn("move it into mod.json", self.log(k, "A"))
+
+    def test_equal_ranges_are_quiet(self):
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", game=">=0.15", needs={"SCModKit": ">=0.3"}))})
+        m = k["scmk"].register("A", kit=">=0.3", game=">=0.15")
+        self.assertTrue(m.enabled)
+        log = self.log(k, "A")
+        self.assertNotIn("following mod.json", log)
+        self.assertNotIn("move it into mod.json", log)
+        self.assertEqual(m.warnings, [])
+
+    def test_needs_per_mod(self):
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"Other": ">=2.0"})),
+                      "Other": ({"name": "Other", "version": "1.5"}, None)})
+        m = k["scmk"].register("A", needs={"Other": ">=1.0"})
+        needs = self.needs_warnings(k, m)
+        self.assertEqual(len(needs), 1)
+        self.assertIn("2.0", needs[0])
+        # the same mod by display name in the code and by id in mod.json, not installed: one notice
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"SCMotion": ">=1"}))})
+        m = k["scmk"].register("A", needs={"SC Motion": ">=1"})
+        self.assertEqual(len(self.needs_warnings(k, m)), 1)
+        self.assertIn("SC Motion", self.needs_warnings(k, m)[0])     # the code's readable name, mod.json's range
+        # a need only the code names is still checked, and the author is asked to move it
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"SCModKit": ">=0.3"}))})
+        m = k["scmk"].register("A", needs={"Third": ">=1"})
+        self.assertEqual(len(self.needs_warnings(k, m)), 1)
+        self.assertIn("Third", self.log(k, "A"))
+        self.assertIn("move it into mod.json", self.log(k, "A"))
+
+    def test_game_from_mod_json(self):
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", game=">=9.0"))})
+        m = k["scmk"].register("A", game=">=0.15")
+        games = [w for w in m.warnings if "9.0" in w]
+        self.assertEqual(len(games), 1)
+        self.assertEqual(len(m.warnings), 1)
+
+    def test_broken_mod_json(self):
+        good = json.dumps(self.mj("A", needs={"SCModKit": ">=9.0"})).encode("utf-8")
+        k = self.kit({"A": ({"name": "A"}, b"\xef\xbb\xbf" + good)})
+        self.assertFalse(k["scmk"].register("A").enabled)          # read through its BOM
+        bad_needs = json.dumps(self.mj("A", needs=["x"])).encode("utf-8")
+        for raw in (b"[1]", b"7", b"not json", bad_needs):
+            k = self.kit({"A": ({"name": "A"}, raw)})
+            m = k["scmk"].register("A", kit=">=9.0", game=">=0.15")
+            self.assertFalse(m.enabled, raw)                        # the code's kit= is used
+            self.assertIn("mod.json", self.log(k, "A"))
+
+    def test_mod_json_check(self):
+        check = k = load_kit()["scmk_mod_json_check"]
+        base = self.mj("A")
+
+        def errs(**change):
+            d = dict(base)
+            for key, v in change.items():
+                if v is None:
+                    d.pop(key, None)
+                else:
+                    d[key] = v
+            return check(json.dumps(d))[1]
+        self.assertEqual(errs(), [])
+        self.assertTrue(errs(id=None))
+        self.assertTrue(errs(id="my mod"))
+        self.assertTrue(errs(version="1.2.0-beta2"))
+        self.assertTrue(errs(needs=["x"]))
+        self.assertTrue(errs(needs={"X": ">>1"}))
+        self.assertTrue(errs(game=">=0.15,"))
+        for ok in ("", "0.15", ">=0.8,<1", "==1.0", "!=2"):
+            self.assertEqual(errs(needs={"X": ok}, game=ok), [], ok)
+        self.assertEqual(errs(colour="blue"), [])
+        self.assertEqual(check('{"name": "A", "author": "me", "version": "1.0"}')[1], [])
+        self.assertTrue(check("[1]")[1])
+        self.assertTrue(check("not json")[1])
+
+    def test_plain_mods_needs_noticed(self):
+        k = self.kit({"Plain": ({"name": "Plain"}, self.mj("Plain", needs={"Missing": ">=1"}, game=">=9"))})
+        k["scmk"]._show_notices()
+        notes = [n for n in k["scmk"].notices if n.startswith("Plain: ")]
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(any("Missing" in n for n in notes))
+        self.assertTrue(any(">=9" in n for n in notes))
+        k = self.kit({"Plain": ({"name": "Plain"}, {"name": "Plain", "author": "me", "version": "1.0"})})
+        k["scmk"]._show_notices()
+        self.assertFalse([n for n in k["scmk"].notices if n.startswith("Plain")])
+
+    def test_folder_and_id(self):
+        k = self.kit({"Other": ({"name": "Real", "version": "1.0"}, self.mj("RealId"))})
+        self.assertTrue(k["scmk"].has_mod("RealId"))
+        self.assertEqual(k["scmk"].mod_version("realid"), "1.0")
+        k["scmk"]._show_notices()
+        notes = [n for n in k["scmk"].notices if "RealId" in n and "Other" in n]
+        self.assertEqual(len(notes), 1)
+
+    def test_data_mod_kit_from_mod_json(self):
+        k = self.kit({"Data": ({"name": "Data", "version": "1.0"}, self.mj("Data", needs={"SCModKit": ">=9.0"}))})
+        root = k["store"].mod_support.active["Data"]
+        _write(os.path.join(root, "scmk.json"), b'{"kit": ">=0.3", "title": "Data"}')
+        m = k["_scmk_data_load"]("Data", dict(k["scmk"].active_mods()["Data"]))
+        self.assertFalse(m.enabled)
+        self.assertTrue(any("9.0" in w for w in m.warnings))
+        self.assertFalse(any(w == k["scmk_t"]("w_data", log=m._log_name()) for w in m.warnings))
+
+    def test_mod_info(self):
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"X": ">=1"})),
+                      "L": ({"name": "L"}, {"name": "L", "author": "me", "version": "2.0"}),
+                      "N": ({"name": "N"}, None)})
+        self.assertEqual(k["scmk"].mod_info("A")["needs"], {"X": ">=1"})
+        self.assertEqual(k["scmk"].mod_info("L")["version"], "2.0")
+        self.assertEqual(k["scmk"].mod_info("N"), {})
+        self.assertIsNone(k["scmk"].mod_info("Nope"))
+
+    def test_read_in_renpys_store(self):
+        # found in the game (Task 95): in Ren'Py's store `dict` and `list` are its revertable classes, which a
+        # json.loads result isn't an instance of; mod.json must still read there
+        ns = {"dict": type("RevertableDict", (dict,), {}), "list": type("RevertableList", (list,), {})}
+        for prio, code in python_blocks(os.path.join(KIT, "scmk_70_datamods.rpy")):
+            if prio == -901:
+                exec(compile(code, "scmk_70_datamods.rpy", "exec"), ns)
+        data, errors = ns["scmk_mod_json_check"](json.dumps(self.mj("A", needs={"SCModKit": ">=0.3"})))
+        self.assertEqual(errors, [])
+        k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"SCModKit": ">=9.0"}))})
+        k["scmk"]._mod_jsons.clear()
+        k["dict"], k["list"] = ns["dict"], ns["list"]                # the kit's own code as the store sees it
+        self.assertFalse(k["scmk"].register("A").enabled)
+        self.assertNotIn("mistakes", self.log(k, "A"))
+
+    def test_templates_and_examples_use_mod_json(self):
+        # our own mods show the way: schema 1, every need in mod.json; the old kit= / "kit" only as the guard for
+        # kits before 0.9.20, equal to mod.json's (issue #1)
+        check = load_kit()["scmk_mod_json_check"]
+        reg = re.compile(r"scmk\.register\((.*?)\)\s*(#.*)?$", re.M)
+        for top in ("template", "examples"):
+            for folder in sorted(os.listdir(os.path.join(REPO, top))):
+                root = os.path.join(REPO, top, folder)
+                if not os.path.isdir(root):
+                    continue
+                data, errors = check(_read(os.path.join(root, "mod.json"), "utf-8"))
+                self.assertEqual(errors, [], folder)
+                self.assertEqual(data.get("schema_version"), 1, folder)
+                self.assertEqual(data["id"], folder)
+                if folder == "PictureSwap":
+                    # it works without the kit (issue #1: only mods built on the kit list it); its game is its need
+                    self.assertNotIn("needs", data)
+                    self.assertEqual(data.get("game"), "==0.15")
+                    continue
+                self.assertIn("SCModKit", data.get("needs", {}), folder)
+                kit = data["needs"]["SCModKit"]
+                for fn in os.listdir(root):
+                    if fn.endswith(".rpy"):
+                        for args, _ in reg.findall(_read(os.path.join(root, fn), "utf-8")):
+                            self.assertNotIn("game=", args, folder)
+                            self.assertNotIn("needs=", args, folder)
+                            m = re.search(r'kit="([^"]*)"', args)
+                            if m:
+                                self.assertEqual(m.group(1), kit, folder)
+                sj = os.path.join(root, "scmk.json")
+                if os.path.isfile(sj):
+                    d = json.loads(_read(sj, "utf-8"))
+                    self.assertNotIn("game", d, folder)
+                    self.assertNotIn("needs", d, folder)
+                    if "kit" in d:
+                        self.assertEqual(d["kit"], kit, folder)
+        # a new mod made from a template carries its own id; the in-game Mod Maker's copies pass the check too
+        out = tempfile.mkdtemp()
+        sys.path.insert(0, TOOLS)
+        try:
+            import scmk_new
+        finally:
+            sys.path.pop(0)
+        dst = scmk_new.make_mod("MyMod", "Fresh", out=out)[0]
+        self.assertEqual(json.loads(_read(os.path.join(dst, "mod.json"), "utf-8"))["id"], "Fresh")
+        k = load_kit()
+        for tpl, files in k["SCMK_MAKER_TEMPLATES"].items():
+            data, errors = check(files["mod.json"])
+            self.assertEqual((data.get("schema_version"), errors), (1, []), tpl)
+        made = k["scmk_maker_files"]("NoCodeRules", "MyRules")
+        self.assertEqual(json.loads(made["mod.json"])["id"], "MyRules")
+
+
 class Hooks(unittest.TestCase):
     def test_chain_and_fallback(self):
         k = load_kit()
@@ -1094,6 +1315,30 @@ class ModMaker(unittest.TestCase):
         v["by1"] = "9"
         self.assertEqual(core.status_from_form(v, "M", old=st)["every_turn"],
                          {"add": {"stamina": 9, "energy": 2}, "sub": {"arousal": 3}})
+
+    def test_in_game_short_form_raises_mod_json_too(self):
+        # review of 0.9.21 (I-1): skills came in kit 0.7.2; the in-game short form raised only scmk.json's "kit", so
+        # mod.json's "SCModKit" (which wins, and which SCModStore reads) still said >=0.3
+        k = load_kit(active={"Soothing": {"name": "Soothing"}})
+        root = k["store"].mod_support.active["Soothing"]
+        os.makedirs(root)
+        _write(os.path.join(root, "scmk.json"), b'{"kit": ">=0.3"}')
+        _write(os.path.join(root, "mod.json"), json.dumps(
+            {"schema_version": 1, "id": "Soothing", "name": "Soothing", "version": "0.1.0", "author": "me",
+             "game": ">=0.15", "needs": {"SCModKit": ">=0.3", "Other": ">=1"}}).encode("utf-8"))
+        q = k["SCMK_MAKER"]["q"]
+        q.update(name="Soothe", menu="willpower", cost="20", what="enemy.arousal", how="sub", by="10", turns="0")
+        k["scmk_maker_quick_save"]()
+        self.assertEqual(json.loads(_read(os.path.join(root, "scmk.json"), "utf-8"))["kit"], ">=0.7.2")
+        mj = json.loads(_read(os.path.join(root, "mod.json"), "utf-8"))
+        self.assertEqual(mj["needs"], {"SCModKit": ">=0.7.2", "Other": ">=1"})
+        self.assertEqual(list(mj["needs"]), ["SCModKit", "Other"])          # in place, the order kept
+        self.assertEqual(list(mj)[:3], ["schema_version", "id", "name"])
+        # a legacy mod.json is left as it is (the kit falls back to scmk.json's "kit" there)
+        _write(os.path.join(root, "mod.json"), b'{"name": "Soothing", "author": "me", "version": "0.1.0"}')
+        q.update(name="Calm", turns="0")
+        k["scmk_maker_quick_save"]()
+        self.assertNotIn("needs", json.loads(_read(os.path.join(root, "mod.json"), "utf-8")))
 
     def test_in_game_short_form(self):
         core = self.core()

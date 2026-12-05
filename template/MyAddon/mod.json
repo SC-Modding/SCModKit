@@ -1,5 +1,12 @@
 {
+  "schema_version": 1,
+  "id": "MyAddon",
   "name": "My Add-on",
   "version": "0.1.0",
-  "author": "you"
+  "author": "you",
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=0.3",
+    "RaiseArms": ">=1.0"
+  }
 }

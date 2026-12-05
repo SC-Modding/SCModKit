@@ -12,7 +12,8 @@
 init 10 python:
 
     if "scmk" in globals():
-        EXAMPLENEWSCENE = scmk.register("ExampleNewScene", version="0.1.0", game=">=0.15", kit=">=0.9.19")
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        EXAMPLENEWSCENE = scmk.register("ExampleNewScene", version="0.1.0", kit=">=0.9.19")
 
         _ens_files = "images/scenes/sex_event_type_bandit/"         # the game's files of the bandit's event
         _ens_image = "image_sex_event_type_bandit_"                  # and its image names

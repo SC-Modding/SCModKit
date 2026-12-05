@@ -11,7 +11,8 @@
 init 10 python:
 
     if MYMOD_KIT:
-        MYMOD = scmk.register("MyMod", version="0.1.0", game=">=0.15", kit=">=0.3")
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        MYMOD = scmk.register("MyMod", version="0.1.0", kit=">=0.3")
 
         def mymod_hello():
             # what the key does (defined before setup, which runs at once)

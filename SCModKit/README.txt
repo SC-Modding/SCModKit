@@ -1,4 +1,4 @@
-SC Mod Kit 0.9.19 by gAmb1t (work in progress, a test build)
+SC Mod Kit 0.9.20 by gAmb1t (work in progress, a test build)
 
 Install it first: it adds a few extra comforts to Saintly Corruption on its own, and it is the base other mods build on. Crash help that names the mod at fault and saves your game first, autosaves on the map and after sleeping, with quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, and more memory for pictures. Every option is on its Game page (Modifications > SC Mod Kit > Options).
 
@@ -10,6 +10,7 @@ For players:
 - Keys tab: see and change every mod key. When two mods want the same key, the second one waits until you pick another.
 - Mods tab: which mods run, their warnings, and game functions changed by more than one mod.
 - A mod that breaks is switched off with a notice instead of crashing the game. Details in the mod_logs folder.
+- A notice when a mod needs another mod (or a game version) you don't have, read from its mod.json: for mods built on the kit and the others too.
 
 Install: unzip so you have mods\SCModKit\mod.json, then Modifications, tick SC Mod Kit, Apply and Restart. Needs game 0.15+.
 

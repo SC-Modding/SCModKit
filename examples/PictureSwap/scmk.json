@@ -1,4 +1,3 @@
 {
-  "_help": "Optional. Without SC Mod Kit the mod works the same; with it, players get a warning when the game updates (the pictures may no longer fit), and the mod shows on the kit's Mods tab.",
-  "game": "==0.15"
+  "_help": "Optional. Without SC Mod Kit the mod works the same; with it, players get a warning when the game updates (the pictures may no longer fit: mod.json says the game they fit), and the mod shows on the kit's Mods tab."
 }

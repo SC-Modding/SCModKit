@@ -28,7 +28,8 @@ init 10 python:
         config.start_interact_callbacks.append(_mytranslation_no_kit)
 
     if "scmk" in globals():
-        MYTRANS = scmk.register("MyTranslation", version="0.1.0", game=">=0.15", kit=">=0.3")
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        MYTRANS = scmk.register("MyTranslation", version="0.1.0", kit=">=0.3")
         MYTRANS_CACHE = {}
 
         def mytranslation_fixes(lang):

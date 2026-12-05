@@ -6,6 +6,7 @@
 - **Write README.txt**: the first lines are what players read in Modifications and on your page. Say what it does, that it needs SC Mod Kit, and which game version you tested.
 - **In other languages too** (optional): `README.ru.txt`, `README.fr.txt`, `README.es.txt`, `README.de.txt`, `README.zh-Hans.txt` next to `README.txt`. With SC Mod Kit on, a player who plays in that language sees that file in Modifications and on your page, everyone else sees `README.txt`. A short one is enough: what it does, how to install, and a line saying the full description is in `README.txt`. Use the game's own names for its menus ("Модификации", "Appliquer et redémarrer"...). See [Descriptions in other languages](#descriptions-in-other-languages).
 - **Raise the version** in `mod.json` (`0.1.0`, then `0.1.1` for a fix, `0.2.0` for something new).
+- **Check mod.json**: `"id"` is your folder's name, and `"needs"` names every mod yours needs by its id, `"SCModKit"` included. SCModStore reads only this file, so a need written anywhere else is one it can't see. See [Numbers and rules](NUMBERS_AND_RULES.md).
 - Read the rules of the road in [WHY.md](../WHY.md): credit the game's creator, ask before sharing edits of their art, never share paid content.
 
 ## The zip
@@ -59,4 +60,4 @@ python tools/scmk_translate.py --mod C:\mods\QuickFights --game "C:\Games\Saintl
 - Known weak spots: the free German model writes nouns in lowercase ("das spiel"), and Chinese is the roughest of the five. Russian, French and Spanish read best.
 
 ## After a game update
-Your pictures, numbers and texts may have changed in the game. Test again; then raise `"game"` in `scmk.json`. Coders can compare two game versions with `tools/scmk_update_check.py`.
+Your pictures, numbers and texts may have changed in the game. Test again; then raise `"game"` in `mod.json`. Coders can compare two game versions with `tools/scmk_update_check.py`.

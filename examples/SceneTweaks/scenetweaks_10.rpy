@@ -9,7 +9,8 @@
 init 10 python:
 
     if "scmk" in globals():
-        SCENETWEAKS = scmk.register("SceneTweaks", version="0.1.0", game=">=0.15", kit=">=0.7.1")
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        SCENETWEAKS = scmk.register("SceneTweaks", version="0.1.0", kit=">=0.7.1")
 
         # bandits: the anal event ("ass_1") twice as likely as the game makes it
         SCENETWEAKS.scene_pool("bandit", weight={"ass_1": 2})

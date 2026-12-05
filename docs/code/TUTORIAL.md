@@ -75,7 +75,7 @@ cd C:\modkit
 python -I tools/scmk_new.py SecondWind --from MyTweak --author "your name" --out C:\mods
 ```
 
-You get `C:\mods\SecondWind` with `mod.json`, `README.txt` and `secondwind_10.rpy`. Every name is already yours:
+You get `C:\mods\SecondWind` with `mod.json`, `README.txt` and `secondwind_10.rpy`. `mod.json` says who your mod is and what it needs (`"game": ">=0.15"`, `"needs": {"SCModKit": ">=0.3"}`): SC Mod Kit and SCModStore both read it. Every name is already yours:
 - the id `SecondWind` (the folder's name);
 - the name "Second Wind";
 - the code prefix `secondwind_` / `SECONDWIND`.
@@ -99,7 +99,7 @@ init 10 python:                          # 0 spaces: runs while the game starts,
 Replace everything inside `if "scmk" in globals():` with:
 
 ```python
-        SECONDWIND = scmk.register("SecondWind", version="0.2.0", game=">=0.15")
+        SECONDWIND = scmk.register("SecondWind", version="0.2.0")
 
         def secondwind_after_orgasm(e):
             if not SECONDWIND.get("secondwind_on"):
@@ -119,7 +119,7 @@ Replace everything inside `if "scmk" in globals():` with:
 ```
 
 What each part does:
-- `scmk.register(...)` tells the kit about your mod and gives you its **handle**, `SECONDWIND`. `game=">=0.15"` warns players on older game versions.
+- `scmk.register(...)` tells the kit about your mod and gives you its **handle**, `SECONDWIND`. The game versions it's made for come from `mod.json`'s `"game"`: players on older ones get a warning.
 - `secondwind_after_orgasm(e)` is your function. The kit calls it after each orgasm of the heroine. `e` is the **event**: `e.hero` is the heroine. ([All events](EVENTS.md).)
 - `SECONDWIND.get(...)` reads a setting each time, so changes apply at once (`at_once=True`).
 - `@SECONDWIND.init` runs the setup now. If it fails, only your mod is switched off, with a notice; the game goes on.

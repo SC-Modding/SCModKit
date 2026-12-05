@@ -1,4 +1,4 @@
-SC Mod Kit 0.9.19 von gAmb1t (in Arbeit, Testversion)
+SC Mod Kit 0.9.20 von gAmb1t (in Arbeit, Testversion)
 
 Zuerst installieren: Allein bringt es ein paar Annehmlichkeiten in Saintly Corruption, und es ist die Grundlage, auf der andere Mods aufbauen. Absturzhilfe, die den schuldigen Mod nennt und vorher das Spiel speichert, automatisches Speichern auf der Karte und nach dem Schlafen, Tasten für Schnellspeichern und Schnellladen, die Startwarnung mit einem Klick überspringen, kürzere lange Pausen und mehr Speicher für Bilder. Alle Einstellungen stehen auf seiner Seite Spiel (Modifikationen > SC Mod Kit > Optionen).
 
@@ -8,6 +8,7 @@ Für Spieler:
 - Die Karte hält keinen Prozessorkern mehr beschäftigt.
 - Ein Einstellungsfenster für alle Mods, die auf dem Kit aufbauen, und ein Reiter „Tasten“, auf dem du die Tasten jedes Mods siehst und änderst.
 - Ein Mod mit einem Fehler wird mit einem Hinweis abgeschaltet, statt das Spiel abstürzen zu lassen. Einzelheiten im Ordner mod_logs.
+- Ein Hinweis, wenn ein Mod einen anderen Mod (oder eine Spielversion) braucht, die du nicht hast, gelesen aus seiner mod.json: für Mods mit dem Kit und alle anderen.
 
 Installation: so entpacken, dass mods\SCModKit\mod.json entsteht, dann Modifikationen, SC Mod Kit auswählen und „Anwenden und neu starten“ klicken. Braucht das Spiel 0.15 oder neuer.
 

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.9.20 (2026-12-05, no download)
+One mod.json for SC Mod Kit and SCModStore (issue #1, agreed with 0pt1mist): what a mod needs is written once, in
+the file both read.
+
+**For players**
+- A notice when a mod needs another mod (or a game version) you don't have, read from its mod.json, for mods not
+  built on the kit too; and one when a mod sits in a folder that isn't its id.
+
+**For modders**
+- `mod.json` format 1 (API.md, "Register"): `schema_version`, `id`, `name`, `version`, `author`, `game`, and
+  `needs` with every mod yours needs by its id, `"SCModKit"` included. Its `needs` and `game` win over
+  `scmk.register`'s `kit=`, `needs=` and `game=` and over `scmk.json`'s `"kit"`, `"needs"` and `"game"`, which stay
+  as the fallback for older mods; a difference, or a requirement only there, is written to the mod's log.
+- `kit=` (or `"kit"`) stays only so kits before 0.9.20, which can't read mod.json, switch a mod off too: keep it
+  equal to mod.json's `"SCModKit"`.
+- A broken mod.json is logged and the code's requirements are used; it never switches a mod off by itself.
+- `scmk.mod_info(name)` (another mod's mod.json), `scmk.mod_json_check(text)`; `has_mod` and `mod_version` match a
+  mod.json `id` too.
+- The templates, the in-game Mod Maker's templates and the examples have format 1 files, with `game` and the needs
+  moved there from their code and scmk.json (the examples keep their versions: nothing they do changes; PictureSwap,
+  which works without the kit, needs only its game). A new mod from `scmk_new.py` gets its own id.
+- SC Mod Studio 0.6.2: opening a mod moves scmk.json's `"game"` and `"needs"` (and its kit range) into mod.json,
+  saving writes format 1 with `"kit"` kept equal in scmk.json, the Game field edits mod.json's, and Check names
+  mod.json's mistakes too.
+- Tests: 300.
+
 ## 0.9.19 (2026-12-05, no download)
 Whole new sex events from a mod, made of the game's pictures by reference: nothing of the game's is copied.
 

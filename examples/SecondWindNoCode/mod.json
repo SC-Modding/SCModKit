@@ -1,5 +1,11 @@
 {
+  "schema_version": 1,
+  "id": "SecondWindNoCode",
   "name": "Second Wind (no code)",
+  "version": "0.1.0",
   "author": "you",
-  "version": "0.1.0"
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=0.3"
+  }
 }

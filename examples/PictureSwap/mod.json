@@ -1,5 +1,8 @@
 {
+  "schema_version": 1,
+  "id": "PictureSwap",
   "name": "Picture Swap (example)",
   "version": "0.1.0",
-  "author": "SC Mod Kit example"
+  "author": "SC Mod Kit example",
+  "game": "==0.15"
 }

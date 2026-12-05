@@ -87,11 +87,14 @@ fn open_keeps_the_order_of_the_parts() {
     let text = "{\n  \"title\": \"T\",\n  \"game\": \">=0.15\",\n  \"rules\": [\n    {\n      \"on\": \"orgasm\",\n      \"add\": {\n        \"stamina\": 1\n      }\n    }\n  ],\n  \"numbers\": {\n    \"ZED\": 1,\n    \"ALPHA\": 2\n  }\n}\n";
     fs::write(p.folder.join("scmk.json"), text).unwrap();
     let mut p = project::open(&mut s, &p.folder).unwrap();
+    // since 0.9.21 (issue #1) "game" opens into mod.json, and scmk.json keeps the kit range first, as its guard
     let keys: Vec<&String> = p.data.as_object().unwrap().keys().collect();
-    assert_eq!(keys, ["title", "game", "rules", "numbers", "settings", "statuses", "skills", "texts"]);
+    assert_eq!(keys, ["kit", "title", "rules", "numbers", "settings", "statuses", "skills", "texts"]);
     p.dirty = true;
     project::save(&mut s, &[], &mut p).unwrap();
-    assert_eq!(fs::read_to_string(p.folder.join("scmk.json")).unwrap(), text);
+    let want = text.replace("  \"game\": \">=0.15\",\n", "").replacen("{\n", "{\n  \"kit\": \">=0.3\",\n", 1);
+    assert_eq!(fs::read_to_string(p.folder.join("scmk.json")).unwrap(), want);
+    assert!(fs::read_to_string(p.folder.join("mod.json")).unwrap().contains("\"game\": \">=0.15\""));
 }
 
 #[test]

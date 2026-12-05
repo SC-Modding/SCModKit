@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scmk_maker_core as core  # noqa: E402
 import scmk_maker_forms as forms  # noqa: E402
 
-VERSION = "0.6.1"
+VERSION = "0.6.2"
 TEMPLATES = [("NoCodeRules", "Rules: when something happens, change the heroine's numbers"),
              ("NoCodeBalance", "Numbers: give some of the game's numbers new values"),
              ("NoCodePictures", "Pictures: a picture pack with an on/off switch")]

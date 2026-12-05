@@ -67,7 +67,7 @@ Each text can be one text, or one per language. Two ways:
 Change the English later in a form and its other languages are dropped, since they no longer match: translate again.
 
 ## 6. Save and check
-**Save**, then **Check**: "No mistakes". SC Mod Studio also wrote `"kit": ">=0.7.2"` in the file: skills came in kit 0.7.2, and the mod stays off on an older kit. (From kit 0.7.4 on, a mod made for a later kit tells its player to update SC Mod Kit.)
+**Save**, then **Check**: "No mistakes". SC Mod Studio also wrote `"SCModKit": ">=0.7.2"` in mod.json's `"needs"` (and `"kit": ">=0.7.2"` in scmk.json, for kits before 0.9.20): skills came in kit 0.7.2, and the mod stays off on an older kit. (From kit 0.7.4 on, a mod made for a later kit tells its player to update SC Mod Kit.)
 
 ## 7. Try it in a fight
 **Try it in the game** (it copies the mod into the game, switches it on and starts the game). Its log, `mod_logs\MyCalmingWord.txt`, says *status mycalmingword_calm made* and *skill mycalmingword_calming_word made*.

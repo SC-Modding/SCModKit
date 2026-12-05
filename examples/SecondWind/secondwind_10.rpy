@@ -7,7 +7,7 @@
 init 10 python:
 
     if "scmk" in globals():
-        SECONDWIND = scmk.register("SecondWind", version="0.2.0", game=">=0.15")
+        SECONDWIND = scmk.register("SecondWind", version="0.2.0")
 
         def secondwind_after_orgasm(e):
             if not SECONDWIND.get("secondwind_on"):

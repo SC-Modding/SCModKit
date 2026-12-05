@@ -53,10 +53,11 @@ Registers your mod with the kit and gives you its handle. Call it once, at `init
 - `mod_id`: your mod folder's name (letters, digits, `_` and `-`).
 - `version`: your mod's version, like `"1.0.0"`.
 - `name`, `author`: shown on your tab. `name` defaults to the name in your `mod.json`.
-- `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning.
-- `needs`: other mods you need, like `{"Gallery Motion": ">=1.3"}`. Missing ones get a plain warning.
+- `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning. Put it in your `mod.json` instead (below).
+- `needs`: other mods you need, like `{"GalleryMotion": ">=1.3"}`. Missing ones get a plain warning. Put them in your `mod.json` instead (below).
 - `log_file`: your log, under the game folder. Default `mod_logs/<mod_id>.txt`.
 - `kit`: the kit versions your mod needs, like `">=0.3"`. With an older kit the player is told to update it and your mod stays switched off (`MOD.enabled` is False), so none of its hooks, keys or pictures are set up.
+Your `mod.json` (`"schema_version": 1`, the format SCModStore reads too) is where your requirements live: `"game"`, and `"needs"` with every mod you need by its id, `"SCModKit"` included. When it has them, they win over `game`, `needs` and `kit` here; those stay as the fallback for older mods, and a difference is written to your log. Keep `kit` only so kits before 0.9.20 (which can't read `mod.json`) switch your mod off too, and keep it equal to `mod.json`'s.
 Registering twice returns the same handle with a warning that the mod is installed twice.
 
 ### `scmk.mod(mod_id) -> MOD or None`
@@ -69,7 +70,11 @@ Every enabled mod, with or without the kit: `{folder: {"name", "version", "autho
 
 ### `scmk.has_mod(name, spec=None) -> bool`
 
-True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`). A mod the kit switched off after an error counts as not there.
+True if a mod is enabled (by kit id, folder name, or its `mod.json` id or name, any case) and, with `spec`, its version matches (`">=1.0"`). A mod the kit switched off after an error counts as not there.
+
+### `scmk.mod_info(name) -> dict or None`
+
+Another enabled mod's `mod.json`, as read (keys the kit doesn't know are kept): `{}` if it has none or a broken one, None if it isn't enabled (or the kit switched it off).
 
 ### `scmk.mod_version(name) -> str or None`
 
@@ -842,6 +847,10 @@ The mistakes in a scene's spec, as `(field, message)` pairs; empty when it's rig
 ## Data mods (scmk.json)
 
 _From `SCModKit/scmk_70_datamods.rpy`._
+
+### `scmk.mod_json_check(text) -> (data, errors)`
+
+Checks the text of a `mod.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words. A file with `"schema_version": 1` (SCModStore's and the kit's shared format) needs `id`, `name`, `version` and `author`; `game` and `needs` (`{"OtherModId": ">=1.0"}`, `"SCModKit"` included) are ranges: `>=`, `>`, `<=`, `<`, `==`, `!=`, joined by commas; a bare version means `>=`, an empty one any. Versions are digits and dots. Keys it doesn't know are fine. A file without `schema_version` (an older mod) only needs to be an object. SC Mod Studio uses the same check. (Also there as `scmk_mod_json_check`.)
 
 ### `scmk.json_check(text, known_events=None, known_statuses=None) -> (data, errors)`
 

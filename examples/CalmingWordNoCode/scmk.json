@@ -1,7 +1,6 @@
 {
   "_comment": "Calming Word without code: the same mod as examples/CalmingWord, in scmk.json only.",
   "kit": ">=0.7.2",
-  "game": ">=0.15",
   "statuses": [
     {
       "key": "calmingwordnocode_calm",

@@ -39,18 +39,18 @@ init -900 python:
     SCMK_MAKER_TEMPLATES = {
         'NoCodeRules': {
             'README.txt': 'No Code Rules 0.1.0 by you\n\nAfter an orgasm in battle the heroine gets some stamina back. How much is set on its options page (Modifications > No Code Rules > Options), and applies at once. Needs SC Mod Kit. Made for game 0.15.\n\nInstall: unzip so you have mods\\NoCodeRules\\mod.json, then Modifications, tick SC Mod Kit and No Code Rules, Apply and Restart.\n\nMade with the SC Mod Kit template NoCodeRules: no code, only scmk.json.\n',
-            'mod.json': '{\n  "name": "No Code Rules",\n  "author": "you",\n  "version": "0.1.0"\n}\n',
-            'scmk.json': '{\n  "_help": "A rule says: when this happens, change that. \\"on\\" is when, \\"if\\" names a switch that must be on, \\"add\\" / \\"sub\\" / \\"set\\" / \\"mult\\" change the heroine\'s numbers, \\"$name\\" is a setting\'s value. Guide: docs/nocode/NUMBERS_AND_RULES.md",\n  "game": ">=0.15",\n  "kit": ">=0.3",\n  "title": "No Code Rules",\n  "settings": [\n    {\n      "toggle": "nocoderules_on",\n      "label": "Stamina back after an orgasm",\n      "default": true,\n      "tip": "After an orgasm in battle she catches her breath and gets some stamina back."\n    },\n    {\n      "section": "How much",\n      "show_if": "nocoderules_on"\n    },\n    {\n      "slider": "nocoderules_stamina",\n      "label": "Stamina back",\n      "min": 0,\n      "max": 300,\n      "step": 25,\n      "default": 100,\n      "show_if": "nocoderules_on",\n      "tip": "Stamina is her health in battle. She can\'t go over her maximum."\n    }\n  ],\n  "rules": [\n    {\n      "on": "orgasm",\n      "if": "nocoderules_on",\n      "add": {\n        "stamina": "$nocoderules_stamina"\n      }\n    }\n  ]\n}\n',
+            'mod.json': '{\n  "schema_version": 1,\n  "id": "NoCodeRules",\n  "name": "No Code Rules",\n  "version": "0.1.0",\n  "author": "you",\n  "game": ">=0.15",\n  "needs": {\n    "SCModKit": ">=0.3"\n  }\n}\n',
+            'scmk.json': '{\n  "_help": "A rule says: when this happens, change that. \\"on\\" is when, \\"if\\" names a switch that must be on, \\"add\\" / \\"sub\\" / \\"set\\" / \\"mult\\" change the heroine\'s numbers, \\"$name\\" is a setting\'s value. Guide: docs/nocode/NUMBERS_AND_RULES.md",\n  "kit": ">=0.3",\n  "title": "No Code Rules",\n  "settings": [\n    {\n      "toggle": "nocoderules_on",\n      "label": "Stamina back after an orgasm",\n      "default": true,\n      "tip": "After an orgasm in battle she catches her breath and gets some stamina back."\n    },\n    {\n      "section": "How much",\n      "show_if": "nocoderules_on"\n    },\n    {\n      "slider": "nocoderules_stamina",\n      "label": "Stamina back",\n      "min": 0,\n      "max": 300,\n      "step": 25,\n      "default": 100,\n      "show_if": "nocoderules_on",\n      "tip": "Stamina is her health in battle. She can\'t go over her maximum."\n    }\n  ],\n  "rules": [\n    {\n      "on": "orgasm",\n      "if": "nocoderules_on",\n      "add": {\n        "stamina": "$nocoderules_stamina"\n      }\n    }\n  ]\n}\n',
         },
         'NoCodeBalance': {
             'README.txt': "No Code Balance 0.1.0 by you\n\nChanges some of Saintly Corruption's numbers: shorter close-up pauses in battle. Switch it on or off on its options page (Modifications > No Code Balance > Options). Needs SC Mod Kit. Made for game 0.15.\n\nInstall: unzip so you have mods\\NoCodeBalance\\mod.json, then Modifications, tick SC Mod Kit and No Code Balance, Apply and Restart.\n\nMade with the SC Mod Kit template NoCodeBalance: no code, only scmk.json.\n",
-            'mod.json': '{\n  "name": "No Code Balance",\n  "author": "you",\n  "version": "0.1.0"\n}\n',
-            'scmk.json': '{\n  "_help": "\\"numbers\\" gives some of the game\'s numbers new values. Find the names and the game\'s values in your game index (tools/scmk_game_index.py). Numbers are set when the game starts, so the switch needs a restart. Guide: docs/nocode/NUMBERS_AND_RULES.md",\n  "game": ">=0.15",\n  "kit": ">=0.3",\n  "title": "No Code Balance",\n  "settings": [\n    {\n      "toggle": "nocodebalance_on",\n      "label": "Use my numbers",\n      "default": true,\n      "at_once": false,\n      "tip": "Shorter pauses for the close-ups in battle. Applies after a restart."\n    },\n    {\n      "note": "Changes apply after a restart."\n    }\n  ],\n  "numbers": {\n    "switch": "nocodebalance_on",\n    "LEWD_ANIMATION_PAUSE": 0.5,\n    "ANIMATION_PAUSE": 0.4\n  }\n}\n',
+            'mod.json': '{\n  "schema_version": 1,\n  "id": "NoCodeBalance",\n  "name": "No Code Balance",\n  "version": "0.1.0",\n  "author": "you",\n  "game": ">=0.15",\n  "needs": {\n    "SCModKit": ">=0.3"\n  }\n}\n',
+            'scmk.json': '{\n  "_help": "\\"numbers\\" gives some of the game\'s numbers new values. Find the names and the game\'s values in your game index (tools/scmk_game_index.py). Numbers are set when the game starts, so the switch needs a restart. Guide: docs/nocode/NUMBERS_AND_RULES.md",\n  "kit": ">=0.3",\n  "title": "No Code Balance",\n  "settings": [\n    {\n      "toggle": "nocodebalance_on",\n      "label": "Use my numbers",\n      "default": true,\n      "at_once": false,\n      "tip": "Shorter pauses for the close-ups in battle. Applies after a restart."\n    },\n    {\n      "note": "Changes apply after a restart."\n    }\n  ],\n  "numbers": {\n    "switch": "nocodebalance_on",\n    "LEWD_ANIMATION_PAUSE": 0.5,\n    "ANIMATION_PAUSE": 0.4\n  }\n}\n',
         },
         'NoCodePictures': {
-            'README.txt': 'No Code Pictures 0.1.0 by you\n\nA picture pack for Saintly Corruption with an on/off switch on its options page (Modifications > No Code Pictures > Options). Needs SC Mod Kit. Made for game 0.15 exactly: on another game version the player gets a warning, since its pictures may have changed. Check them, then raise "game" in scmk.json.\n\nInstall: unzip so you have mods\\NoCodePictures\\mod.json, then Modifications, tick SC Mod Kit and No Code Pictures, Apply and Restart.\n\nMade with the SC Mod Kit template NoCodePictures: no code, only scmk.json and pictures.\n',
-            'mod.json': '{\n  "name": "No Code Pictures",\n  "author": "you",\n  "version": "0.1.0"\n}\n',
-            'scmk.json': '{\n  "_help": "Your pictures go in assets/NoCodePictures/images/, at the same path as the game\'s picture they replace: images/scenes/battle/attack_0_25.png -> assets/NoCodePictures/images/scenes/battle/attack_0_25.png. Guide: docs/nocode/PICTURES.md",\n  "game": "==0.15",\n  "kit": ">=0.3",\n  "title": "No Code Pictures",\n  "settings": [\n    {\n      "toggle": "nocodepictures_on",\n      "label": "Use my pictures",\n      "default": true,\n      "at_once": false,\n      "tip": "Turns the whole pack on or off. Applies after a restart."\n    },\n    {\n      "note": "Changes apply after a restart."\n    }\n  ],\n  "pictures": {\n    "switch": "nocodepictures_on"\n  }\n}\n',
+            'README.txt': 'No Code Pictures 0.1.0 by you\n\nA picture pack for Saintly Corruption with an on/off switch on its options page (Modifications > No Code Pictures > Options). Needs SC Mod Kit. Made for game 0.15 exactly: on another game version the player gets a warning, since its pictures may have changed. Check them, then raise "game" in mod.json.\n\nInstall: unzip so you have mods\\NoCodePictures\\mod.json, then Modifications, tick SC Mod Kit and No Code Pictures, Apply and Restart.\n\nMade with the SC Mod Kit template NoCodePictures: no code, only scmk.json and pictures.\n',
+            'mod.json': '{\n  "schema_version": 1,\n  "id": "NoCodePictures",\n  "name": "No Code Pictures",\n  "version": "0.1.0",\n  "author": "you",\n  "game": "==0.15",\n  "needs": {\n    "SCModKit": ">=0.3"\n  }\n}\n',
+            'scmk.json': '{\n  "_help": "Your pictures go in assets/NoCodePictures/images/, at the same path as the game\'s picture they replace: images/scenes/battle/attack_0_25.png -> assets/NoCodePictures/images/scenes/battle/attack_0_25.png. Guide: docs/nocode/PICTURES.md",\n  "kit": ">=0.3",\n  "title": "No Code Pictures",\n  "settings": [\n    {\n      "toggle": "nocodepictures_on",\n      "label": "Use my pictures",\n      "default": true,\n      "at_once": false,\n      "tip": "Turns the whole pack on or off. Applies after a restart."\n    },\n    {\n      "note": "Changes apply after a restart."\n    }\n  ],\n  "pictures": {\n    "switch": "nocodepictures_on"\n  }\n}\n',
             'assets/NoCodePictures/images/PUT_PICTURES_HERE.txt': 'Put your pictures in this folder, in the same folders and with the same names as the game\'s pictures:\n\n    images/scenes/battle/attack_0_25.png   (the game\'s picture)\n    assets/NoCodePictures/images/scenes/battle/attack_0_25.png   (yours)\n\nSame size as the game\'s picture. Share only pictures you made.\nThe in-game picture finder (SC Mod Kit, Game page, "I make mods", then F7 where the picture is) shows the\nname and size of any picture on screen. From there, "Link my picture" puts a picture of yours (any name) in\nits place, and "Edit in the game" changes the game\'s own picture while it loads (colour, flip, your layer\non top), saved as settings in scmk.json: the game\'s art is never copied.\n',
         },
     }
@@ -197,6 +197,28 @@ init -900 python:
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(_scmk_json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         return meta.get("path", "")
+
+    def _scmk_maker_mod_json_kit(folder, kit):
+        # mod.json's "SCModKit" set to the kit range scmk.json now asks (it wins, and SCModStore reads only it),
+        # in place, the rest as written; a legacy mod.json (no schema_version) is left alone
+        path = _scmk_os.path.join(scmk.active_mods().get(folder, {}).get("path", ""), "mod.json")
+        if not kit or not _scmk_os.path.isfile(path):
+            return
+        with open(path, "rb") as f:
+            raw = f.read().decode("utf-8-sig")
+        data = _scmk_json.loads(raw)
+        if not isinstance(data, _scmk_bdict) or not isinstance(data.get("schema_version"), int) or data["schema_version"] < 1:
+            return
+        needs = data.get("needs") if isinstance(data.get("needs"), _scmk_bdict) else _scmk_bdict()
+        key = next((k for k in needs if k.casefold() == "scmodkit"), None)
+        if key is None:
+            needs = _scmk_bdict([("SCModKit", kit)] + list(needs.items()))
+        else:
+            needs[key] = kit
+        data["needs"] = needs
+        nl = "\r\n" if "\r\n" in raw else "\n"
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(_scmk_json.dumps(data, ensure_ascii=False, indent=2).replace("\n", nl) + nl)
 
     # ---- picture finder --------------------------------------------------------
     _SCMK_PIC_EXT = (".png", ".jpg", ".jpeg", ".webp", ".avif", ".gif", ".bmp")
@@ -509,8 +531,10 @@ init -900 python:
             made["sk"] = sk = scmk_form_skill(dict(f, key=key), folder)
             j.setdefault("skills", []).append(sk)
             j["kit"] = scmk_form_kit_need(j.get("kit"))     # skills came in kit 0.7.2: an older kit says so
+            made["kit"] = j["kit"]                           # and mod.json's "SCModKit", which wins
         try:
             _scmk_maker_json(folder, add)
+            _scmk_maker_mod_json_kit(folder, made.get("kit"))
         except ValueError as e:
             return scmk_maker_say(str(e))
         except Exception as e:

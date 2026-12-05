@@ -1,5 +1,11 @@
 {
+  "schema_version": 1,
+  "id": "SceneTweaks",
   "name": "Scene Tweaks",
+  "version": "0.1.0",
   "author": "SC Mod Kit example",
-  "version": "0.1.0"
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=0.7.1"
+  }
 }

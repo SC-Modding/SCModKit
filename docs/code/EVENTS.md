@@ -5,7 +5,7 @@
 ```python
 init 10 python:
     if "scmk" in globals():
-        MYMOD = scmk.register("MyMod", version="1.0.0", game=">=0.15")
+        MYMOD = scmk.register("MyMod", version="1.0.0")
 
         def mymod_new_day(e):                    # e: the event. e.name is "new_day", e.day the day number
             MYMOD.log("day {} begins".format(e.day))

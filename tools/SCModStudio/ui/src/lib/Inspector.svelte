@@ -41,7 +41,7 @@
         </label>
         <label class="box">
           <span class="field-label">Game</span>
-          <input value={val("data", "game")} oninput={(e) => onedit("data", "game", (e.currentTarget as HTMLInputElement).value)} />
+          <input value={val("info", "game")} oninput={(e) => onedit("info", "game", (e.currentTarget as HTMLInputElement).value)} />
         </label>
         <label class="box wide">
           <span class="field-label">Page title</span>

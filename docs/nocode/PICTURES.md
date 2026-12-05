@@ -8,16 +8,18 @@ The game looks for its pictures in your mod's folder too. Put your picture at th
 
 ```
 mods/MyPics/
-  mod.json                                  {"name": "My Pics", "author": "you", "version": "1.0"}
+  mod.json
   README.txt
   images/scenes/battle/attack_0_25.png      your picture, same name, same size, same file type
 ```
 
-This works even without SC Mod Kit. With the kit, add a small `scmk.json` so players get a warning when the game updates (your pictures may no longer fit):
+This works even without SC Mod Kit. Say in `mod.json` which game version your pictures fit, and with the kit players get a warning when the game updates (your pictures may no longer fit):
 
 ```json
-{"game": "==0.15"}
+{"schema_version": 1, "id": "MyPics", "name": "My Pics", "version": "1.0", "author": "you", "game": "==0.15"}
 ```
+
+Add an `scmk.json` too (even an empty `{}`) and your pack also shows on the kit's Mods tab.
 
 See `examples/PictureSwap`.
 

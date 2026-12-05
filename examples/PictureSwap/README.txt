@@ -10,6 +10,6 @@ A picture-only mod needs no code and no kit. Put your picture at the same path a
 
 This example has no picture in it (it would be a copy of the game's art). Ask the game's creator before you share edits of its art.
 
-Optional: scmk.json says which game version the pictures were made for. With SC Mod Kit, players get a warning when the game updates (pictures may no longer fit), and the mod shows on the kit's Mods tab. Delete it if you don't want it.
+Optional: mod.json's "game" says which game version the pictures were made for. With SC Mod Kit, players get a warning when the game updates (pictures may no longer fit); with scmk.json there too, the mod shows on the kit's Mods tab. Delete scmk.json if you don't want that.
 For a pack players can switch on and off, use the template NoCodePictures instead.
 The kit's update check tool also lists, for a new game version, every picture your mod replaces that changed.

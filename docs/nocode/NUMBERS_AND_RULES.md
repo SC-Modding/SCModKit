@@ -4,10 +4,26 @@ A mod without code is a folder with three files:
 
 ```
 mods/QuickFights/
-  mod.json       {"name": "Quick Fights", "author": "you", "version": "0.1.0"}
+  mod.json       who it is and what it needs (below)
   README.txt     what your mod does, for players (the Modifications menu shows it)
   scmk.json      what your mod changes: read by SC Mod Kit
 ```
+
+`mod.json` is the file SC Mod Kit and SCModStore both read:
+
+```json
+{
+  "schema_version": 1,
+  "id": "QuickFights",
+  "name": "Quick Fights",
+  "version": "0.1.0",
+  "author": "you",
+  "game": ">=0.15",
+  "needs": {"SCModKit": ">=0.3"}
+}
+```
+
+`"id"` is your folder's name; `"game"` the game versions it's made for (`">=0.15"`: 0.15 and later, `"==0.15"`: only 0.15); `"needs"` every mod yours needs by its id, SC Mod Kit included. Players on another game version, or without a mod it needs, get a warning. SC Mod Studio writes it for you.
 
 This page explains every part of `scmk.json` but two: skills and statuses have [their own page](SKILLS_AND_STATUSES.md). You can write it by hand in Notepad, or let [SC Mod Studio or the in-game Mod Maker](MOD_STUDIO.md) do it. The templates `NoCodeRules`, `NoCodeBalance` and `NoCodePictures` are ready-made starts.
 
@@ -53,8 +69,7 @@ The **Check** of SC Mod Studio or the in-game Mod Maker shows the same, before y
 
 | Part | What it is |
 |---|---|
-| `"game"` | the game versions your mod is made for: `">=0.15"` (0.15 and later) or `"==0.15"` (only 0.15). Players on another version get a warning. |
-| `"needs"` | other mods yours needs: `{"Gallery Motion": ">=1.3"}`. Players without them get a warning. |
+| `"kit"` | the same SC Mod Kit range as `"SCModKit"` in mod.json, for kits before 0.9.20 (they can't read mod.json). SC Mod Studio keeps the two equal. |
 | `"title"` | the title of your page in the kit window. Default: the name in mod.json. |
 | `"settings"` | switches, sliders and choices on that page. |
 | `"rules"` | when something happens, change something. |
@@ -63,7 +78,7 @@ The **Check** of SC Mod Studio or the in-game Mod Maker shows the same, before y
 | `"pictures"` | a picture pack: your pictures in place of the game's (`"link"`), or the game's pictures changed in memory (`"edit"`). See [Pictures](PICTURES.md). |
 | `"scenes"` | whole new sex events made of the game's pictures. See [Scenes](#scenes) below. |
 
-`"name"`, `"author"` and `"version"` go in `mod.json`, not here.
+`"name"`, `"author"`, `"version"`, `"game"` and the mods yours needs go in `mod.json`, not here. (Older mods have `"game"` and `"needs"` here: the kit still reads them when mod.json doesn't say.)
 
 Any text players see (`"title"`, `"label"`, `"tip"`, `"section"`, `"note"`, `"notify"`, a choice's text) can be one text, or one per language:
 

@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.6.1")
+        self.assertEqual(r["studio_sidecar"], "0.6.2")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -488,7 +488,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.1")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.2")
         finally:
             s.close()
 
@@ -556,7 +556,14 @@ class CoreUnchanged(unittest.TestCase):
             # checker() reads the kit's scene checker too since step 0.9.19 ("scenes" in scmk.json): left out here
             a, b = lines.index("def checker():"), lines.index("def _form(name):")
             return lines[:a] + lines[b:]
-        old, new = without_checker(old), without_checker(new)
+
+        def without_mod_files(lines):
+            # the Mod class's reading, check and save write mod.json schema 1 since step 0.9.21 (issue #1): left out
+            first = [i for i, line in enumerate(lines) if line.startswith("MOD_JSON_FIRST = ")]
+            a = first[0] if first else lines.index("class Mod(object):")
+            b = lines.index("    def picture_files(self):")
+            return lines[:a] + lines[b:]
+        old, new = without_mod_files(without_checker(old)), without_mod_files(without_checker(new))
         self.assertEqual(len(old), len(new))
         diff = [(a, b) for a, b in zip(old, new) if a != b]
         self.assertEqual(len(diff), 1, diff)

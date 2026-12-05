@@ -1,4 +1,4 @@
-SC Mod Kit 0.9.19 par gAmb1t (en cours de développement, version de test)
+SC Mod Kit 0.9.20 par gAmb1t (en cours de développement, version de test)
 
 À installer en premier : seul, il ajoute quelques conforts à Saintly Corruption, et c'est la base sur laquelle d'autres mods sont construits. Une aide en cas de plantage qui nomme le mod fautif et sauvegarde d'abord la partie, des sauvegardes automatiques sur la carte et après le sommeil, des touches de sauvegarde et de chargement rapides, passer l'avertissement du début d'un clic, des longues pauses plus courtes et plus de mémoire pour les images. Tous les réglages sont sur sa page Jeu (Modifications > SC Mod Kit > Options).
 
@@ -8,6 +8,7 @@ Pour les joueurs :
 - La carte n'occupe plus un cœur du processeur.
 - Une seule fenêtre de réglages pour tous les mods construits sur le kit, et un onglet « Touches » pour voir et changer les touches de chaque mod.
 - Un mod qui plante est désactivé avec un avis, le jeu ne plante pas. Détails dans le dossier mod_logs.
+- Un avis quand un mod a besoin d'un autre mod (ou d'une version du jeu) que vous n'avez pas, lu dans son mod.json : pour les mods faits avec le kit et les autres aussi.
 
 Installation : décompressez pour obtenir mods\SCModKit\mod.json, puis Modifications, cochez SC Mod Kit et cliquez sur « Appliquer et redémarrer ». Nécessite le jeu 0.15 ou plus récent.
 

@@ -23,6 +23,75 @@
 # The checker (scmk_json_check) is plain Python with no Ren'Py in it, so the
 # in-game Mod Maker, SC Mod Studio and the self-tests use the very same one.
 
+## api-section: Mods and the game
+## api: scmk.mod_json_check(text) -> (data, errors)
+## Checks the text of a `mod.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words. A file with `"schema_version": 1` (SCModStore's and the kit's shared format) needs `id`, `name`, `version` and `author`; `game` and `needs` (`{"OtherModId": ">=1.0"}`, `"SCModKit"` included) are ranges: `>=`, `>`, `<=`, `<`, `==`, `!=`, joined by commas; a bare version means `>=`, an empty one any. Versions are digits and dots. Keys it doesn't know are fine. A file without `schema_version` (an older mod) only needs to be an object. SC Mod Studio uses the same check. (Also there as `scmk_mod_json_check`.)
+
+init -901 python:
+
+    # mod.json, the file SCModStore and the kit both read (issue #1, schema 1). Plain Python, no Ren'Py and nothing
+    # from the kit (it runs before the kit's core, which uses it), so SC Mod Studio's sidecar loads it as it is.
+    import builtins as _scmk_mj_builtins
+    import json as _scmk_mj_json
+
+    # Ren'Py's store names its revertable classes dict and list: a json.loads result is the plain ones
+    _SCMK_MJ_DICT = _scmk_mj_builtins.dict
+    import re as _scmk_mj_re
+
+    _SCMK_MJ_ID = _scmk_mj_re.compile(r"^[A-Za-z0-9_\-]+$")
+    _SCMK_MJ_VERSION = _scmk_mj_re.compile(r"^\d+(\.\d+)*$")
+    _SCMK_MJ_PART = _scmk_mj_re.compile(r"^(>=|<=|==|!=|>|<)?\s*(\S+)$")
+
+    def scmk_mod_json_range_ok(spec):
+        # ">=0.8,<1", "0.15" (>=), "" (any): True if the kit and SCModStore can read it
+        if not isinstance(spec, str):
+            return False
+        if not spec.strip():
+            return True
+        for part in spec.split(","):
+            m = _SCMK_MJ_PART.match(part.strip())
+            if not m or not _SCMK_MJ_VERSION.match(m.group(2)):
+                return False
+        return True
+
+    def scmk_mod_json_check(text):
+        # (data, errors): data None if it isn't JSON; errors in plain words, for the mod's author
+        if isinstance(text, bytes):
+            text = text.decode("utf-8", "replace")
+        text = text.lstrip("﻿")
+        try:
+            data = _scmk_mj_json.loads(text)
+        except ValueError as e:
+            return None, ["it isn't valid JSON ({})".format(e)]
+        if not isinstance(data, _SCMK_MJ_DICT):
+            return data, ["it must be an object: {...}"]
+        errors = []
+        schema = data.get("schema_version", 0)
+        if not isinstance(schema, int) or isinstance(schema, bool) or schema < 0:
+            return data, ["\"schema_version\" must be a whole number, like 1"]
+        if schema < 1:
+            return data, []
+        for k in ("id", "name", "version", "author"):
+            if not isinstance(data.get(k), str) or not data.get(k).strip():
+                errors.append("\"{}\" is missing (a schema 1 file needs id, name, version and author)".format(k))
+        if isinstance(data.get("id"), str) and data["id"].strip() and not _SCMK_MJ_ID.match(data["id"]):
+            errors.append("\"id\" may only use letters, digits, _ and - (no spaces): {}".format(data["id"]))
+        if isinstance(data.get("version"), str) and data["version"].strip() and not _SCMK_MJ_VERSION.match(data["version"]):
+            errors.append("\"version\" is digits and dots only, like 1.2.0 (no -beta): {}".format(data["version"]))
+        if "game" in data and not scmk_mod_json_range_ok(data["game"]):
+            errors.append("\"game\" must be a range like \">=0.15\": {}".format(data["game"]))
+        if "needs" in data:
+            needs = data["needs"]
+            if not isinstance(needs, _SCMK_MJ_DICT):
+                errors.append("\"needs\" must look like {\"OtherModId\": \">=1.0\"}")
+            else:
+                for other, spec in needs.items():
+                    if not _SCMK_MJ_ID.match(str(other)):
+                        errors.append("\"needs\": \"{}\" is not a mod id (letters, digits, _ and -)".format(other))
+                    elif not scmk_mod_json_range_ok(spec):
+                        errors.append("\"needs\": \"{}\" must be a range like \">=1.0\": {}".format(other, spec))
+        return data, errors
+
 ## api-section: Data mods (scmk.json)
 ## api: scmk.json_check(text, known_events=None, known_statuses=None) -> (data, errors)
 ## Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. With `known_statuses` (all status keys there are, like `scmk_known_statuses()` in the game), a status named but not there is a mistake too. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)
@@ -837,11 +906,12 @@ init -900 python:
         good = data if not errors else {}
         # the kit it needs is read even when the file has mistakes: a mod made for a later kit uses parts this one
         # doesn't know, and its player should read "update SC Mod Kit", not "it has a mistake"
+        # (mod.json's "SCModKit" first: issue #1)
         kit = data.get("kit") if isinstance(data, _scmk_bdict) and isinstance(data.get("kit"), str) else None
-        too_new = bool(kit) and not _scmk_version_ok(scmk.version, kit)
-        m = scmk.register(mod_id, version=meta.get("version", "0"), name=meta.get("name") or folder,
-                          author=meta.get("author"), game=good.get("game"), needs=good.get("needs"),
-                          kit=kit if too_new else good.get("kit"))
+        too_new = (lambda k: bool(k) and not _scmk_version_ok(scmk.version, k))(scmk._requirements(folder, kit)["kit"])
+        m = scmk._register(mod_id, version=meta.get("version", "0"), name=meta.get("name") or folder,
+                           author=meta.get("author"), game=good.get("game"), needs=good.get("needs"),
+                           kit=kit if too_new else good.get("kit"), folder=folder)
         m.folder = folder
         m._data = data or {}
         if errors:

@@ -50,8 +50,9 @@ def checker():
     if not _CHECKER:
         ns = {}
         # the game's names (scmk_10), the scene checker (scmk_69, for "scenes"), then the checker itself (scmk_70)
+        # and mod.json's checker (scmk_70's init -901 block)
         for fn, header in (("scmk_10_gamemap.rpy", "init -900 python:"), ("scmk_69_newscene.rpy", "init -899 python:"),
-                           ("scmk_70_datamods.rpy", "init -900 python:")):
+                           ("scmk_70_datamods.rpy", "init -901 python:"), ("scmk_70_datamods.rpy", "init -900 python:")):
             lines = _read(os.path.join(KIT_DIR, fn)).splitlines()
             start = lines.index(header)
             body = []
@@ -80,16 +81,55 @@ def check_text(text, **kw):
 
 
 # ---- a mod on disk ----------------------------------------------------------------
+MOD_JSON_FIRST = ("schema_version", "id", "name", "version", "author", "game", "needs")
+
+
 class Mod(object):
-    """A mod folder: mod.json (name, author, version) and scmk.json (everything else)."""
+    """A mod folder: mod.json (schema 1: id, name, version, author, game, needs) and scmk.json (everything else).
+    issue #1: the requirements live in mod.json; scmk.json keeps "kit", equal to mod.json's "SCModKit", only as the
+    guard for kits before 0.9.20, which can't read mod.json."""
 
     def __init__(self, folder):
         self.folder = os.path.abspath(folder)
         self.id = os.path.basename(self.folder)
         mj = os.path.join(self.folder, "mod.json")
-        self.info = json.loads(_read(mj)) if os.path.isfile(mj) else {"name": self.id, "author": "", "version": "0.1.0"}
+        self.info = json.loads(_read(mj).lstrip("\ufeff")) if os.path.isfile(mj) else {"name": self.id, "author": "you", "version": "0.1.0"}
         sj = os.path.join(self.folder, "scmk.json")
-        self.data = json.loads(_read(sj)) if os.path.isfile(sj) else {"game": ">=0.15"}
+        self.data = json.loads(_read(sj).lstrip("\ufeff")) if os.path.isfile(sj) else {}
+        self.to_schema_1()
+
+    def to_schema_1(self):
+        """Moves scmk.json's "game", "needs" and "kit" into mod.json's fields (mod.json's own win); "kit" stays in
+        scmk.json as the guard. Keeps the key order: schema_version, id, name, version, author, game, needs, the rest."""
+        info, data = dict(self.info), self.data
+        needs = dict(info.get("needs") or {}) if isinstance(info.get("needs"), dict) else {}
+        game = data.pop("game", None)
+        if not info.get("game") and game:
+            info["game"] = game
+        info.setdefault("game", ">=0.15")
+        old_needs = data.pop("needs", None)
+        for other, spec in (old_needs.items() if isinstance(old_needs, dict) else ()):
+            needs.setdefault(other, spec)
+        kit_key = next((k for k in needs if k.casefold() == "scmodkit"), None)
+        if kit_key is None and data.get("kit"):
+            needs["SCModKit"] = data["kit"]
+        elif kit_key is not None and data.get("kit") != needs[kit_key]:
+            # the guard, first in scmk.json (after its "_help" notes), where the templates have it
+            had = "kit" in data
+            data["kit"] = needs[kit_key]
+            if not had:
+                keys = [k for k in data if k.startswith("_")] + ["kit"]
+                rest = [(k, data[k]) for k in list(data) if k not in keys]
+                head = [(k, data[k]) for k in keys]
+                data.clear()
+                data.update(head + rest)
+        info["needs"] = needs
+        info["schema_version"] = max(info.get("schema_version", 0) if isinstance(info.get("schema_version"), int) else 0, 1)
+        info["id"] = info.get("id") or self.id
+        self.info = {k: info[k] for k in MOD_JSON_FIRST if k in info}
+        self.info.update((k, v) for k, v in info.items() if k not in MOD_JSON_FIRST)
+        if not self.info["needs"]:
+            del self.info["needs"]
 
     # -- reading parts, always as lists/dicts
     def settings(self):
@@ -138,11 +178,30 @@ class Mod(object):
         return json.dumps(self.clean(), ensure_ascii=False, indent=2) + "\n"
 
     def check(self):
-        return check_text(self.json_text(), own_prefix=_form("scmk_form_prefix")(self.id))[1]
+        errors = check_text(self.json_text(), own_prefix=_form("scmk_form_prefix")(self.id))[1]
+        return errors + ["mod.json: " + e for e in _form("scmk_mod_json_check")(json.dumps(self.info))[1]]
 
     def save(self):
+        self.to_schema_1()                       # the window may have put game or needs back into scmk.json
+        text = self.json_text()
+        kit = json.loads(text).get("kit")        # raised for skills and statuses (kit 0.7.2): mod.json's too
+        if kit:
+            needs = self.info.setdefault("needs", {})
+            for k in [k for k in needs if k.casefold() == "scmodkit"]:
+                del needs[k]
+            needs["SCModKit"] = kit
+            self.data["kit"] = kit
+        if _form("scmk_mod_json_check")(json.dumps(self.info))[1]:
+            # mod.json has mistakes (Check names them): the kit then reads it as an older mod's and falls back to
+            # scmk.json, so "game" and "needs" stay there too until it's right
+            out = json.loads(text)
+            keep = [(k, v) for k, v in (("game", self.info.get("game")),
+                                        ("needs", {n: r for n, r in (self.info.get("needs") or {}).items()
+                                                   if n.casefold() != "scmodkit"})) if v]
+            head = [(k, out.pop(k)) for k in [k for k in out if k.startswith("_")]]
+            text = json.dumps(dict(head + keep + list(out.items())), ensure_ascii=False, indent=2) + "\n"
         _write(os.path.join(self.folder, "mod.json"), json.dumps(self.info, ensure_ascii=False, indent=2) + "\n")
-        _write(os.path.join(self.folder, "scmk.json"), self.json_text())
+        _write(os.path.join(self.folder, "scmk.json"), text)
 
     def picture_files(self):
         pics = self.data.get("pictures")

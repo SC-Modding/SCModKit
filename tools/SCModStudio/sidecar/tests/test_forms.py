@@ -103,8 +103,18 @@ class Forms(unittest.TestCase):
                 self.assertEqual("Text used." + ("" if not errors else " Mistakes:\n" + "\n".join(errors)), said)
         elif op["op"] == "rows":
             self.forms.rows(m, lang)
-        self.assertEqual(json.dumps(m.data, ensure_ascii=False), case["after"]["data"])
-        self.assertEqual(m.json_text(), case["after"]["text"])
+        want_data, want_text = case["after"]["data"], case["after"]["text"]
+        if op["op"] == "open" and "game" in json.loads(want_data):
+            # recorded from the Mod Maker, which kept "game" in scmk.json; the Studio opens it into mod.json
+            # (schema 1, issue #1), the rest as it was
+            d = json.loads(want_data)
+            self.assertEqual(m.info["game"], d.pop("game"))
+            want_data = json.dumps(d, ensure_ascii=False)
+            t = json.loads(want_text)
+            t.pop("game", None)
+            want_text = json.dumps(t, ensure_ascii=False, indent=2) + "\n"
+        self.assertEqual(json.dumps(m.data, ensure_ascii=False), want_data)
+        self.assertEqual(m.json_text(), want_text)
         self.expect_rows(m, lang, case)
 
     def test_golden_cases(self):
@@ -162,6 +172,88 @@ class Forms(unittest.TestCase):
         m = core.Mod(self.folder)
         with self.assertRaises(KeyError):
             self.forms.spec("nope", m, None, None, "en")
+
+
+class ModJsonSchema1(unittest.TestCase):
+    # issue #1: the Studio writes mod.json schema 1 (id, game, needs with SCModKit); scmk.json keeps only "kit",
+    # equal to mod.json's, as the guard for kits before 0.9.20
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="test_modjson_")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def files(self, folder):
+        with open(os.path.join(folder, "mod.json"), encoding="utf-8") as f:
+            mj = json.load(f)
+        with open(os.path.join(folder, "scmk.json"), encoding="utf-8") as f:
+            sj = json.load(f)
+        return mj, sj
+
+    def test_old_mod_saves_as_schema_1(self):
+        folder = os.path.join(self.tmp, "OldMod")
+        os.makedirs(folder)
+        settings = [{"toggle": "oldmod_on", "label": "On", "default": True}]
+        with open(os.path.join(folder, "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": "Old Mod", "author": "me", "version": "0.2.0"}, f)
+        with open(os.path.join(folder, "scmk.json"), "w", encoding="utf-8") as f:
+            json.dump({"game": ">=0.15", "needs": {"Other": ">=1"}, "kit": ">=0.7.2", "settings": settings}, f)
+        m = core.Mod(folder)
+        self.assertNotIn("game", m.data)
+        self.assertEqual(m.info["game"], ">=0.15")
+        m.save()
+        mj, sj = self.files(folder)
+        self.assertEqual(mj, {"schema_version": 1, "id": "OldMod", "name": "Old Mod", "version": "0.2.0", "author": "me",
+                              "game": ">=0.15", "needs": {"Other": ">=1", "SCModKit": ">=0.7.2"}})
+        self.assertEqual(list(mj)[:5], ["schema_version", "id", "name", "version", "author"])
+        self.assertEqual(sj, {"kit": ">=0.7.2", "settings": settings})
+        self.assertEqual(core.Mod(folder).check(), [])
+
+    def test_broken_mod_json_keeps_scmk_json_checks(self):
+        # review of 0.9.21 (I-2): an old mod whose mod.json fails schema 1 ("1.0b") is read by the kit as legacy,
+        # so a save must not take "game" and "needs" out of scmk.json: its warnings would be gone without a word
+        folder = os.path.join(self.tmp, "OldBeta")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": "Old Beta", "author": "me", "version": "1.0b"}, f)
+        with open(os.path.join(folder, "scmk.json"), "w", encoding="utf-8") as f:
+            json.dump({"game": "==0.15", "needs": {"Other": ">=1"}, "kit": ">=0.3", "title": "T"}, f)
+        m = core.Mod(folder)
+        m.save()
+        mj, sj = self.files(folder)
+        self.assertEqual((sj.get("game"), sj.get("needs"), sj.get("kit")), ("==0.15", {"Other": ">=1"}, ">=0.3"))
+        self.assertEqual(mj["version"], "1.0b")                         # nothing of the author's is lost
+        self.assertTrue(any(e.startswith("mod.json: ") and "1.0b" in e for e in core.Mod(folder).check()))
+        # fixed, the next save moves them
+        m = core.Mod(folder)
+        m.info["version"] = "1.0.1"
+        m.save()
+        mj, sj = self.files(folder)
+        self.assertNotIn("game", sj)
+        self.assertEqual(mj["game"], "==0.15")
+
+    def test_new_mod_is_schema_1(self):
+        folder = core.new_mod("NoCodeRules", "FreshRules", "", "me", self.tmp)
+        mj, sj = self.files(folder)
+        self.assertEqual((mj["schema_version"], mj["id"], mj["author"]), (1, "FreshRules", "me"))
+        self.assertEqual(mj["needs"]["SCModKit"], sj["kit"])
+        self.assertNotIn("game", sj)
+
+    def test_check_names_mod_json_mistakes(self):
+        folder = core.new_mod("NoCodeRules", "BadVersion", "", "me", self.tmp)
+        m = core.Mod(folder)
+        m.info["version"] = "1.0-beta"
+        errors = m.check()
+        self.assertTrue(any(e.startswith("mod.json: ") and "1.0-beta" in e for e in errors), errors)
+
+    def test_skills_raise_the_kit_in_both(self):
+        folder = core.new_mod("NoCodeRules", "WithSkill", "", "me", self.tmp)
+        m = core.Mod(folder)
+        m.data["skills"] = [{"key": "withskill_x"}]
+        m.save()
+        mj, sj = self.files(folder)
+        self.assertEqual(mj["needs"]["SCModKit"], ">=0.7.2")
+        self.assertEqual(sj["kit"], ">=0.7.2")
 
 
 if __name__ == "__main__":

@@ -23,17 +23,20 @@
 ## - `mod_id`: your mod folder's name (letters, digits, `_` and `-`).
 ## - `version`: your mod's version, like `"1.0.0"`.
 ## - `name`, `author`: shown on your tab. `name` defaults to the name in your `mod.json`.
-## - `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning.
-## - `needs`: other mods you need, like `{"Gallery Motion": ">=1.3"}`. Missing ones get a plain warning.
+## - `game`: the game versions you made it for, like `">=0.15"`. A player on another version gets a plain warning. Put it in your `mod.json` instead (below).
+## - `needs`: other mods you need, like `{"GalleryMotion": ">=1.3"}`. Missing ones get a plain warning. Put them in your `mod.json` instead (below).
 ## - `log_file`: your log, under the game folder. Default `mod_logs/<mod_id>.txt`.
 ## - `kit`: the kit versions your mod needs, like `">=0.3"`. With an older kit the player is told to update it and your mod stays switched off (`MOD.enabled` is False), so none of its hooks, keys or pictures are set up.
+## Your `mod.json` (`"schema_version": 1`, the format SCModStore reads too) is where your requirements live: `"game"`, and `"needs"` with every mod you need by its id, `"SCModKit"` included. When it has them, they win over `game`, `needs` and `kit` here; those stay as the fallback for older mods, and a difference is written to your log. Keep `kit` only so kits before 0.9.20 (which can't read `mod.json`) switch your mod off too, and keep it equal to `mod.json`'s.
 ## Registering twice returns the same handle with a warning that the mod is installed twice.
 ## api: scmk.mod(mod_id) -> MOD or None
 ## The handle of another mod on the kit, or None.
 ## api: scmk.active_mods() -> dict
 ## Every enabled mod, with or without the kit: `{folder: {"name", "version", "author", "path"}}`.
 ## api: scmk.has_mod(name, spec=None) -> bool
-## True if a mod is enabled (by kit id, folder name or its `mod.json` name, any case) and, with `spec`, its version matches (`">=1.0"`). A mod the kit switched off after an error counts as not there.
+## True if a mod is enabled (by kit id, folder name, or its `mod.json` id or name, any case) and, with `spec`, its version matches (`">=1.0"`). A mod the kit switched off after an error counts as not there.
+## api: scmk.mod_info(name) -> dict or None
+## Another enabled mod's `mod.json`, as read (keys the kit doesn't know are kept): `{}` if it has none or a broken one, None if it isn't enabled (or the kit switched it off).
 ## api: scmk.mod_version(name) -> str or None
 ## Another mod's version, or None if it isn't enabled (or the kit switched it off).
 ## api: scmk.game_version() -> str
@@ -95,7 +98,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.9.19"
+    SCMK_VERSION = "0.9.20"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -124,6 +127,10 @@ init -900 python:
             if not ok:
                 return False
         return True
+
+    def _scmk_need_key(name):
+        # two names of one mod in "needs": "SC Motion" and "SCMotion" (no case, spaces, _ or -)
+        return _scmk_re.sub(r"[\s_\-]", "", str(name)).casefold()
 
     #-----------------------------------------------------------------------
     # One mod built on the kit
@@ -376,10 +383,16 @@ init -900 python:
             self.me = None              # the kit's own SCMKMod
             self._active = None         # active_mods(), read once
             self._active_failed = False
+            self._mod_jsons = {}        # folder -> (mod.json's data, its mistakes), read once
+            self._plain_checked = False # mods without the kit: their mod.json checked at the first screen
 
         # ---- registry ---------------------------------------------------
         def register(self, mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None, kit=None):
-            # mod_id: use your mod folder name (letters, digits, _ and -)
+            return self._register(mod_id, version, name, author, game, needs, log_file, kit)
+
+        def _register(self, mod_id, version="0", name=None, author=None, game=None, needs=None, log_file=None, kit=None,
+                      folder=None):
+            # mod_id: use your mod folder name (letters, digits, _ and -); folder: the data mods' own
             if not _scmk_re.match(r"^[A-Za-z0-9_\-]+$", str(mod_id)):
                 raise ValueError("SC Mod Kit: mod id {!r} may only use letters, digits, _ and -".format(mod_id))
             if mod_id in self.mods:
@@ -390,6 +403,10 @@ init -900 python:
                     m.version = str(version) if version not in (None, "0") else m.version
                     m.name = name or m.name
                     m.author = author or m.author
+                    req = self._requirements(m.folder, None, needs, game)
+                    game, needs = req["game"], req["needs"]
+                    for note in req["notes"]:
+                        m.log(note)
                     if game and not _scmk_version_ok(self.game_version(), game):
                         m.warn(scmk_t("w_game", spec=game, have=self.game_version()))
                     for other, spec in dict(needs or {}).items():
@@ -398,12 +415,17 @@ init -900 python:
                     return m
                 m.warn(scmk_t("w_twice"))
                 return m
-            m = SCMKMod(self, mod_id, version, name, author, game, needs, log_file)
-            m.folder = self._find_folder(mod_id)
+            folder = folder or self._find_folder(mod_id)
+            req = self._requirements(folder, kit, needs, game)
+            kit, game = req["kit"], req["game"]
+            m = SCMKMod(self, mod_id, version, name, author, game, req["needs"], log_file)
+            m.folder = folder
             if name is None and m.folder:
                 m.name = self.active_mods().get(m.folder, {}).get("name") or mod_id
             self.mods[mod_id] = m
             m.log("registered, version {}, folder {}, kit {}, game {}".format(m.version, m.folder, self.version, self.game_version()))
+            for note in req["notes"]:
+                m.log(note)
             if game and not _scmk_version_ok(self.game_version(), game):
                 m.warn(scmk_t("w_game", spec=game, have=self.game_version()))
             for other, spec in m.needs.items():
@@ -435,6 +457,119 @@ init -900 python:
                         return folder
             return mod_id if mod_id in active else None
 
+        # ---- mod.json (issue #1: SCModStore and the kit read the same file) ----
+        def _mod_json(self, folder):
+            # (data, mistakes) of an enabled mod's mod.json: ({}, []) without one, ({}, [mistakes]) for a broken one
+            if folder in self._mod_jsons:
+                return self._mod_jsons[folder]
+            out = ({}, [])
+            path = self.active_mods().get(folder, {}).get("path") if folder else None
+            if path:
+                fn = _scmk_os.path.join(path, "mod.json")
+                if _scmk_os.path.isfile(fn):
+                    try:
+                        with open(fn, "rb") as f:
+                            raw = f.read()
+                    except Exception as e:
+                        out = ({}, ["it can't be read ({})".format(e)])
+                    else:
+                        data, errors = scmk_mod_json_check(raw)
+                        out = (data if isinstance(data, _SCMK_MJ_DICT) and not errors else {}, errors)
+            self._mod_jsons[folder] = out
+            return out
+
+        def _mod_json_id(self, folder):
+            data = self._mod_json(folder)[0] if folder else {}
+            mid = data.get("id") if data.get("schema_version", 0) >= 1 else None
+            return mid.casefold() if isinstance(mid, str) and mid else None
+
+        def _which(self, name):
+            # the enabled mod a name means (kit id, name, folder or mod.json id), as its folder or id; None if none
+            key = str(name).casefold()
+            for m in self.mods.values():
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key in (m.folder.casefold(), self._mod_json_id(m.folder))):
+                    return (m.folder or m.id).casefold()
+            for folder, meta in self.active_mods().items():
+                if key in (folder.casefold(), meta.get("name", "").casefold(), self._mod_json_id(folder)):
+                    return folder.casefold()
+            return None
+
+        def _same_mod(self, a, b):
+            if _scmk_need_key(a) == _scmk_need_key(b):
+                return True
+            wa = self._which(a)
+            return wa is not None and wa == self._which(b)
+
+        def _requirements(self, folder, kit=None, needs=None, game=None):
+            # a mod's requirements: its mod.json (schema 1) first, the code's or scmk.json's as the fallback
+            # (issue #1). {"kit", "needs", "game", "notes"}: notes are log lines for the mod's author.
+            notes = []
+            data, errors = self._mod_json(folder)
+            if errors:
+                notes.append("mod.json has mistakes, so the requirements in the code are used: " + "; ".join(errors))
+            mj = data if data.get("schema_version", 0) >= 1 else {}
+            mj_needs = dict(mj.get("needs") or {})
+            kit_key = next((k for k in mj_needs if _scmk_need_key(k) == "scmodkit"), None)
+            if kit_key is not None:
+                mj_kit = mj_needs.pop(kit_key)
+                if kit and str(kit).strip() != str(mj_kit).strip():
+                    notes.append("mod.json needs SC Mod Kit {}, the code says {}: following mod.json".format(mj_kit or "(any)", kit))
+                kit = mj_kit
+            elif kit:
+                notes.append("SC Mod Kit {} is asked for the old way: move it into mod.json \"needs\" (\"SCModKit\")".format(kit))
+            out = dict(mj_needs)
+            for other, spec in dict(needs or {}).items():
+                same = next((k for k in mj_needs if self._same_mod(k, other)), None)
+                if same is None:
+                    out[other] = spec
+                    notes.append("needs {} {} only in the code: move it into mod.json \"needs\"".format(other, spec or "").replace("  ", " "))
+                else:
+                    # one mod: mod.json's range under the code's name, which players read ("SC Motion", not its id)
+                    if other != same and same in out:
+                        out[other] = out.pop(same)
+                    if str(spec or "").strip() != str(mj_needs[same] or "").strip():
+                        notes.append("mod.json needs {} {}, the code says {} {}: following mod.json".format(same, mj_needs[same], other, spec))
+            if "game" in mj:
+                if game and str(game).strip() != str(mj["game"]).strip():
+                    notes.append("mod.json says game {}, the code says {}: following mod.json".format(mj["game"], game))
+                game = mj["game"]
+            return {"kit": kit, "needs": out, "game": game, "notes": notes}
+
+        def mod_json_check(self, text):
+            return scmk_mod_json_check(text)
+
+        def mod_info(self, name):
+            # another enabled mod's mod.json, as read
+            key = str(name).casefold()
+            for m in self.mods.values():
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key in (m.folder.casefold(), self._mod_json_id(m.folder))):
+                    return dict(self._mod_json(m.folder)[0]) if m.enabled else None
+            for folder, meta in self.active_mods().items():
+                if key in (folder.casefold(), meta.get("name", "").casefold(), self._mod_json_id(folder)):
+                    return dict(self._mod_json(folder)[0])
+            return None
+
+        def _check_plain_mods(self):
+            # at the first screen: the folder of every enabled mod with a schema 1 mod.json against its id, and the
+            # needs and game of those that never registered with the kit (it can't switch them off: notices only)
+            claimed = set(m.folder for m in self.mods.values() if m.folder)
+            for folder, meta in sorted(self.active_mods().items()):
+                data = self._mod_json(folder)[0]
+                if data.get("schema_version", 0) < 1:
+                    continue
+                name = meta.get("name") or data.get("name") or folder
+                mid = data.get("id")
+                if isinstance(mid, str) and mid and mid.casefold() != folder.casefold():
+                    self._notice(scmk_t("w_folder", name=name, folder=folder, id=mid))
+                if folder in claimed:
+                    continue
+                game = data.get("game")
+                if game and not _scmk_version_ok(self.game_version(), game):
+                    self._notice("{}: {}".format(name, scmk_t("w_game", spec=game, have=self.game_version())))
+                for other, spec in sorted((data.get("needs") or {}).items()):
+                    if not self.has_mod(other, spec):
+                        self._notice("{}: {}".format(name, scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " ")))
+
         # ---- the game's mods (built on the kit or not) -------------------
         def active_mods(self):
             # {folder: {"name", "version", "author", "path"}} of the enabled mods, {} if unknown.
@@ -465,20 +600,20 @@ init -900 python:
             # and its version matches spec (">=1.0") when given
             key = str(name).casefold()
             for m in self.mods.values():
-                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key == m.folder.casefold()):
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key in (m.folder.casefold(), self._mod_json_id(m.folder))):
                     return m.enabled and _scmk_version_ok(m.version, spec)
             for folder, meta in self.active_mods().items():
-                if key in (folder.casefold(), meta.get("name", "").casefold()):
+                if key in (folder.casefold(), meta.get("name", "").casefold(), self._mod_json_id(folder)):
                     return _scmk_version_ok(meta.get("version", "0"), spec)
             return False
 
         def mod_version(self, name):
             key = str(name).casefold()
             for m in self.mods.values():
-                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key == m.folder.casefold()):
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key in (m.folder.casefold(), self._mod_json_id(m.folder))):
                     return m.version if m.enabled else None
             for folder, meta in self.active_mods().items():
-                if key in (folder.casefold(), meta.get("name", "").casefold()):
+                if key in (folder.casefold(), meta.get("name", "").casefold(), self._mod_json_id(folder)):
                     return meta.get("version")
             return None
 
@@ -516,6 +651,12 @@ init -900 python:
             # at the first screen: every notice in one list the player closes (later ones as a short notice)
             if self._notified:
                 return "done"
+            if not self._plain_checked:
+                self._plain_checked = True
+                try:
+                    self._check_plain_mods()
+                except Exception as e:
+                    self.log("mods' mod.json not checked: {}".format(e))
             if not self.notices:
                 return
             # the main menu (or a running game) clears screens shown before it: wait for it

@@ -2,7 +2,7 @@
 # myaddon_10.rpy  (My Add-on, made from the SC Mod Kit template)
 #=============================================================================
 # An add-on for another mod. The pattern:
-# - needs={...} warns the player when the other mod is missing or too old;
+# - "needs" in mod.json ({"RaiseArms": ">=1.0"}, by its id) warns the player when the other mod is missing or too old;
 # - scmk.has_mod(...) keeps the add-on doing nothing without it;
 # - read and change the other mod's names only after checking they exist (getattr with a default), since the
 #   other mod can change them in any version.
@@ -25,7 +25,8 @@ init 20 python:
         config.start_interact_callbacks.append(_myaddon_no_kit)
 
     if "scmk" in globals():
-        MYADDON = scmk.register("MyAddon", version="0.1.0", game=">=0.15", kit=">=0.3", needs={"Raise Arms": ">=1.0"})
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        MYADDON = scmk.register("MyAddon", version="0.1.0", kit=">=0.3")
 
         def myaddon_apply(value=None):
             if "RAISE_ARMS_SOFT_GAIN" in globals():

@@ -1,6 +1,5 @@
 {
   "_help": "Your pictures go in assets/NoCodePictures/images/, at the same path as the game's picture they replace: images/scenes/battle/attack_0_25.png -> assets/NoCodePictures/images/scenes/battle/attack_0_25.png. Guide: docs/nocode/PICTURES.md",
-  "game": "==0.15",
   "kit": ">=0.3",
   "title": "No Code Pictures",
   "settings": [

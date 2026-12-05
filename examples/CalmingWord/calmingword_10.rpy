@@ -14,7 +14,8 @@
 init 10 python:
 
     if "scmk" in globals():
-        CALMINGWORD = scmk.register("CalmingWord", version="0.1.0", game=">=0.15", kit=">=0.6.7")
+        # kit=: only for kits before 0.9.20 (they can't read mod.json); keep it equal to mod.json's "SCModKit"
+        CALMINGWORD = scmk.register("CalmingWord", version="0.1.0", kit=">=0.6.7")
 
         CALMINGWORD_AROUSAL = 15         # what the word takes off the enemy's arousal
         CALMINGWORD_STAMINA = 5          # what Calm gives back each turn

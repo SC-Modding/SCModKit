@@ -1,6 +1,5 @@
 {
   "_help": "\"numbers\" gives some of the game's numbers new values. Find the names and the game's values in your game index (tools/scmk_game_index.py). Numbers are set when the game starts, so the switch needs a restart. Guide: docs/nocode/NUMBERS_AND_RULES.md",
-  "game": ">=0.15",
   "kit": ">=0.3",
   "title": "No Code Balance",
   "settings": [

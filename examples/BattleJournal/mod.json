@@ -1,5 +1,11 @@
 {
+  "schema_version": 1,
+  "id": "BattleJournal",
   "name": "Battle Journal",
+  "version": "0.3.0",
   "author": "SC Mod Kit example",
-  "version": "0.3.0"
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=0.5.1"
+  }
 }
