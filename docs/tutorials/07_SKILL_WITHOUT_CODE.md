@@ -9,8 +9,6 @@ All in SC Mod Studio, the desktop app, no code, in English and Russian. It's the
 
 You need: the game with SC Mod Kit 0.7.3 or later, and the modder download. In it, `tools\SCModStudio\app\sc-mod-studio.exe` needs nothing else (Windows may warn that it's from an unknown publisher: it isn't signed). If you haven't used SC Mod Studio yet, [tutorial 4](04_RULES_AND_NUMBERS.md) shows it step by step.
 
-*Its pictures and video still show the desktop Mod Maker, which SC Mod Studio replaced in kit 0.9.13 (the same forms, the same files); they're redone with the docs in kit 0.9.21.*
-
 ## 1. Two pictures
 Draw them, or take the example's to follow along (`examples\CalmingWordNoCode\assets\CalmingWordNoCode`):
 - the status icon: **50 x 50**, a PNG (`status_calm.png`);

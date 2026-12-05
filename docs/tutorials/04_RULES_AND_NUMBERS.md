@@ -6,8 +6,6 @@ We'll make **Quick Fights**, a small balance mod:
 
 All in SC Mod Studio, the desktop app, no code.
 
-*Its pictures still show the desktop Mod Maker, which SC Mod Studio replaced in kit 0.9.13 (the same forms, the same files); they're redone with the docs in kit 0.9.21.*
-
 You need: the game with SC Mod Kit, and the modder download. In it, `tools\SCModStudio\app\sc-mod-studio.exe` needs nothing else (Windows may warn that it's from an unknown publisher: it isn't signed). Keep `scmk-sidecar.exe` next to it.
 
 ## 1. Start it
@@ -54,7 +52,7 @@ Now **Slider**, under the list:
 ![The rule form](../img/tutorials/t04_app_rule_form.jpg)
 
 - **When**: `battle_end`; **Battle result**: `won`;
-- **Change 1**: how `add`, what `energy`, by `$quickfights_energy` (the `$` means: the slider's value);
+- **Change 1: how** `add`, **what** `energy`, **by / to** `$quickfights_energy` (the `$` means: the slider's value);
 - **Notice to show**: `Quick Fights: energy back`.
 
 The list says it in words:

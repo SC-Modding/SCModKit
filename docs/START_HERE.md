@@ -2,7 +2,7 @@
 
 SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its numbers, what happens in battle, and much more. You don't need to know how to code for most of it.
 
-**Learning by doing?** The [tutorials](tutorials/README.md) go step by step, with pictures: a tour for players, a picture pack, texts, a balance mod in SC Mod Studio, two coded mods, and a battle skill without code.
+**Learning by doing?** The [tutorials](tutorials/README.md) go step by step, with pictures: a tour for players, a picture pack, texts, a balance mod in SC Mod Studio, two coded mods, a battle skill without code, and your first rig.
 
 **What do you want to do?**
 
@@ -16,6 +16,7 @@ SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its num
 | Give the heroine a new skill or status in battle | no | [Skills and statuses](nocode/SKILLS_AND_STATUSES.md) |
 | Give players switches and sliders for my mod | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md), "Settings" |
 | Do all of that with buttons, not by writing a file | no | [SC Mod Studio and the in-game Mod Maker](nocode/MOD_STUDIO.md) |
+| Make a picture move: bones, a wave, a breath | no | [Your first rig](tutorials/08_FIRST_RIG.md), then [Rigs](nocode/MOD_STUDIO.md#rigs) |
 | Share my mod | no | [Sharing](nocode/SHARING.md) |
 | New skills, screens, scenes, my own game systems | yes, Python | [Your first coded mod](code/TUTORIAL.md), then [Getting started](code/GETTING_STARTED.md) |
 | Move a mod I made without the kit onto it | yes | [Moving your mod onto the kit](code/CONVERT.md) |

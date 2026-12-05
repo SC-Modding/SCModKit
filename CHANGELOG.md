@@ -24,7 +24,16 @@ the file both read.
 - SC Mod Studio 0.6.2: opening a mod moves scmk.json's `"game"` and `"needs"` (and its kit range) into mod.json,
   saving writes format 1 with `"kit"` kept equal in scmk.json, the Game field edits mod.json's, and Check names
   mod.json's mistakes too.
-- Tests: 300.
+- Tests: 307.
+
+**Docs**
+- Tutorial 8, "Your first rig": a figure of the kit's own that waves, made in SC Mod Studio's Rigs section, with its
+  finished rig in `docs/tutorials/files/08/rig`, and a video.
+- SC Mod Studio's guide (`docs/nocode/MOD_STUDIO.md`): pictures of the window, what Save writes in mod.json, and a Rigs
+  part with every button and tool; the in-game Mod Maker keeps its part.
+- Tutorials 4 and 7 retaken in SC Mod Studio (tutorial 7's video too).
+- The glossary has Rig, Bone and Weights; START_HERE and the tutorials' list have tutorial 8; the reference lists a part
+  several files share (Motion) once.
 
 ## 0.9.19 (2026-12-05, no download)
 Whole new sex events from a mod, made of the game's pictures by reference: nothing of the game's is copied.

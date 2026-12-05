@@ -1614,6 +1614,58 @@ class Reference(unittest.TestCase):
         page = _read(os.path.join(REPO, "docs", "nocode", "MOD_STUDIO.md"), "utf-8")
         self.assertIn("never writes in the game's folder", page)
 
+    def test_docs_say_what_the_studio_does(self):
+        # review of 0.9.21 part B: the mod's fields are in the panel on the right (Inspector), not the Mod section; a
+        # Notepad edit of mod.json survives only if the Studio doesn't save its own copy over it; a pin fades the
+        # bending out (the edge itself never moves); New rig's folder is a full path (a short one lands elsewhere)
+        studio = _read(os.path.join(REPO, "docs", "nocode", "MOD_STUDIO.md"), "utf-8")
+        self.assertNotIn("are the Mod section's fields", studio)
+        self.assertNotIn("With a mod open: its name, version", studio)
+        self.assertIn("**The mod**", studio)
+        i = studio.index("in Notepad, by its id")
+        self.assertIn("closed in the Studio", studio[i - 300:i + 300])
+        t8 = _read(os.path.join(REPO, "docs", "tutorials", "08_FIRST_RIG.md"), "utf-8")
+        self.assertNotIn("never move, so the feet stay", t8)
+        self.assertIn("fades", t8[t8.index("Pinned bottom (px)"):][:500])
+        self.assertNotIn("for example `Documents\\MyMods\\FirstRig`", t8)
+        self.assertIn("full path", t8[:t8.index("## 3.")])
+
+    def test_reference_contents_once(self):
+        # 0.9.21: a part the reference has in several files (Motion: scmk_66, 67 and 68) is listed once in its contents
+        text = _read(os.path.join(REPO, "docs", "reference", "API_REFERENCE.md"), "utf-8")
+        start = text.index("## Contents")
+        contents = text[start:text.index("\n## ", start + 1)]
+        names = re.findall(r"(?m)^- \[([^\]]+)\]\(#", contents)
+        self.assertTrue(names)
+        self.assertEqual(len(names), len(set(names)), [n for n in names if names.count(n) > 1])
+        self.assertEqual(len(re.findall(r"(?m)^## Motion$", text)), 1)
+
+    def test_glossary_has_rigs(self):
+        # 0.9.21: the words of tutorial 8 and the Rigs section, and mod.json as SCModStore and the kit read it
+        text = _read(os.path.join(REPO, "docs", "GLOSSARY.md"), "utf-8")
+        for word in ("**Rig**", "**Bone**", "**Weights**"):
+            self.assertIn(word, text)
+        self.assertIn("needs", text[text.index("**mod.json**"):text.index("**scmk.json**")])
+
+    def test_tutorials_show_the_studio(self):
+        # 0.9.21: tutorials 4 and 7's pictures are retaken in SC Mod Studio: the notes promising it are gone
+        for t in ("04_RULES_AND_NUMBERS.md", "07_SKILL_WITHOUT_CODE.md"):
+            text = _read(os.path.join(REPO, "docs", "tutorials", t), "utf-8")
+            self.assertNotIn("still show the desktop Mod Maker", text, t)
+            self.assertNotIn("redone with the docs in kit 0.9.21", text, t)
+
+    def test_studio_guide_shows_the_studio(self):
+        # 0.9.21: SC Mod Studio's guide is the Studio's (its title), with pictures of its window, a Rigs part and what
+        # Save writes in mod.json; the anchors other pages link to stay
+        page = _read(os.path.join(REPO, "docs", "nocode", "MOD_STUDIO.md"), "utf-8")
+        self.assertTrue(page.startswith("# SC Mod Studio\n") or page.startswith("# SC Mod Studio\r\n"))
+        self.assertIn("](../img/studio/", page)
+        self.assertRegex(page, r"(?m)^## Rigs$")
+        self.assertRegex(page, r"(?m)^#+ mod\.json$")
+        for anchor in ("### Translate", "### Convert a mod"):
+            self.assertIn(anchor, page)
+        self.assertNotIn("with the Mod Maker or in the game", page)
+
     def test_up_to_date_and_complete(self):
         import scmk_docs
         text, missing = scmk_docs.build()
@@ -3734,6 +3786,23 @@ class Rig(unittest.TestCase):
     def rig(self, **kw):
         k, motion = self.kit(**kw)
         return k, motion.rig("rig/skeleton.json", "rig/skin.json")
+
+    def test_tutorial_08(self):
+        # tutorial 8, "Your first rig": its page, its line in the index, and the finished rig next to it, made in SC
+        # Mod Studio on a picture of the kit's own (no game art), which the kit's player loads
+        doc = os.path.join(REPO, "docs", "tutorials", "08_FIRST_RIG.md")
+        self.assertTrue(_read(doc, "utf-8").startswith("# 8. Your first rig"))
+        self.assertIn("(08_FIRST_RIG.md)", _read(os.path.join(REPO, "docs", "tutorials", "README.md"), "utf-8"))
+        files = os.path.join(REPO, "docs", "tutorials", "files", "08")
+        for fn in ("rig/figure.png", "rig/skeleton.json", "rig/skin.json", "rig/motion.json", "rig/studio.json"):
+            self.assertTrue(os.path.isfile(os.path.join(files, *fn.split("/"))), fn)
+        skeleton = json.loads(_read(os.path.join(files, "rig", "skeleton.json"), "utf-8"))
+        skin = json.loads(_read(os.path.join(files, "rig", "skin.json"), "utf-8"))
+        k, rig = self.rig(skeleton=skeleton, skin=skin)
+        self.assertIsNotNone(rig)
+        self.assertGreaterEqual(len(rig.bones), 4)
+        self.assertIn("wave", rig.anims)
+        self.assertNotIn("game", json.loads(_read(os.path.join(files, "rig", "studio.json"), "utf-8"))["picture"])
 
     @staticmethod
     def apply(m, x, y):

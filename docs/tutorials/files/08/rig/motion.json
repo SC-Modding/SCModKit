@@ -1,0 +1,46 @@
+{
+ "format": 1,
+ "animations": {
+  "wave": {
+   "per_stroke": 16,
+   "bones": {
+    "arm_r": {
+     "turn": [
+      {
+       "kind": "push",
+       "amount": 30,
+       "lag": 0
+      }
+     ]
+    },
+    "head": {
+     "turn": [
+      {
+       "kind": "push",
+       "amount": 5,
+       "lag": 0.15
+      }
+     ]
+    },
+    "arm_l": {
+     "turn": [
+      {
+       "kind": "push",
+       "amount": -6,
+       "lag": 0.1
+      }
+     ]
+    },
+    "body": {
+     "x": [
+      {
+       "kind": "push",
+       "amount": -3,
+       "lag": 0.05
+      }
+     ]
+    }
+   }
+  }
+ }
+}

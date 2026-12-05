@@ -1,8 +1,136 @@
-# SC Mod Studio and the in-game Mod Maker
+# SC Mod Studio
 
-Two tools write your mod's files for you: the Mod Maker inside the game, and SC Mod Studio on your desktop. Both make the same mods; use either, or both.
+SC Mod Studio is the desktop app that writes your mod's files for you: settings, rules, statuses, skills, numbers,
+texts, pictures, machine translation, and rigs, with no code. The game also has a small **Mod Maker** inside it, for
+picture packs, texts and simple skills while you play ([below](#the-in-game-mod-maker)). Both make the same mods; use
+either, or both.
 
-## In the game
+![SC Mod Studio with a mod open](../img/studio/studio_window.jpg)
+
+## Start it
+`tools/SCModStudio/app/sc-mod-studio.exe` in the modder download: double-click it. Keep `scmk-sidecar.exe` next to it (its helper, which it starts by itself). It needs nothing else: Windows 11 has WebView2, which draws its window. Windows may warn that it's from an unknown publisher, because it isn't signed. SC Mod Studio replaced the desktop Mod Maker in kit 0.9.13.
+
+**Look** (at the bottom left) switches between dark, light and your PC's choice, and it remembers. Step by step: [tutorial 4](../tutorials/04_RULES_AND_NUMBERS.md).
+
+The window: a toolbar at the top, the sections on the left, the section you chose in the middle, the open mod on the
+right (its name, version, the game versions, its check, what it has, its files), messages at the bottom right.
+- **Mod**: **Make new**: pick a kind (Rules, Numbers, Pictures) with **Choose**, then the **Folder name** (letters only: it becomes the folder), the **Name**, the **Author** and where it **Goes in**, and **Make it**. **Recent** lists the mods you opened; **Open another...** opens any mod folder (the one with `mod.json`). The open mod's name, version, author, the game versions it's made for and its page title are under **The mod**, in the panel on the right.
+- **Settings**: add switches, sliders, choices, headings and notes with the buttons under the list (**Switch**, **Slider**, **Choice**, **Heading**, **Note**); double-click a row or press **Edit** to change it, ▲ and ▼ to move it.
+- **Rules**: **Rule** adds one with a form: when, only while (a switch), chance, up to three changes, a status to give, a notice. The list says each rule in words.
+- **Statuses**: **Status** adds one with a form: its name and what it does in words (shown when the player points at it), its icon (one of the game's, or **Choose...** a picture you made), how many turns, up to two changes it makes every turn, the game's stats while it is on, a group and letters on the icon.
+- **Skills**: **Skill** adds one with a form: its name and words, the menu, cost and what pays it, its target, up to three changes (`enemy.arousal` is the enemy she faces), a status it gives her, a status that greys it out, a cut-in and an icon (**Choose...**), and its line in the battle chat. Both lists say each one in words. [Skills and statuses](SKILLS_AND_STATUSES.md) has every field.
+  **Choose...** copies your picture into `assets/<your mod>/`. It refuses any file in the game's folder, other mods' pictures there too (some are made from the game's art): the game's art can't go in a mod.
+- **Numbers**: the game's numbers and their new values (**Number** adds one). **Load a game index...** offers the game's names in a list and shows the game's own value.
+- **Texts**: a tab per language, each key and its new text (**Text** adds one).
+- **Pictures**: switch the pack on, pick the switch that turns it on and off, and **Link** / **Edit** the game's pictures (the same links and edits as the in-game finder, crop included), with a preview of each: the game's picture is read where it is (choose the game in the toolbar), never copied.
+- **scmk.json**: the file as it will be saved. You can edit it there too and press **Use this text**.
+- **Translate** and **Convert** (under Tools): below.
+- **Rigs** (under Scenes): a picture bent by bones, with reach circles, motion, a live preview, masks, and import and
+  export: [Rigs](#rigs), below.
+- The toolbar: **New**, **Open**, **Save**, **Check** (mistakes in plain words), **Try it in the game** (saves, copies your mod into the game's mods folder, switches it and SC Mod Kit on, and starts the game: choose the game in the toolbar first, **+** adds its folder), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes). The game list in the toolbar is also what the previews and Translate read the game's words from: the Studio never changes the game's files.
+- Where your mod lives: a folder of yours (`Documents/MyMods`, say). The Studio never writes in the game's folder: it refuses to make a mod there, and only **Try it in the game** copies your mod in. A mod you made in the game's `mods` folder before (with the in-game Mod Maker, say): copy its folder somewhere of yours
+  and **Open** the copy.
+
+**Check** reads your mod the way the game will, and says what's wrong in plain words, in the panel on the right and at
+the bottom:
+
+![Check finds a mistake](../img/studio/studio_check.jpg)
+
+The **scmk.json** section shows the whole file as it will be saved:
+
+![The scmk.json section](../img/studio/studio_json.jpg)
+
+Your mod's `README.txt` (what it does, shown to players in Modifications) is a plain text file in your mod's folder: write it in Notepad.
+
+### mod.json
+**Save** writes two files: `scmk.json` (everything above) and `mod.json`, the file SC Mod Kit and SCModStore both read
+to know your mod:
+
+```json
+{
+  "schema_version": 1,
+  "id": "QuickFights",
+  "name": "Quick Fights",
+  "version": "0.1.0",
+  "author": "you",
+  "game": ">=0.15",
+  "needs": {"SCModKit": ">=0.3"}
+}
+```
+
+- `id` is your mod's folder name; **Name**, **Version**, **Author** and **Game** are the fields under **The mod**, in
+  the panel on the right.
+- `needs` lists the mods yours needs by their id. The Studio keeps `SCModKit` right for you: it raises it to 0.7.2 when
+  your mod has skills or statuses, and writes the same range as `"kit"` in `scmk.json` for kits before 0.9.20, which
+  can't read `mod.json`.
+- Opening an older mod moves its `"game"` and `"needs"` from `scmk.json` into `mod.json` when you save. While `mod.json`
+  has a mistake (Check names it), `scmk.json` keeps its copies, so the game still warns players.
+- Another mod yours needs: add it to `needs` in Notepad, by its id (its folder's name), like `"SCMotion": ">=0.2.4"`,
+  with the mod closed in the Studio (or open it again before you save there): the Studio saves the copy it read when
+  it opened the mod. See [Numbers and rules](NUMBERS_AND_RULES.md).
+
+### Translate
+**Translate** (on the left) machine-translates your mod into the game's other languages (Russian, French, Spanish, German, Chinese), on your PC: nothing is sent anywhere.
+- What it translates: `README.txt` (into `README.ru.txt` and so on, which players in that language see in Modifications), your page's title, the text, tip and choices of each setting, headings, notes, the notices of your rules, and the names, tooltips and chat lines of your skills and statuses. The numbers, rules and keys themselves are never touched.
+- The first time, **Download the models...** gets the free translation models for the languages you ticked (65 to 200 MB each, once).
+- With a game chosen in the toolbar, the game's own words are used for its menus, buttons and stats, as players already see them in their language.
+- What it wrote is marked "(ML)", like the game's own machine-translated languages, and it never changes a text someone wrote in that language by hand. After you change the English, tick **Make my earlier machine translations again**.
+- Changing a setting's English text drops its other languages (they no longer match): translate again.
+- Read the result, or ask a player who knows the language: free models get the gist, not every word. The same tool works without the app: [Sharing](SHARING.md#machine-translation-on-your-pc).
+
+### Convert a mod
+**Convert** (on the left) is for a mod made with code but without SC Mod Kit, yours or one you maintain. It makes a copy that runs on the kit: the game functions the mod patches become kit hooks, and the numbers and switches at the top of its code become settings on its options page. The mod itself is never changed.
+- **The mod's folder**: the one with its `mod.json` and `.rpy` files. **Id for the kit** and **Put the copy in** can stay empty (the mod's name without spaces, and `<folder>_kit` next to the mod).
+- **Preview** shows the report: what it would convert, the settings it would make, and what is left to do by hand. **Convert** makes the copy and writes the report next to it (`CONVERT_REPORT.txt`).
+- Then put the copy in the game's mods folder instead of the old one, tick SC Mod Kit and the mod, and test it. All the details: [Moving your mod onto the kit](../code/CONVERT.md).
+
+The game index for **Load a game index...**:
+
+```
+python -I tools/scmk_game_index.py --game "C:\Games\SaintlyCorruption" --out C:\mods\index
+```
+
+Then pick `C:\mods\index\game_index.json`.
+
+## Rigs
+**Rigs** (under Scenes) makes a **rig**: a picture bent by bones, as SC Motion's scenes are. Step by step:
+[tutorial 8, your first rig](../tutorials/08_FIRST_RIG.md).
+
+![A rig in the Studio: bones and reach circles](../img/studio/studio_rig.jpg)
+
+At the top:
+- **Open a rig...**: a rig's folder (it has `skeleton.json` and `skin.json`; SC Motion's are in its `rigs` folder).
+- **New rig...**: **Its folder** (an empty folder of yours) and **The game's picture** it bends, by its name
+  (`images/scenes/.../body.png`): choose the game in the toolbar first. One bone, **root**, starts in the middle. To
+  rig a picture of your own instead, put it in the rig's folder, then **Its picture**, **Choose...**, **A file in the
+  rig folder...** (the same size as the game's picture you started on).
+- **Import a rig...** and **Import Spine...**: a rig folder, or a Spine skeleton (`.json`) with the game picture it bends.
+  **Export...** copies the rig's files to an empty folder.
+- **Check**: the kit's own check on the rig's files. **Save the rig**.
+
+The tools, over the canvas:
+- **Move**: drag a bone's pivot. **Add bone**: select the parent in **Bones**, then click where the new bone goes.
+- **Circle**: a bone's **reach circle** (**Centre x, y**, **Radius**, and **Strength**, empty for 1): the parts of the
+  picture inside it follow that bone, weighed against the other bones' circles. The rig's own fields: **Floor** (the
+  first bone's least pull) and **Pinned top / bottom / left / right (px)**, edges that never move.
+- **Mask**: a picture's shape, as polygons you click or from the picture's see-through parts, in one colour: for the
+  parts that must not bend together (a hand over a body). The game's art is never copied: a mask is only its outline.
+- **Motion**: the animations. **New animation...**, its **Stroke length (s)** and **Keys a stroke**. Each bone's
+  channels (**x**, **y**, **turn**) take **generators**: **Push** (out and back once a stroke, with a **Lag**),
+  **Wobble** (a shake) and **Points** (values you type). **Edit its keys by hand** turns them into keys you move one by
+  one.
+- **Preview**: the rig played as the game plays it, with the kit's own shader and maths: the **Animation**, the
+  **Quality** (Light to Extreme, as players choose), the scene's **Clock**, **Speed** and **Force**.
+
+![The preview](../img/studio/studio_rig_preview.jpg)
+
+A rig's files: `skeleton.json` (the bones and the animations), `skin.json` (the picture's size, the reach circles and
+the pins), `motion.json` (the generators, the Studio's), `studio.json` (which picture it bends) and `masks.json`
+(the masks you drew). The rig keeps only the picture's path: a game picture is read from the game each time, so nothing
+of the game's goes into your mod. To make a rig move in a scene, `scene.json` says which pictures it bends and when:
+coders, see [API.md, Motion](../code/API.md#motion); tutorials 9 and 10 come with the next update.
+
+## The in-game Mod Maker
 
 1. Modifications > SC Mod Kit > **Options**, the **Game** page.
 2. At the bottom, switch on **I make mods**. A **Make mods** tab appears on the left, in five parts: the buttons at its top pick **Make a new mod**, **Picture finder**, **Text finder**, **Skills and statuses** or **Check my mods**.
@@ -42,50 +170,3 @@ Lists your mod's skills and statuses, one line each ("Calming Word: willpower 30
 Reads the `scmk.json` of each of your enabled mods and lists any mistake, in plain words, with its line.
 
 For everything else (rules, sliders, numbers) edit the mod's `scmk.json` in Notepad ([Numbers and rules](NUMBERS_AND_RULES.md)) or use SC Mod Studio. Restart the game to see changes to `scmk.json`.
-
-## On your desktop: SC Mod Studio
-
-`tools/SCModStudio/app/sc-mod-studio.exe` in the modder download: double-click it. Keep `scmk-sidecar.exe` next to it (its helper, which it starts by itself). It needs nothing else: Windows 11 has WebView2, which draws its window. Windows may warn that it's from an unknown publisher, because it isn't signed. SC Mod Studio replaced the desktop Mod Maker in kit 0.9.13: the mods it makes are the same, file for file.
-
-**Look** (at the bottom left) switches between dark, light and your PC's choice, and it remembers. Step by step: [tutorial 4](../tutorials/04_RULES_AND_NUMBERS.md).
-
-The window: a toolbar at the top, the sections on the left, the section you chose in the middle, messages at the bottom right.
-- **Mod**: **Make new**: pick a kind (Rules, Numbers, Pictures) with **Choose**, then the **Folder name** (letters only: it becomes the folder), the **Name**, the **Author** and where it **Goes in**, and **Make it**. **Recent** lists the mods you opened; **Open another...** opens any mod folder (the one with `mod.json`). With a mod open: its name, version, author, the game versions it's made for and its page title.
-- **Settings**: add switches, sliders, choices, headings and notes with the buttons under the list (**Switch**, **Slider**, **Choice**, **Heading**, **Note**); double-click a row or press **Edit** to change it, ▲ and ▼ to move it.
-- **Rules**: **Rule** adds one with a form: when, only while (a switch), chance, up to three changes, a status to give, a notice. The list says each rule in words.
-- **Statuses**: **Status** adds one with a form: its name and what it does in words (shown when the player points at it), its icon (one of the game's, or **Choose...** a picture you made), how many turns, up to two changes it makes every turn, the game's stats while it is on, a group and letters on the icon.
-- **Skills**: **Skill** adds one with a form: its name and words, the menu, cost and what pays it, its target, up to three changes (`enemy.arousal` is the enemy she faces), a status it gives her, a status that greys it out, a cut-in and an icon (**Choose...**), and its line in the battle chat. Both lists say each one in words. [Skills and statuses](SKILLS_AND_STATUSES.md) has every field.
-  **Choose...** copies your picture into `assets/<your mod>/`. It refuses any file in the game's folder, other mods' pictures there too (some are made from the game's art): the game's art can't go in a mod.
-- **Numbers**: the game's numbers and their new values (**Number** adds one). **Load a game index...** offers the game's names in a list and shows the game's own value.
-- **Texts**: a tab per language, each key and its new text (**Text** adds one).
-- **Pictures**: switch the pack on, pick the switch that turns it on and off, and **Link** / **Edit** the game's pictures (the same links and edits as the in-game finder, crop included), with a preview of each: the game's picture is read where it is (choose the game in the toolbar), never copied.
-- **scmk.json**: the file as it will be saved. You can edit it there too and press **Use this text**.
-- **Translate** and **Convert** (under Tools): below.
-- **Rigs** (under Scenes): a scene's picture on a skeleton, with its bones, reach circles, motion, a live preview, masks, and import and export. Its own guide comes with the rig docs.
-- The toolbar: **New**, **Open**, **Save**, **Check** (mistakes in plain words), **Try it in the game** (saves, copies your mod into the game's mods folder, switches it and SC Mod Kit on, and starts the game: choose the game in the toolbar first, **+** adds its folder), **Make the zip** (`<id>-<version>.zip`, ready to share; it refuses a mod with mistakes). The game list in the toolbar is also what the previews and Translate read the game's words from: the Studio never changes the game's files.
-- Where your mod lives: a folder of yours (`Documents/MyMods`, say). The Studio never writes in the game's folder: it refuses to make a mod there, and only **Try it in the game** copies your mod in. A mod you made in the game's `mods` folder before (with the Mod Maker or in the game): copy its folder somewhere of yours and **Open** the copy.
-
-Your mod's `README.txt` (what it does, shown to players in Modifications) is a plain text file in your mod's folder: write it in Notepad.
-
-### Translate
-**Translate** (on the left) machine-translates your mod into the game's other languages (Russian, French, Spanish, German, Chinese), on your PC: nothing is sent anywhere.
-- What it translates: `README.txt` (into `README.ru.txt` and so on, which players in that language see in Modifications), your page's title, the text, tip and choices of each setting, headings, notes, the notices of your rules, and the names, tooltips and chat lines of your skills and statuses. The numbers, rules and keys themselves are never touched.
-- The first time, **Download the models...** gets the free translation models for the languages you ticked (65 to 200 MB each, once).
-- With a game chosen in the toolbar, the game's own words are used for its menus, buttons and stats, as players already see them in their language.
-- What it wrote is marked "(ML)", like the game's own machine-translated languages, and it never changes a text someone wrote in that language by hand. After you change the English, tick **Make my earlier machine translations again**.
-- Changing a setting's English text drops its other languages (they no longer match): translate again.
-- Read the result, or ask a player who knows the language: free models get the gist, not every word. The same tool works without the app: [Sharing](SHARING.md#machine-translation-on-your-pc).
-
-### Convert a mod
-**Convert** (on the left) is for a mod made with code but without SC Mod Kit, yours or one you maintain. It makes a copy that runs on the kit: the game functions the mod patches become kit hooks, and the numbers and switches at the top of its code become settings on its options page. The mod itself is never changed.
-- **The mod's folder**: the one with its `mod.json` and `.rpy` files. **Id for the kit** and **Put the copy in** can stay empty (the mod's name without spaces, and `<folder>_kit` next to the mod).
-- **Preview** shows the report: what it would convert, the settings it would make, and what is left to do by hand. **Convert** makes the copy and writes the report next to it (`CONVERT_REPORT.txt`).
-- Then put the copy in the game's mods folder instead of the old one, tick SC Mod Kit and the mod, and test it. All the details: [Moving your mod onto the kit](../code/CONVERT.md).
-
-The game index for **Load a game index...**:
-
-```
-python -I tools/scmk_game_index.py --game "C:\Games\SaintlyCorruption" --out C:\mods\index
-```
-
-Then pick `C:\mods\index\game_index.json`.

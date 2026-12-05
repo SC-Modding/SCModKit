@@ -133,14 +133,23 @@ def build():
         for name in sorted(public_names(path)):
             if name not in seen:
                 missing.append("{}: {}".format(os.path.basename(path), name))
+    # one part per name, in the order they first come: a part several files share (Motion) is listed once
+    merged = []
+    for section, fn, ns in sections:
+        have = next((m for m in merged if m[0] == section), None)
+        if have:
+            have[1].append(fn)
+            have[2].extend(ns)
+        else:
+            merged.append((section, [fn], list(ns)))
     parts.append("## Contents\n")
-    for section, fn, _ in sections:
+    for section, _, _ in merged:
         anchor = re.sub(r"[^a-z0-9 -]", "", section.lower()).replace(" ", "-")
         parts.append("- [{}](#{})".format(section, anchor))
     parts.append("")
-    for section, fn, ns in sections:
+    for section, fns, ns in merged:
         parts.append("## {}\n".format(section))
-        parts.append("_From `SCModKit/{}`._\n".format(fn))
+        parts.append("_From {}._\n".format(", ".join("`SCModKit/{}`".format(fn) for fn in fns)))
         for sig, text in ns:
             parts.append("### `{}`\n".format(sig))
             if text:

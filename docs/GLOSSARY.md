@@ -6,7 +6,7 @@ Words the guides use, in plain terms.
 
 **Mod id**: your mod's folder name, like `SecondWind`. Latin letters, digits, `_` and `-`, no spaces. The kit and other mods know your mod by it.
 
-**mod.json**: a small file in every mod with its name, author and version. The game reads it for the Modifications menu.
+**mod.json**: a small file in every mod: its id, name, version and author, the game versions it's made for, and the mods it needs (`needs`, by their id). The game reads its name, author and version for the Modifications menu; SC Mod Kit and SCModStore read the rest. SC Mod Studio writes it for you.
 
 **scmk.json**: the file SC Mod Kit reads for a mod without code: its settings, pictures, texts, numbers and rules. See [Numbers and rules](nocode/NUMBERS_AND_RULES.md).
 
@@ -31,6 +31,12 @@ Words the guides use, in plain terms.
 **Log**: a text file where a mod writes what it did and what went wrong: `mod_logs/<id>.txt` in the game folder. The first place to look when something doesn't work.
 
 **Restart**: quitting and starting the game again. Some changes (pictures, numbers) only show after one.
+
+**Rig**: a picture that moves because bones bend it, drawn by the graphics card. SC Motion's scenes are rigs; you make one in SC Mod Studio's **Rigs** section ([tutorial 8](tutorials/08_FIRST_RIG.md)).
+
+**Bone**: a point a rig's picture turns or slides around (a hip, a shoulder). Bones hang from each other: moving one moves the ones below it.
+
+**Weights**: how much each bone pulls on each part of the picture. In SC Mod Studio you set them with **reach circles**: the parts inside a bone's circle follow that bone.
 
 ---
 

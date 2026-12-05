@@ -38,8 +38,6 @@ For how to use these together, see the guides in `docs/code/`.
 - [Statuses](#statuses)
 - [Pauses](#pauses)
 - [Motion](#motion)
-- [Motion](#motion)
-- [Motion](#motion)
 - [New scenes](#new-scenes)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 
@@ -722,7 +720,7 @@ The same as `renpy.pause`, but never made shorter by the player's "long pauses" 
 
 ## Motion
 
-_From `SCModKit/scmk_66_motion.rpy`._
+_From `SCModKit/scmk_66_motion.rpy`, `SCModKit/scmk_67_rig.rpy`, `SCModKit/scmk_68_rigscene.rpy`._
 
 ### `scmk.motion`
 
@@ -772,10 +770,6 @@ The settings of a tier (the one now if not given), a copy: `grid` and `shaft_gri
 
 The picture under `d`'s wrappers, as a plain image where it can be (Ren'Py's fast way to draw a picture, with no off-screen copy each frame): a path, an image name, a ConditionSwitch or other DynamicDisplayable (its function is called with `st` and `at`, 0 if not given), a Position that places nothing, and a Transform or ATL transform that only moves it (`xoffset`, `yoffset`, a `function`) are looked through. Anything else, or anything that fails, comes back as it was (still drawn, the slower way). For a rig, whose bones do the moving.
 
-## Motion
-
-_From `SCModKit/scmk_67_rig.rpy`._
-
 ### `scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None`
 
 A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels (a fourth number, the bone's strength, 1 if left out: 40 makes the points near it follow it almost alone, as a head must), the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `springs` {bone: {"follow": bone, "k": stiffness, "c": damping, "scale": [x, y], "lag": seconds}} for secondary motion: at Extreme the bone swings live on a damped spring behind the sideways move of the bone it follows (its keys below Extreme; make the keys with the same spring), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
@@ -807,10 +801,6 @@ One picture moved by one bone's matrix from a pose (a Transform with that matrix
 ### `Rig.matrix(m) -> Matrix`
 
 A bone's matrix from a pose as Ren'Py's `Matrix`, for a `matrixtransform` (with `matrixanchor=(0, 0)`): to move a Transform you keep, from its `function`, instead of making a new one each frame.
-
-## Motion
-
-_From `SCModKit/scmk_68_rigscene.rpy`._
 
 ### `scmk.motion.rig_scene(path, mod=None, active=None, clock=None, amount=None, apply=True) -> RigScene or None`
 
