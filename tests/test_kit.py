@@ -3069,19 +3069,44 @@ CONVERT_MOD = '''init -2 python:
     TWEAK_RATE = 0.5
     TWEAK_ON = True
     TWEAK_NAME = "tweak"
+    TWEAK_FOLDER = "Tweak-1.0"
 
 init 10 python:
+    import os
+    tweak_pic = os.path.join(config.basedir, "mods", "Tweak-1.0", "pic.png")
     tweak_status.duration = int(TWEAK_RATE * 4)
     config.keymap["tweak"] = ["K_t"]
+
+    def tweak_toggle():
+        hero.willpower += 1
+    config.keymap["tweak_toggle"] = ["K_F9"]
+    config.underlay.append(renpy.Keymap(tweak_toggle=Function(tweak_toggle)))
+
+    def _tweak_tick():
+        tweak_status.ticks = getattr(tweak_status, "ticks", 0) + 1
+    config.start_interact_callbacks.append(_tweak_tick)
+
+    def _tweak_seen(label, abnormal):
+        tweak_status.last = label
+    config.label_callbacks.append(_tweak_seen)
+
+    def _tweak_strict(label, abnormal):
+        tweak_status.abn = abnormal
+    config.label_callbacks.append(_tweak_strict)
     _tweak_keep = Hero.apply_status
 
     def _tweak_apply(self, status):
         result = _tweak_keep(self, status)
         if TWEAK_ON and self is hero:
             self.willpower -= TWEAK_COST
+            renpy.notify("Willpower drained")
         return result
 
     Hero.apply_status = _tweak_apply
+
+    def _tweak_msgs(amount):
+        renpy.notify("Drained [amount]")
+        renpy.notify(f"x {TWEAK_COST}")
 
     if not getattr(count_points, "_tweak", False):
         _tweak_points = count_points
@@ -3102,6 +3127,19 @@ init 11 python:
 
 label tweak_label:
     $ persistent.tweak_seen = True
+    return
+
+default persistent.tweak_fast = False
+default persistent.tweak_level = 3
+default persistent.tweak_wins = 0
+
+screen tweak_prefs():
+    textbutton "Fast" action ToggleField(persistent, "tweak_fast")
+    text "Tweak options"
+    text "{b}Bold{/b}"
+
+label tweak_won:
+    $ persistent.tweak_wins += 1
     return
 '''
 
@@ -3146,7 +3184,7 @@ class Convert(unittest.TestCase):
         before = _read(os.path.join(src, "tweak.rpy"))
         c, dst = scmk_convert.convert(src)
         self.assertEqual(_read(os.path.join(src, "tweak.rpy")), before)                 # the mod is never changed
-        self.assertEqual(dst, os.path.join(src + "_kit", "Tweak-1.0"))
+        self.assertEqual(dst, os.path.join(src + "_kit", "TestTweak"))                # 1.0.5: named after the id
         self.assertFalse(os.path.exists(os.path.join(dst, "tweak.rpyc")))              # rebuilt from the new .rpy
         self.assertTrue(os.path.exists(os.path.join(dst, "old.rpyc")))                 # no source: left as it is
         text = _read(os.path.join(dst, "tweak.rpy"), "utf-8")
@@ -3186,14 +3224,28 @@ class Convert(unittest.TestCase):
     def test_without_the_kit(self):
         src = self.make_mod()
         _, dst = scmk_convert.convert(src)
-        config = types.SimpleNamespace(keymap={}, start_interact_callbacks=[])
-        ns = {"config": config, "renpy": types.SimpleNamespace(), "store": types.SimpleNamespace()}
+        config = types.SimpleNamespace(keymap={}, start_interact_callbacks=[], underlay=[], label_callbacks=[],
+                                       basedir="/game")
+        ns = {"config": config, "renpy": types.SimpleNamespace(Keymap=lambda **kw: ("Keymap", kw)),
+              "store": types.SimpleNamespace(), "Function": lambda f: ("Function", f)}
         Hero = self.game(ns)
         game_apply = Hero.apply_status
         self.run_mod(dst, ns)
         self.assertIs(Hero.apply_status, game_apply)                                   # no kit: no hooks
         self.assertEqual(ns["TWEAK_COST"], 20)
-        self.assertEqual(len(config.start_interact_callbacks), 1)                     # one notice
+        # 1.0.5: keys and callbacks the old way without the kit
+        self.assertEqual(config.keymap["tweak_toggle"], ["K_F9"])
+        self.assertEqual(config.underlay, [("Keymap", {"tweak_toggle": ("Function", ns["tweak_toggle"])})])
+        self.assertIn(ns["_tweak_tick"], config.start_interact_callbacks)
+        self.assertEqual(len(config.start_interact_callbacks), 2)                     # its own, and one notice
+        self.assertEqual(config.label_callbacks, [ns["_tweak_seen"], ns["_tweak_strict"]])
+        # 1.0.5: the folder is the copy's own, texts as they were
+        self.assertEqual(ns["TWEAK_FOLDER"], "TestTweak")
+        self.assertEqual(ns["tweak_pic"], os.path.join("/game", "mods", "TestTweak", "pic.png"))
+        said = []
+        ns["renpy"].notify = said.append
+        ns["_tweak_apply"](lambda hero, status: status, ns["hero"], "x")      # no kit: no hook, so called here
+        self.assertEqual(said, ["Willpower drained"])
 
     def test_never_writes_over_a_folder(self):
         src = self.make_mod()
@@ -3208,6 +3260,288 @@ class Convert(unittest.TestCase):
         k["renpy"].get_filename_line = lambda: ("mods/Tweak-1.0/testtweak_00_kit.rpy", 1)
         mod = k["scmk"].register("TestTweak", version="1.0")
         self.assertEqual(mod.folder, "Tweak-1.0")
+
+    # ---- 1.0.5: the change list, the format 1 mod.json, the copy's folder --------------------------------------
+    def test_changes_listed_and_skippable(self):
+        src = self.make_mod()
+        c1, _ = scmk_convert.convert(src, write=False)
+        c2, _ = scmk_convert.convert(src, write=False)
+        self.assertEqual([ch["id"] for ch in c1.changes], [ch["id"] for ch in c2.changes])
+        ids = [ch["id"] for ch in c1.changes]
+        self.assertIn("hook-1", ids)
+        self.assertIn("setting-1", ids)
+        self.assertIn("mod.json-1", ids)
+        hook = next(ch for ch in c1.changes if ch["id"] == "hook-1")
+        self.assertTrue(hook["before"] and hook["after"] and hook["plain"] and hook["applied"])
+        self.assertNotEqual(hook["before"], hook["after"])
+        c3, dst = scmk_convert.convert(src, skip={"hook-1"})
+        text = _read(os.path.join(dst, "tweak.rpy"), "utf-8")
+        self.assertIn("    Hero.apply_status = _tweak_apply\n", text)                 # left exactly as it was
+        self.assertIn("    _tweak_keep = Hero.apply_status\n", text)
+        self.assertIn("    def _tweak_apply(self, status):\n", text)
+        self.assertFalse(next(ch for ch in c3.changes if ch["id"] == "hook-1")["applied"])
+        self.assertIn("Skipped (1)", c3.report())
+
+    def test_mod_json_format_1(self):
+        src = self.make_mod()                                   # mod.json: name, version, author; folder Tweak-1.0
+        _, dst = scmk_convert.convert(src)
+        self.assertEqual(dst, os.path.join(src + "_kit", "TestTweak"))
+        mj = json.loads(_read(os.path.join(dst, "mod.json"), "utf-8"))
+        self.assertEqual(mj, {"schema_version": 1, "id": "TestTweak", "name": "Test Tweak", "version": "1.0",
+                              "author": "someone", "game": ">=0.15", "needs": {"SCModKit": ">=0.9.20"}})
+        kit = _read(os.path.join(dst, "testtweak_00_kit.rpy"), "utf-8")
+        self.assertIn('kit=">=0.9.20"', kit)                    # the same range for kits that read only register()
+        # a version that isn't digits and dots, and needs it had, are handled
+        _write(os.path.join(src, "mod.json"),
+               b'{"name": "Test Tweak", "version": "v1.2-beta", "author": "a", "needs": {"Other": ">=1"}, "x": 5}')
+        c, dst2 = scmk_convert.convert(src, out=os.path.join(tempfile.mkdtemp(), "out"))
+        mj2 = json.loads(_read(os.path.join(dst2, "mod.json"), "utf-8"))
+        self.assertEqual(mj2["version"], "1.0.0")
+        self.assertEqual(mj2["needs"], {"Other": ">=1", "SCModKit": ">=0.9.20"})
+        self.assertEqual(mj2["x"], 5)
+        self.assertTrue(any("version" in what for _, what, _ in c.manual))
+
+    # ---- 1.0.5: persistent values the player sets become settings ------------------------------------------
+    def test_persistent_settings(self):
+        src = self.make_mod()
+        c, dst = scmk_convert.convert(src)
+        kit = _read(os.path.join(dst, "testtweak_00_kit.rpy"), "utf-8")
+        self.assertIn('page.toggle("tweak_fast"', kit)
+        self.assertIn('page.slider("tweak_level"', kit)
+        self.assertEqual([ch["kind"] for ch in c.changes].count("persistent"), 2)
+        self.assertIn('page.toggle("tweak_fast"', next(ch["after"] for ch in c.changes if ch["id"] == "persistent-1"))
+        k = load_kit()
+        self.game(k)
+        self.run_mod(dst, k)
+        rows = {i.key: i for i in k["TESTTWEAK"].page.items}
+        self.assertIs(rows["tweak_fast"].default, False)
+        self.assertTrue(rows["tweak_fast"].at_once)              # the mod reads persistent itself, each time
+        self.assertEqual(rows["tweak_level"].default, 3)
+        k["persistent"].tweak_fast = True                        # the player's value: the same persistent key
+        self.assertIs(k["TESTTWEAK"].page.get("tweak_fast"), True)
+
+    def test_persistent_written_in_play_stays(self):
+        c, _ = scmk_convert.convert(self.make_mod(), write=False)
+        converted = " ".join(ch["after"] for ch in c.changes if ch["kind"] == "persistent")
+        self.assertNotIn("tweak_wins", converted)
+        self.assertNotIn("tweak_seen", converted)
+        self.assertTrue(any("tweak_wins" in what and "while playing" in what for _, what, _ in c.manual))
+        self.assertFalse(any("tweak_fast" in what for _, what, _ in c.manual))
+
+    # ---- 1.0.5: keys and callbacks --------------------------------------------------------------------------
+    def test_keys_and_callbacks(self):
+        c, dst = scmk_convert.convert(self.make_mod())
+        kinds = [ch["kind"] for ch in c.changes]
+        self.assertEqual(kinds.count("key"), 1)                  # the lone config.keymap["tweak"] stays reported
+        self.assertEqual(kinds.count("callback"), 2)             # _tweak_strict uses abnormal: reported
+        self.assertTrue(any("_tweak_strict" in what for _, what, _ in c.manual))
+        self.assertTrue(any(what.startswith("a key") for _, what, _ in c.manual))
+        k = load_kit()
+        self.game(k)
+        k["Function"] = lambda f: ("Function", f)
+        ran = []
+        k["renpy"].run = lambda action: ran.append(action)
+        self.run_mod(dst, k)
+        key = next(x for x in k["SCMK_KEYS"] if x.full == "TestTweak.tweak_toggle")
+        self.assertEqual(key.default, "K_F9")
+        self.assertEqual(key.label, "Toggle")
+        key.action()
+        self.assertEqual(ran, [("Function", k["tweak_toggle"])])
+        self.assertEqual([type(x).__name__ for x in k["config"].underlay], ["_SCMKKeymap"])    # only the kit's own
+        self.assertNotIn("tweak_toggle", k["config"].keymap)
+        self.assertEqual(len([e for e in k["SCMK_EVERY"] if e[0].id == "TestTweak"]), 1)
+        self.assertNotIn(k["_tweak_tick"], k["config"].start_interact_callbacks)
+        self.assertNotIn(k["_tweak_seen"], k["config"].label_callbacks)
+        self.assertIn(k["_tweak_strict"], k["config"].label_callbacks)       # left as it was
+        k["scmk"].emit("label", label="map")
+        self.assertEqual(k["tweak_status"].last, "map")
+
+    # ---- 1.0.5: the mod's folder and its texts --------------------------------------------------------------
+    def test_folder_and_texts(self):
+        c, dst = scmk_convert.convert(self.make_mod())
+        text = _read(os.path.join(dst, "tweak.rpy"), "utf-8")
+        self.assertIn('TWEAK_FOLDER = testtweak_folder("TestTweak")', text)       # the copy's folder is the id
+        self.assertIn('os.path.join(config.basedir, "mods", testtweak_folder("TestTweak"), "pic.png")', text)
+        self.assertIn('renpy.notify(testtweak_t("willpower_drained", "Willpower drained"))', text)
+        self.assertIn('text testtweak_t("tweak_options", "Tweak options")', text)
+        self.assertIn('textbutton testtweak_t("fast", "Fast") action ToggleField(persistent, "tweak_fast")', text)
+        tr = json.loads(_read(os.path.join(dst, "translation", "en", "mod_TestTweak.json"), "utf-8"))
+        self.assertEqual(tr, {"fast": "Fast", "tweak_options": "Tweak options", "willpower_drained": "Willpower drained"})
+        self.assertEqual([ch["kind"] for ch in c.changes].count("folder"), 2)
+        self.assertEqual([ch["kind"] for ch in c.changes].count("text"), 3)
+        self.assertFalse(any("a path to the mods folder" in what for _, what, _ in c.manual))
+        k = load_kit()
+        self.game(k)
+        self.run_mod(dst, k)
+        k["TESTTWEAK"].folder = "Moved"
+        self.assertEqual(k["testtweak_folder"]("TestTweak"), "Moved")
+        k["TESTTWEAK"].add_text({"en": {"willpower_drained": "Drained!"}})
+        self.assertEqual(k["testtweak_t"]("willpower_drained", "Willpower drained"), "Drained!")
+
+    def test_texts_with_substitution_left(self):
+        c, dst = scmk_convert.convert(self.make_mod())
+        text = _read(os.path.join(dst, "tweak.rpy"), "utf-8")
+        for line in ('renpy.notify("Drained [amount]")', 'renpy.notify(f"x {TWEAK_COST}")', 'text "{b}Bold{/b}"'):
+            self.assertIn(line, text)
+
+    # ---- review of 1.0.5: each finding's case -------------------------------------------------------------
+    def mini(self, rpy, mod_json='{"name": "Probe", "version": "1.0", "author": "t"}', folder="Probe-1.0", extra=None):
+        src = os.path.join(tempfile.mkdtemp(), folder)
+        os.makedirs(src)
+        _write(os.path.join(src, "mod.json"), mod_json.encode("utf-8"))
+        _write(os.path.join(src, "probe.rpy"), rpy.encode("utf-8"))
+        for rel, text in (extra or {}).items():
+            os.makedirs(os.path.dirname(os.path.join(src, rel)), exist_ok=True)
+            _write(os.path.join(src, rel), text.encode("utf-8"))
+        return src
+
+    def test_folder_paths_keep_their_meaning(self):
+        # Critical 1: "mods/<folder>/..." split into "mods/" + call + "/rest" without brackets changed the meaning of
+        # f-strings, .split() and slices; Important 4: a reference it can't rewrite keeps the copy's folder name
+        src = self.mini('init python:\n'
+                        '    probe_a = f"mods/Probe-1.0/{n}.png"\n'
+                        '    probe_b = "mods/Probe-1.0/x/y.png".split("/")\n'
+                        '    probe_c = "mods/Probe-1.0/a.png"[5:]\n')
+        c, dst = scmk_convert.convert(src)
+        text = _read(os.path.join(dst, "probe.rpy"), "utf-8")
+        self.assertIn('probe_a = f"mods/Probe-1.0/{n}.png"', text)                     # left: it has a prefix
+        self.assertEqual(os.path.basename(dst), "Probe-1.0")                            # so the folder keeps its name
+        self.assertIn('probe_b = ("mods/" + probe_folder("Probe-1.0") + "/x/y.png").split("/")', text)
+        self.assertIn('probe_c = ("mods/" + probe_folder("Probe-1.0") + "/a.png")[5:]', text)
+        self.assertTrue(any("keeps the folder name" in what for _, what, _ in c.manual))
+        # an image statement naming the folder keeps it too
+        src2 = self.mini('image probe_pic = "mods/Probe-1.0/pic.png"\ninit python:\n    PROBE_DIR = "Probe-1.0"\n')
+        c2, dst2 = scmk_convert.convert(src2)
+        self.assertEqual(os.path.basename(dst2), "Probe-1.0")
+        self.assertIn('PROBE_DIR = probe_folder("Probe-1.0")', _read(os.path.join(dst2, "probe.rpy"), "utf-8"))
+
+    def test_persistent_written_in_play_by_other_means(self):
+        # Important 2: writes the line regex missed (after a "#" in a string, //=, tuple targets, SetField from code)
+        src = self.mini('default persistent.p_a = 0\ndefault persistent.p_b = 8\ndefault persistent.p_c = 0\n'
+                        'default persistent.p_e = 0\ndefault persistent.p_f = False\n'
+                        'label probe_play:\n'
+                        '    $ renpy.notify("#1 win"); persistent.p_a += 1\n'
+                        '    $ persistent.p_b //= 2\n'
+                        '    $ renpy.run(SetField(persistent, "p_e", 5))\n'
+                        '    return\n'
+                        'init python:\n'
+                        '    def probe_set():\n'
+                        '        persistent.p_c, probe_other = 1, 2\n'
+                        'screen probe_prefs():\n'
+                        '    textbutton "F" action ToggleField(persistent, "p_f")\n')
+        c, _ = scmk_convert.convert(src, write=False)
+        rows = " ".join(ch["after"] for ch in c.changes if ch["kind"] == "persistent")
+        for name in ("p_a", "p_b", "p_c", "p_e"):
+            self.assertNotIn('"{}"'.format(name), rows)
+        self.assertIn('"p_f"', rows)
+
+    def test_mod_json_without_author_stays_as_it_was(self):
+        # Important 3: format 1 needs an author, else the kit ignores the whole mod.json
+        src = self.mini("init python:\n    probe_x = 1\n", mod_json='{"name": "Probe", "version": "1.0"}')
+        c, dst = scmk_convert.convert(src)
+        self.assertEqual(json.loads(_read(os.path.join(dst, "mod.json"), "utf-8")), {"name": "Probe", "version": "1.0"})
+        self.assertFalse(any(ch["kind"] == "mod.json" and ch["applied"] for ch in c.changes))
+        self.assertTrue(any("author" in what and "format 1" in what for _, what, _ in c.manual))
+
+    def test_only_lines_with_one_statement(self):
+        # Important 5: a key or callback sharing its line with another statement isn't converted (the other
+        # statement would be lost with the kit, or the line wouldn't parse)
+        src = self.mini('init python:\n'
+                        '    def probe_tick():\n        pass\n'
+                        '    probe_x = 1; config.start_interact_callbacks.append(probe_tick)\n'
+                        '    if True: config.after_load_callbacks.append(probe_tick)\n'
+                        '    config.keymap["probe_tog"] = ["K_F9"]; probe_y = 2\n'
+                        '    config.underlay.append(renpy.Keymap(probe_tog=Function(probe_tick)))\n')
+        c, dst = scmk_convert.convert(src)
+        kinds = [ch["kind"] for ch in c.changes]
+        self.assertNotIn("callback", kinds)
+        self.assertNotIn("key", kinds)
+        self.assertIn('    config.keymap["probe_tog"] = ["K_F9"]; probe_y = 2\n', _read(os.path.join(dst, "probe.rpy"), "utf-8"))
+
+    def test_keys_and_callbacks_used_elsewhere_left(self):
+        # Important 6: removed later, named by a screen's key statement, or several keys: left as it is, reported
+        src = self.mini('init python:\n'
+                        '    def probe_tick():\n        pass\n'
+                        '    config.start_interact_callbacks.append(probe_tick)\n'
+                        '    def probe_stop():\n        config.start_interact_callbacks.remove(probe_tick)\n'
+                        '    config.keymap["probe_tog"] = ["K_F9"]\n'
+                        '    config.underlay.append(renpy.Keymap(probe_tog=Function(probe_tick)))\n'
+                        '    config.keymap["probe_two"] = ["K_F7", "shift_K_F7"]\n'
+                        '    config.underlay.append(renpy.Keymap(probe_two=Function(probe_tick)))\n'
+                        'screen probe_s():\n    key "probe_tog" action Function(probe_tick)\n')
+        c, _ = scmk_convert.convert(src, write=False)
+        kinds = [ch["kind"] for ch in c.changes]
+        self.assertNotIn("callback", kinds)
+        self.assertNotIn("key", kinds)
+
+    def test_blocks_before_the_kit_left(self):
+        # Important 7: a block that runs before <prefix>_00_kit.rpy (init -899 and earlier, python early) can't call
+        # its helpers
+        src = self.mini('init -950 python:\n'
+                        '    PROBE_DIR = "Probe-1.0"\n'
+                        '    def probe_tick():\n        renpy.notify("Hi there")\n'
+                        '    config.start_interact_callbacks.append(probe_tick)\n'
+                        'init -899 python:\n    PROBE_COST = 3\n'
+                        'python early:\n    PROBE_EARLY = 2\n')
+        c, _ = scmk_convert.convert(src, write=False)
+        self.assertEqual([ch["kind"] for ch in c.changes if ch["kind"] != "mod.json"], [])
+        self.assertTrue(any("before the kit" in what for _, what, _ in c.manual))
+
+    def test_converted_copy_refused_under_another_id(self):
+        # Important 8: a copy (or a mod already on the kit) converted again with another id or prefix
+        src = self.make_mod()
+        _, dst = scmk_convert.convert(src)
+        for kw in ({"mod_id": "Other"}, {"prefix": "other"}):
+            with self.assertRaises(ValueError) as e:
+                scmk_convert.convert(dst, out=os.path.join(tempfile.mkdtemp(), "again"), **kw)
+            self.assertIn("already on the kit", str(e.exception))
+
+    def test_text_keys_stay_apart_after_a_skip(self):
+        # Minor 9 graded Important: a skipped text's key went to another text
+        src = self.mini('screen probe_s():\n    text "Go now"\n    text "Go, now!"\n    text "Go now"\n')
+        c, dst = scmk_convert.convert(src, skip={"text-1"})
+        tr = json.loads(_read(os.path.join(dst, "translation", "en", "mod_Probe.json"), "utf-8"))
+        used = re.findall(r'probe_t\("(\w+)", "([^"]*)"\)', _read(os.path.join(dst, "probe.rpy"), "utf-8"))
+        self.assertEqual(len(used), 2)
+        for key, text in used:
+            self.assertEqual(tr[key], text)                  # each line's key gives that line's text
+
+    def test_mod_translation_file_merged(self):
+        # Minor 11 graded Important: the mod's own translation/en/mod_<id>.json was overwritten
+        src = self.mini('screen probe_s():\n    text "Hello there"\n',
+                        extra={"translation/en/mod_Probe.json": '{"hello_there": "Theirs", "kept": "Kept"}'})
+        _, dst = scmk_convert.convert(src)
+        tr = json.loads(_read(os.path.join(dst, "translation", "en", "mod_Probe.json"), "utf-8"))
+        self.assertEqual(tr["hello_there"], "Theirs")
+        self.assertEqual(tr["kept"], "Kept")
+        self.assertEqual(tr["hello_there_2"], "Hello there")
+        self.assertIn('text probe_t("hello_there_2", "Hello there")', _read(os.path.join(dst, "probe.rpy"), "utf-8"))
+
+    def test_nothing_converted_inside_loops(self):
+        # Minor 12 graded Important: a lambda made in a loop calls the loop's last function
+        src = self.mini('init python:\n'
+                        '    def probe_a():\n        pass\n'
+                        '    def probe_b():\n        pass\n'
+                        '    for probe_f in (probe_a, probe_b):\n'
+                        '        config.after_load_callbacks.append(probe_f)\n')
+        c, _ = scmk_convert.convert(src, write=False)
+        self.assertNotIn("callback", [ch["kind"] for ch in c.changes])
+
+    def test_summary_counts_every_kind(self):
+        # Task 5's game check: the command line said "0 setting(s)" for a mod whose changes were all of the new kinds
+        c, _ = scmk_convert.convert(self.make_mod(), write=False)
+        s = scmk_convert.summary(c)
+        self.assertTrue(s.startswith("{} change(s): ".format(len([ch for ch in c.changes if ch["applied"]]))), s)
+        for words in ("2 hook(s)", "3 setting(s)", "2 persistent setting(s)", "1 key(s)", "2 callback(s)",
+                      "2 folder name(s)", "3 text(s)", "mod.json", "to do by hand"):
+            self.assertIn(words, s)
+
+    def test_already_converted_refused(self):
+        src = self.make_mod()
+        _, dst = scmk_convert.convert(src)
+        with self.assertRaises(ValueError) as e:
+            scmk_convert.convert(dst, out=os.path.join(tempfile.mkdtemp(), "again"))
+        self.assertIn("already uses the name", str(e.exception))
 
     def test_leaves_what_it_cannot_read(self):
         src = self.make_mod()

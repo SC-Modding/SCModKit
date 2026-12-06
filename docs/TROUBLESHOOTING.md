@@ -83,6 +83,9 @@ Don't store objects of your own classes on `hero`, `game` or other saved objects
 ## A player's save says "Mods changed"
 Since 0.9.23 every save records the mods that were on ([A save's mods](code/SAVE_RECORD.md)). The mark means one of them isn't installed now, is switched off, or is older now; loading it lists which, with Load anyway and Cancel. If your mod is the one named, the player removed or downgraded it: Load anyway loads the save as it is. Your mod's `mod.json` `"id"` is how it's known across folder names, so keep it the same between versions.
 
+## A converted mod's texts stay in English in another language
+Since 0.9.25 the converter puts your mod's plain texts in `translation/en/mod_<id>.json` in the copy ([Moving your mod onto the kit](code/CONVERT.md)), and a translation goes in `translation/<lang>/mod_<id>.json` with the same keys. The game reads the other languages only when the `en` file is there too, with the same name: keep it next to your mod, and if you change your mod's id, rename both. A text missing from a language shows in English, never as its key.
+
 ## Switching a mod set didn't change the mods
 Since 0.9.24 the kit switches a set through the game's own apply (or SCModStore's, which replaces it), so the game's
 checks, or the store's, run first. When they refuse, the game doesn't restart, the kit puts the set's settings back and

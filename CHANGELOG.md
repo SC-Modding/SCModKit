@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.25 (2026-12-07, no download)
+The third step toward 1.0: the converter does more.
+
+**For modders**
+- `tools/scmk_convert.py` now converts, where it's safe, what it only reported before:
+  - persistent values the player sets (a plain default, only your screens change it) become rows on your options page
+    with the same key, so the player's value and your code stay as they are; values your code writes are reported as
+    data;
+  - a key made of a `config.keymap` entry and a `renpy.Keymap` in the underlay becomes a kit key (`MOD.key`);
+  - `start_interact_callbacks`, `after_load_callbacks` and `label_callbacks` (when `abnormal` is unused) become
+    `MOD.every_interaction`, `MOD.on("game_load")`, `MOD.on("label")`;
+  - your mod's folder name in code works under any folder name (`<prefix>_folder`);
+  - plain texts (`renpy.notify`, `text` and `textbutton` in your screens) go through the kit's texts, with
+    `translation/en/mod_<id>.json` in the copy.
+- Without the kit, the copy still runs its own keys, callbacks, values and texts.
+- The copy gets a format 1 `mod.json` (id, version, game, needs with SC Mod Kit) when its `mod.json` has an author, and
+  its folder is named after the id unless a line it can't rewrite names the old folder.
+- It leaves alone what it can't convert safely, and reports it: blocks that run before its own file, lines with more
+  than one statement, loops, keys and callbacks used elsewhere, paths with a prefix (`f"..."`), and mods already on the
+  kit; a mod's own `translation/en/mod_<id>.json` is kept and added to.
+- Every change has an id in the report; tools can leave chosen ones out (`convert(..., skip=...)`), which SC Mod
+  Studio's Convert will use.
+- The command line's summary counts every kind of change.
+- Tried on the mods in `others\` (read only): see Moving your mod onto the kit for what still needs a hand.
+- Docs: Moving your mod onto the kit, Troubleshooting.
+- Tests: 374.
+
 ## 0.9.24 (2026-12-06, no download)
 The second step toward 1.0: mod sets.
 

@@ -6,7 +6,9 @@ Already have a mod that works without the kit? `tools/scmk_convert.py` makes a c
 python -I tools/scmk_convert.py C:\mods\MyOldMod
 ```
 
-It writes the copy to `C:\mods\MyOldMod_kit\MyOldMod`, and `CONVERT_REPORT.txt` next to it, which lists every change and what is left for you. Line numbers in the report are the copy's. Want to see the report first? Add `--report-only`: nothing is written. Without the command line: SC Mod Studio's **Convert** does the same, with a Preview button ([SC Mod Studio](../nocode/MOD_STUDIO.md#convert-a-mod)).
+It writes the copy to `C:\mods\MyOldMod_kit\<id>`, and `CONVERT_REPORT.txt` next to it, which lists every change (each with an id like `hook-1`) and what is left for you. Line numbers in the report are the copy's. The copy's folder is named after your mod's id, so its `mod.json` id and its folder match, as SC Mod Kit and SCModStore expect. When a line the converter can't rewrite names your old folder (an `image` statement, a screen, an f-string), the copy keeps the old folder name so that line still works, and the report lists those lines.
+
+The converter leaves alone any `init python` block that runs before its own file (`init -899` or earlier, `python early`): its helpers don't exist yet there. The report lists such blocks. A mod that already registers with the kit (`scmk.register`) is refused: there's nothing to convert. Want to see the report first? Add `--report-only`: nothing is written. Without the command line: SC Mod Studio's **Convert** does the same, with a Preview button ([SC Mod Studio](../nocode/MOD_STUDIO.md#convert-a-mod)).
 
 | Option | What it does |
 |---|---|
@@ -64,22 +66,99 @@ become rows on your mod's options page (Modifications > your mod > Options): sli
 
 The converter guesses each row's label and range. Check them in `<prefix>_00_kit.rpy`, and change them freely.
 
-**A new file, `<prefix>_00_kit.rpy`.** It registers your mod with the kit (name, version and author from `mod.json`) and holds the options page. Without the kit, the mod still loads with your own values, and its hooks stay off. The player gets one notice: install SC Mod Kit.
+**Persistent values the player sets become settings too.** A value with a plain default that only your own screens change:
+
+```renpy
+default persistent.tweak_fast = False
+
+screen tweak_prefs():
+    textbutton "Fast" action ToggleField(persistent, "tweak_fast")
+```
+
+gets a switch on your options page with the same key, `page.toggle("tweak_fast", "Fast", default=False, at_once=True)`. The player's value stays where it was, and your code that reads `persistent.tweak_fast` works as before. A value your code writes while playing (`$ persistent.tweak_wins += 1`) is data, not a setting: the report lists it, with why.
+
+**Keys become kit keys.** The usual pair:
+
+```python
+config.keymap["tweak_toggle"] = ["K_F9"]
+config.underlay.append(renpy.Keymap(tweak_toggle=Function(tweak_toggle)))
+```
+
+becomes:
+
+```python
+if not TESTTWEAK_KIT: config.keymap["tweak_toggle"] = ["K_F9"]
+TESTTWEAK.key("tweak_toggle", "K_F9", lambda: renpy.run(Function(tweak_toggle)), label="Toggle") if TESTTWEAK_KIT else config.underlay.append(renpy.Keymap(tweak_toggle=Function(tweak_toggle)))
+```
+
+With the kit, the key is on the kit's Keys page: the player can change it, and two mods never take the same key. Without the kit, it works as before. A pair with several keys, or whose name is used anywhere else (a screen's `key "tweak_toggle"` statement needs the keymap entry), is left as it is and reported. So is a line holding more than one statement, and anything inside a `for` or `while` loop.
+
+**Ren'Py callbacks become kit events** where the kit uses the same list, so they run at the same moment:
+
+| Your line | With the kit |
+|---|---|
+| `config.start_interact_callbacks.append(f)` | `MOD.every_interaction(f)` |
+| `config.after_load_callbacks.append(f)` | `MOD.on("game_load", lambda e: f())` |
+| `config.label_callbacks.append(f)` | `MOD.on("label", lambda e: f(e.label, False))`, only when `f` never uses its second argument (`abnormal`, which the kit's event doesn't give) |
+
+An error in one then switches off only that one, with a notice. Without the kit, the line runs as before. A callback your code also handles through that list elsewhere (`config.start_interact_callbacks.remove(f)`) is left as it is.
+
+**Your mod's folder name works under any name.** Players often unzip a mod into another folder (a download named `MyMod-main`). A constant or a path naming your folder:
+
+```python
+TWEAK_FOLDER = "Tweak-1.0"
+tweak_pic = os.path.join(config.basedir, "mods", "Tweak-1.0", "pic.png")
+```
+
+becomes `testtweak_folder("TestTweak")`: the folder the player put the mod in (`MOD.folder`), or the copy's own folder without the kit. A path written as one literal, `"mods/Tweak-1.0/pic.png"`, becomes `("mods/" + testtweak_folder("TestTweak") + "/pic.png")`, in brackets so a `.split()` or a slice after it still works on the whole path. Literals with a prefix (`f"..."`, `r"..."`) are left as they are.
+
+**Plain texts become translatable.** `renpy.notify("Willpower drained")` in your Python, and `text "..."` / `textbutton "..."` lines in your screens, become `testtweak_t("willpower_drained", "Willpower drained")`. The copy gets `translation/en/mod_<id>.json` with every one of them:
+
+```json
+{
+  "fast": "Fast",
+  "tweak_options": "Tweak options",
+  "willpower_drained": "Willpower drained"
+}
+```
+
+If your mod already has that file, its texts stay and the new keys are added beside them (a new key never takes one of yours). A translator adds `translation/ru/mod_<id>.json` with the same keys, and the player sees them in Russian. Keep the `en` file with your mod: the game reads the other languages only when it's there. Texts with `[` `]`, `{` `}`, `%` or `\`, f-strings and say statements (dialogue, which the game's own translation handles) are left as they are.
+
+**`mod.json` becomes format 1**, the one SC Mod Kit and SCModStore both read:
+
+```json
+{
+  "schema_version": 1,
+  "id": "TestTweak",
+  "name": "Test Tweak",
+  "version": "1.0",
+  "author": "someone",
+  "game": ">=0.15",
+  "needs": {"SCModKit": ">=0.9.20"}
+}
+```
+
+Fields it doesn't know are kept, and needs you had stay. A version that isn't digits and dots (`v1.2-beta`) becomes `1.0.0`, and the report says to set yours. Format 1 needs an author: without one in your `mod.json`, the copy keeps your `mod.json` as it was (a format 1 file without an author would be ignored), and the report says to add one and run the converter again.
+
+**A new file, `<prefix>_00_kit.rpy`.** It registers your mod with the kit (name, version and author from `mod.json`) and holds the options page, and the small helpers `<prefix>_folder` and `<prefix>_t` when the copy uses them. Without the kit, the mod still loads with your own values, keys, callbacks and texts; its hooks and its options page stay off. The player gets one notice: install SC Mod Kit.
 
 ## What it only reports
 These need a decision from you. The report says where each one is and how to do it with the kit:
 
-- **`persistent.` values:** a setting on the options page (`MOD.get`), or save data (`MOD.save_get` / `MOD.save_set`, never breaks a save when your mod is removed).
-- **Keys** (`config.keymap`, `renpy.Keymap`): `MOD.key`. The player can change them, and two mods never take the same key.
-- **Ren'Py callbacks** (`config.*_callbacks`): `MOD.every_interaction`, or an [event](EVENTS.md).
-- **Paths to the mods folder:** `MOD.asset`, `MOD.image`, `MOD.loadable`. They find your files wherever the player put the mod.
+- **`persistent.` values your code writes while playing:** save data (`MOD.save_get` / `MOD.save_set`, never breaks a save when your mod is removed) if it belongs to one playthrough, or keep it persistent if it belongs to every playthrough.
+- **Keys of other shapes** (a lone `config.keymap` entry, a screen's `key` statement): `MOD.key`.
+- **Other Ren'Py callbacks** (`interact_callbacks`, `periodic_callbacks`, `start_callbacks`, a label callback that uses `abnormal`): `MOD.every_interaction`, or an [event](EVENTS.md).
+- **Other paths to the mods folder** (a search over `mods`, `open()` on a file): `MOD.asset`, `MOD.image`, `MOD.loadable`, `MOD.read`. Moving your files under `assets/<id>/` and reading them through the game is a change of how they're opened, so it's yours to make.
 - **Texts through `Translate.get_value`:** `MOD.add_text` and `MOD.text` for your own texts, `MOD.game_texts` for texts the game looks up.
 - **Compiled scripts without their `.rpy`:** they can't be converted.
 
-## Then
-1. Read the changes in the copy: search for `scmk_convert`, `.wrap(` and `_setting(`.
-2. Put the copy in the game's `mods` folder instead of the old one. Tick SC Mod Kit and your mod, Apply and Restart. Open your mod's Options and test what it does.
-3. Do what the report lists, as much as you like. Each item is optional, the mod runs without them.
-4. Raise the version in `mod.json`, and say in your post that it needs SC Mod Kit.
+## For tools
+`scmk_convert.convert(folder, out=None, mod_id=None, prefix=None, write=True, skip=None)` returns the converter and the copy's folder. `c.changes` lists every change: `id`, `kind` (`hook`, `setting`, `persistent`, `key`, `callback`, `folder`, `text`, `mod.json`), `where`, `plain`, `before`, `after`, `applied`. The ids are the same between a preview (`write=False`) and a write, so `skip={"hook-1", ...}` leaves exactly those as they were. A change's `where` is `(file, [line indexes])` in your original file, counted from 0, while the report shows the copy's line numbers, counted from 1. SC Mod Studio's Convert uses this.
 
-The converter reads your init python blocks with Python's own parser, and checks the converted blocks still parse before it writes anything. It can't test what your mod does: that's step 2.
+## Then
+1. Read the changes in the copy: the report lists each one, and in the code search for `scmk_convert`, `.wrap(`, `_setting(`, `.key(`, `_folder(` and `_t(`.
+2. Put the copy in the game's `mods` folder instead of the old one (its folder may have a new name: remove the old folder). Tick SC Mod Kit and your mod, Apply and Restart. Open your mod's Options and the kit's Keys page, and test what it does.
+3. Do what the report lists, as much as you like. Each item is optional, the mod runs without them.
+4. Raise the version in `mod.json` (it already says it needs SC Mod Kit), and say so in your post.
+
+The converter reads your init python blocks with Python's own parser, and checks the converted blocks still parse before it writes anything. The `text` and `textbutton` lines it changes in your screens aren't Python, so the game checks those when it starts. It can't test what your mod does: that's step 2.
