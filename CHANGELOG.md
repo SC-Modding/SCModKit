@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.26 (2026-12-07, no download)
+The fourth step toward 1.0: the guided Convert, tutorial 11 and its video.
+
+**For modders**
+- SC Mod Studio 0.7.0: Convert in three steps. Preview lists each change by kind in plain words, with a tick and its
+  code before and after (the changed lines marked); "Left for you" lists what's left by hand, each with a How link to
+  its page of the docs. Make the copy keeps the unticked changes as they were. Try it in the game puts the copy in the
+  chosen game, switches it and SC Mod Kit on, and switches the old mod off there (never deleting it).
+- The converter names a docs page for each thing left by hand (`manual_items`).
+- Tutorial 11, "Move your mod onto the kit": Catch Breath, a mod written the old way for it, converted change by change
+  and tried in the game, with the copy to compare; its video is in the release posts.
+- Docs: SC Mod Studio's Convert, Moving your mod onto the kit, the tutorials list, Start here.
+- Tests: 376 (kit), 111 (Studio sidecar), 78 (Studio window), Rust (core, app and its self-test).
+
 ## 0.9.25 (2026-12-07, no download)
 The third step toward 1.0: the converter does more.
 

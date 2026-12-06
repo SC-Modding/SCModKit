@@ -384,10 +384,33 @@
     studio.push("info", `Machine translation done: ${names.join(", ") || "nothing new"}. Read it, or ask a player who knows the language to correct it.`);
   }
 
-  async function convert(src: string, out: string, modId: string, write: boolean) {
-    const r = await api.convertRun(src, out, modId, write);
+  async function convert(src: string, out: string, modId: string, write: boolean, skip: string[]) {
+    const r = await api.convertRun(src, out, modId, write, skip);
     if (r.ok && r.value.said) studio.push("ok", r.value.said);
     return r as { ok: true; value: Converted } | { ok: false; error: string };
+  }
+
+  // Try it on a converted copy: into the chosen game's mods folder, the original switched off there (never deleted)
+  async function tryCopy(copy: string, original: string, originalName: string): Promise<string | null> {
+    if (!gameProfile) return null;
+    if (!(await ask(`Copy the converted ${copy.split(/[\\/]/).pop()} into\n${gameProfile.folder}\\mods,\n` +
+                    `switch it on, and start the game?\n\nThe old mod (${originalName}, or a mod there with the same ` +
+                    `name or id) is switched off there, never deleted. If the game already has your original under ` +
+                    `the copy's folder name, nothing is changed and you're told.`,
+                    { title: "Try it in the game", kind: "info" }))) return null;
+    const r = await api.convertTry(copy, original, game);
+    if (!r.ok) {
+      studio.push("error", r.error);
+      return null;
+    }
+    const line = `Done: ${r.value.said.join("; ")}. The game starts: open Modifications > your mod > Options, and the kit's Keys page.`;
+    studio.push("ok", line);
+    return line;
+  }
+
+  async function openDoc(rel: string) {
+    const r = await api.openDoc(rel);
+    if (!r.ok) studio.push("error", r.error);
   }
 
   // ---- the game index (the names of the game's numbers and pictures) ---------------------------------------------
@@ -443,7 +466,7 @@
         <TranslateSection status={tStatus} hasMod={!!$project} gameName={gameProfile?.name ?? null} busy={tBusy}
                           bar={tBar} line={tLine} ondownload={downloadModels} ontranslate={translate} />
       {:else if current.id === "convert"}
-        <ConvertSection onrun={convert} />
+        <ConvertSection onrun={convert} ontry={tryCopy} ondoc={openDoc} gameName={gameProfile?.name ?? null} />
       {:else if current.id === "rigs"}
         <RigSection {api} {game} push={studio.push} />
       {:else}

@@ -163,3 +163,48 @@ pub fn try_in_game(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project, prof
     start(&game.exe, &game.folder).map_err(|e| StudioError { message: format!("the game couldn't start: {}", e) })?;
     Ok(strings(&r["said"]))
 }
+
+/// A converted copy Try it may put in a game: a folder with its mod.json, outside every game folder.
+pub fn check_copy(copy: &Path, profiles: &[Profile]) -> Result<(), StudioError> {
+    if !copy.join("mod.json").is_file() {
+        return Err(StudioError { message: format!("There's no converted copy at {}: make the copy first.", copy.display()) });
+    }
+    if inside_game(copy, profiles) {
+        return Err(StudioError {
+            message: format!("{} is inside a game folder: the copy is made elsewhere, and Try it puts it in the game.", copy.display()),
+        });
+    }
+    Ok(())
+}
+
+/// Try it on a converted copy: the copy into the game's mods folder (the original mod switched off there, never
+/// deleted), then the game started with `start(exe, folder)`. What happened, in words, and the folders switched off.
+pub fn try_copy_in_game(sc: &mut Sidecar, profiles: &[Profile], copy: &Path, original: &Path, profile_id: &str,
+                        start: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>) -> Result<Value, StudioError> {
+    check_copy(copy, profiles)?;
+    let game = profiles
+        .iter()
+        .find(|g| g.id == profile_id)
+        .ok_or_else(|| StudioError { message: format!("no game {}: add the game first", profile_id) })?
+        .clone();
+    let r = sc.call("convert.install", json!({"folder": copy, "original": original, "game": game.folder}), LONG_IDLE)?;
+    start(&game.exe, &game.folder).map_err(|e| StudioError { message: format!("the game couldn't start: {}", e) })?;
+    Ok(json!({"said": strings(&r["said"]), "off": strings(&r["off"])}))
+}
+
+/// A page of the kit's own docs by its path in the download ("docs/code/CONVERT.md"): the file, only when it is a
+/// .md under `docs` (the folder given), found there.
+pub fn resolve_doc(docs: &Path, rel: &str) -> Result<PathBuf, StudioError> {
+    let bad = || StudioError { message: format!("{} isn't a page of the kit's docs", rel) };
+    let rest = rel.replace('\\', "/");
+    let rest = rest.strip_prefix("docs/").ok_or_else(bad)?;
+    if !rest.ends_with(".md") || rest.split('/').any(|p| p.is_empty() || p == "." || p == ".." || p.contains(':')) {
+        return Err(bad());
+    }
+    let base = docs.canonicalize().map_err(|_| StudioError { message: "the kit's docs folder isn't there".into() })?;
+    let file = base.join(rest).canonicalize().map_err(|_| bad())?;
+    if !file.starts_with(&base) || !file.is_file() {
+        return Err(bad());
+    }
+    Ok(file)
+}

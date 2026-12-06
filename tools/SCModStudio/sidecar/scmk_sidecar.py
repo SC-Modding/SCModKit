@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scmk_maker_core as core  # noqa: E402
 import scmk_maker_forms as forms  # noqa: E402
 
-VERSION = "0.6.4"
+VERSION = "0.7.0"
 TEMPLATES = [("NoCodeRules", "Rules: when something happens, change the heroine's numbers"),
              ("NoCodeBalance", "Numbers: give some of the game's numbers new values"),
              ("NoCodePictures", "Pictures: a picture pack with an on/off switch")]
@@ -247,25 +247,119 @@ def m_convert_run(params, emit):
     import scmk_convert
     src = _str(params, "src").strip()
     out, mod_id, write = (params.get("out") or "").strip(), (params.get("mod_id") or "").strip(), bool(params.get("write"))
+    skip = params.get("skip") or []
+    if not isinstance(skip, list) or not all(isinstance(x, str) for x in skip):
+        raise KeyError("skip")
     if not src or not os.path.isdir(src):
         raise Failed("Choose the mod's folder first.")
     try:
-        c, dst = scmk_convert.convert(src, out=out or None, mod_id=mod_id or None, write=write)
+        c, dst = scmk_convert.convert(src, out=out or None, mod_id=mod_id or None, write=write, skip=set(skip))
     except ValueError as e:
-        raise Failed("Not converted: {}".format(e))
+        # the converter speaks of --out; here the field is "Put the copy in"
+        raise Failed("Not converted: {}".format(str(e).replace(
+            "(give another --out)", "(choose another place in Put the copy in, or remove the old copy)")))
     except Exception as e:
         raise Failed("The converter stopped on this mod: {}: {}".format(type(e).__name__, e))
+    changes = c.public_changes()
+    for ch in changes:
+        ch["where"] = c._where(ch["where"])           # the copy's file:line, as the report shows it
+    manual = c.manual_items()
     res = {"report": c.report(), "mod_id": c.mod_id, "converted": len(c.converted), "settings": len(c.settings),
-           "manual": len(c.manual), "dst": dst}
+           "manual": manual, "manual_count": len(manual), "changes": changes, "dst": dst}
     if not write:
         res.update(shown="PREVIEW: nothing written yet. Convert makes the copy.\n\n" + c.report(), said=None)
     else:
         res.update(shown="Made the copy: {}\nThe report is next to it: {}\n\n{}".format(
             dst, os.path.join(os.path.dirname(dst), "CONVERT_REPORT.txt"), c.report()),
-            said="Converted {}: {} hook(s), {} setting(s), {} thing(s) to do by hand. The copy is in {}. Put it in "
-                 "the game's mods folder instead of the old one, with SC Mod Kit, and test it.".format(
-                     c.mod_id, len(c.converted), len(c.settings), len(c.manual), dst))
+            said="Converted {}: {}. The copy is in {}. Try it in the game, or put it in the game's mods folder "
+                 "instead of the old one, with SC Mod Kit.".format(c.mod_id, scmk_convert.summary(c), dst))
     return res
+
+
+def _mod_json_meta(folder):
+    # a folder's mod.json as a dict ({} when there's none or it can't be read)
+    try:
+        with open(os.path.join(folder, "mod.json"), encoding="utf-8-sig") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _same_path(a, b):
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _converter_copy(folder):
+    # a folder the converter made: its <prefix>_00_kit.rpy carries the converter's header
+    try:
+        for n in os.listdir(folder):
+            if n.endswith("_00_kit.rpy"):
+                with open(os.path.join(folder, n), encoding="utf-8", errors="replace") as f:
+                    if "made by SC Mod Kit's scmk_convert.py" in f.read(600):
+                        return True
+    except OSError:
+        pass
+    return False
+
+
+def m_convert_install(params, emit):
+    # Try it on a converted copy: the copy into the game (as Try it), and the old mod switched off there, never
+    # deleted (the original's folder name, or a mod whose mod.json id or name is the copy's). Never replaces a folder
+    # that isn't an earlier copy: the user's original may sit there under the copy's name (any case).
+    folder, original, game = _str(params, "folder"), _str(params, "original"), _str(params, "game")
+    if not os.path.isfile(os.path.join(folder, "mod.json")):
+        raise Failed("There's no converted copy at {} (no mod.json): make the copy first.".format(folder))
+    g, f = os.path.normcase(os.path.realpath(game)), os.path.normcase(os.path.realpath(folder))
+    try:
+        if os.path.commonpath([f, g]) == g:
+            raise Failed("The copy is inside the game's folder: make it somewhere else.")
+    except ValueError:
+        pass                                            # other drives: not inside
+    copy_name = os.path.basename(os.path.abspath(folder).rstrip("\\/"))
+    mods = os.path.join(game, "mods")
+    names = sorted(os.listdir(mods)) if os.path.isdir(mods) else []
+    for name in names:
+        path = os.path.join(mods, name)
+        if os.path.normcase(name) == os.path.normcase(copy_name) and os.path.isdir(path):
+            if _same_path(path, original) or not _converter_copy(path):
+                raise Failed("{} is already in the game's mods folder and isn't a copy the converter made (it may be "
+                             "your original mod): nothing was changed. Rename that folder there, or make the copy "
+                             "with another id.".format(path))
+    try:
+        said = core.install(folder, game)
+    except Exception as e:
+        raise Failed(str(e))
+    meta = _mod_json_meta(folder)
+    old_name = os.path.normcase(os.path.basename(os.path.abspath(original).rstrip("\\/")))
+    off, why = [], {}
+    for name in sorted(os.listdir(mods)):
+        path = os.path.join(mods, name)
+        if os.path.normcase(name) == os.path.normcase(copy_name) or not os.path.isdir(path):
+            continue
+        other = _mod_json_meta(path)
+        if os.path.normcase(name) == old_name:
+            off.append(name)
+            why[name] = "the old mod's folder"
+        elif ((other.get("id") and other.get("id") == meta.get("id", copy_name))
+              or (other.get("name") and other.get("name") == meta.get("name"))):
+            off.append(name)
+            why[name] = "the same mod name or id as the copy"
+    enabled_path = os.path.join(mods, "enabled.json")
+    try:
+        enabled = json.loads(core._read(enabled_path))
+        if not isinstance(enabled, list):
+            enabled = []
+    except Exception:
+        enabled = []
+    # what stays on: not the old mod, and the copy once (a name differing only in case is the same folder)
+    now = [n for n in enabled if n not in off
+           and (n == copy_name or os.path.normcase(n) != os.path.normcase(copy_name))]
+    off = [n for n in off if n in enabled]
+    if now != enabled:
+        core._write(enabled_path, json.dumps(sorted(now), ensure_ascii=False, indent=2))
+    said += ["switched {} off ({}; still in the mods folder)".format(n, why[n]) for n in off]
+    return {"said": said, "off": off, "exe": core.game_exe(game)}
 
 
 # ---- machine translation (tools/scmk_translate.py, offline) -----------------------------------------------------
@@ -447,6 +541,7 @@ METHODS = {"ping": m_ping, "templates": m_templates, "mod.new": m_mod_new, "mod.
            "json.use": m_json_use, "form.spec": m_form_spec, "form.apply": m_form_apply,
            "list.remove": m_list_remove, "list.move": m_list_move, "picture.take": m_picture_take,
            "mod.install": m_mod_install, "mod.zip": m_mod_zip, "convert.run": m_convert_run,
+           "convert.install": m_convert_install,
            "translate.status": m_translate_status, "translate.download": m_translate_download,
            "translate.run": m_translate_run, "rig.open": m_rig_open, "rig.new": m_rig_new, "rig.save": m_rig_save,
            "rig.check": m_rig_check, "rig.preview": m_rig_preview,

@@ -2277,7 +2277,9 @@ class Reference(unittest.TestCase):
         t10 = _read(os.path.join(REPO, "docs", "tutorials", "10_RIG_A_GAME_SCENE.md"), "utf-8")
         self.assertNotIn("without this line the scene would start from that one", t10)
         readme = _read(os.path.join(REPO, "README.md"), "utf-8")
-        self.assertIn("videos for tutorials 7 to 10 (in the release posts)", readme)
+        # 1.0.6: tutorial 11 and its video
+        self.assertIn("videos for tutorials 7 to 11 (in the release posts)", readme)
+        self.assertIn("[Tutorials](docs/tutorials/README.md): eleven,", readme)
         # 0.9.23's review: the default animation as the kit now picks it (the first; without a clock, the first with
         # a length), in RIG_FORMAT and the api note the reference is made from
         row = [line for line in fmt.splitlines() if line.startswith('| `"anim"` | the skeleton')][0]
@@ -3526,6 +3528,28 @@ class Convert(unittest.TestCase):
                         '        config.after_load_callbacks.append(probe_f)\n')
         c, _ = scmk_convert.convert(src, write=False)
         self.assertNotIn("callback", [ch["kind"] for ch in c.changes])
+
+    def test_copy_never_inside_the_mod(self):
+        # review of 1.0.6, Important 2: "Put the copy in" inside the mod's own folder wrote the copy into the original
+        src = self.make_mod()
+        before = sorted(os.listdir(src))
+        for out in (os.path.join(src, "kitcopy"), src):
+            with self.assertRaises(ValueError) as e:
+                scmk_convert.convert(src, out=out)
+            self.assertIn("inside the mod", str(e.exception))
+        self.assertEqual(sorted(os.listdir(src)), before)
+
+    def test_manual_items_link_their_docs(self):
+        # 1.0.6: each "do by hand" item with the docs page it points at, for SC Mod Studio's How buttons
+        c, _ = scmk_convert.convert(self.make_mod(), write=False)
+        items = c.manual_items()
+        self.assertEqual(len(items), len(c.manual))
+        cb = next(i for i in items if "_tweak_strict" in i["what"])
+        self.assertEqual(cb["doc"], "docs/code/EVENTS.md")           # the callbacks' how names EVENTS.md
+        key = next(i for i in items if i["what"].startswith("a key"))
+        self.assertEqual(key["doc"], "docs/code/CONVERT.md")         # names none: the converter's page
+        self.assertTrue(all(i["doc"].startswith("docs/") and i["doc"].endswith(".md") for i in items))
+        self.assertTrue(all(isinstance(i["where"], str) and i["what"] and i["how"] for i in items))
 
     def test_summary_counts_every_kind(self):
         # Task 5's game check: the command line said "0 setting(s)" for a mod whose changes were all of the new kinds

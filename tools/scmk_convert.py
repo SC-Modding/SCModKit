@@ -380,6 +380,15 @@ class Converter(object):
                 out.extend(inserts.get(i, []))
             rec["after"] = "".join(out)
 
+    def manual_items(self):
+        # each "do by hand" item with the docs page its advice names (else the converter's page), for SC Mod Studio
+        out = []
+        for where, what, how in self.manual:
+            m = re.search(r"docs/[\w/\-]+\.md", how)
+            out.append({"where": self._where(where), "what": what, "how": how,
+                        "doc": m.group(0) if m else "docs/code/CONVERT.md"})
+        return out
+
     def public_changes(self):
         # the list without the converter's own bookkeeping, for tools
         return [dict((k, v) for k, v in rec.items() if not k.startswith("_")) for rec in self.changes]
@@ -1255,6 +1264,15 @@ def convert(folder, out=None, mod_id=None, prefix=None, write=True, skip=None):
     if not write:
         return c, None
     out_root = out or os.path.abspath(folder).rstrip("\\/") + "_kit"
+    mod_dir = os.path.normcase(os.path.realpath(folder))
+    out_dir = os.path.normcase(os.path.realpath(out_root))
+    try:
+        inside = os.path.commonpath([mod_dir, out_dir]) == mod_dir
+    except ValueError:
+        inside = False                                  # other drives
+    if inside:
+        raise ValueError("{} is inside the mod's own folder: the copy goes somewhere else, so the mod is never "
+                         "changed (give another --out)".format(out_root))
     return c, c.write(out_root)
 
 

@@ -33,6 +33,8 @@ pub fn run() {
             commands::mod_try,
             commands::mod_zip,
             commands::convert_run,
+            commands::convert_try,
+            commands::open_doc,
             commands::translate_status,
             commands::translate_download,
             commands::translate_run,

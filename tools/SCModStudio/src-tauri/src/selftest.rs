@@ -71,15 +71,29 @@ pub fn run() -> i32 {
         }
     });
     step(&mut lines, "translate", translate);
+    // the guided Convert (1.0.6): the preview lists its changes by id, and an unticked one stays as it was in the copy
     let convert = self_old(&root).map_err(|e| e.to_string()).and_then(|old| {
+        let p = sc
+            .call("convert.run", json!({"src": old, "out": "", "mod_id": "", "write": false, "skip": []}), project::LONG_IDLE)
+            .map_err(|e| e.to_string())?;
+        let ids: Vec<&str> = p["changes"].as_array().map(|a| a.iter().filter_map(|c| c["id"].as_str()).collect())
+            .unwrap_or_default();
+        if !ids.contains(&"hook-1") || !ids.contains(&"setting-1") {
+            return Err(format!("the preview's changes: {:?}", ids));
+        }
         let r = sc
-            .call("convert.run", json!({"src": old, "out": "", "mod_id": "", "write": true}), project::LONG_IDLE)
+            .call("convert.run", json!({"src": old, "out": "", "mod_id": "", "write": true, "skip": ["setting-1"]}),
+                  project::LONG_IDLE)
             .map_err(|e| e.to_string())?;
         let dst = PathBuf::from(r["dst"].as_str().unwrap_or_default());
-        if r["converted"] == 1 && r["settings"] == 1 && dst.join("selfold_00_kit.rpy").is_file() {
+        let kept = std::fs::read_dir(&dst).map_err(|e| e.to_string())?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().extension().is_some_and(|x| x == "rpy"))
+            .any(|e| std::fs::read_to_string(e.path()).unwrap_or_default().contains("SELF_COST = 5"));
+        if r["converted"] == 1 && r["settings"] == 0 && kept && dst.join("selfold_00_kit.rpy").is_file() {
             Ok(())
         } else {
-            Err(format!("{} hook(s), {} setting(s)", r["converted"], r["settings"]))
+            Err(format!("{} hook(s), {} setting(s), the skipped line kept: {}", r["converted"], r["settings"], kept))
         }
     });
     step(&mut lines, "convert", convert);

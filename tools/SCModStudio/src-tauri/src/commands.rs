@@ -13,7 +13,7 @@ use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_I
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::Emitter;
 
-pub const VERSION: &str = "0.6.4";
+pub const VERSION: &str = "0.7.0";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
@@ -239,8 +239,8 @@ pub fn mod_zip(studio: tauri::State<Studio>, out: PathBuf) -> Result<Value, Stud
 // ---- converting a mod made without the kit ----------------------------------------------------------------------
 /// The Convert window: a preview (write false) or the copy. The copy never goes inside a game folder.
 #[tauri::command(async)]
-pub fn convert_run(studio: tauri::State<Studio>, src: String, out: String, mod_id: String, write: bool)
-                   -> Result<Value, StudioError> {
+pub fn convert_run(studio: tauri::State<Studio>, src: String, out: String, mod_id: String, write: bool,
+                   skip: Vec<String>) -> Result<Value, StudioError> {
     let _job = studio.busy.start("A conversion")?;
     if write {
         let games = studio.profiles.lock().unwrap().clone();
@@ -254,8 +254,43 @@ pub fn convert_run(studio: tauri::State<Studio>, src: String, out: String, mod_i
                          another place for it (Put the copy in).", dst.display()))
         })?;
     }
-    Ok(studio.sidecar.lock().unwrap().call_long("convert.run", json!({"src": src, "out": out, "mod_id": mod_id, "write": write}),
-                                                LONG_IDLE, &mut |_| {})?)
+    Ok(studio.sidecar.lock().unwrap().call_long(
+        "convert.run", json!({"src": src, "out": out, "mod_id": mod_id, "write": write, "skip": skip}), LONG_IDLE,
+        &mut |_| {})?)
+}
+
+/// Try it on a converted copy: into the game's mods folder (the original mod switched off there, never deleted),
+/// then the game starts. The copy must be outside the game; the only things written in the game are the copy and
+/// enabled.json.
+#[tauri::command(async)]
+pub fn convert_try(studio: tauri::State<Studio>, copy: PathBuf, original: PathBuf, profile_id: String)
+                   -> Result<Value, StudioError> {
+    let _job = studio.busy.start("Trying the copy")?;
+    let games = studio.profiles.lock().unwrap().clone();
+    let mut sc = studio.sidecar.lock().unwrap();
+    project::try_copy_in_game(&mut sc, &games, &copy, &original, &profile_id, &mut |exe, folder| {
+        std::process::Command::new(exe).current_dir(folder).spawn().map(|_| ())
+    })
+}
+
+/// The kit's own docs: next to the modder download's tools\SCModStudio\app\, else the repo's.
+fn docs_dir() -> Option<PathBuf> {
+    let app = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let download = app.join("..").join("..").join("..").join("docs");
+    if download.join("START_HERE.md").is_file() {
+        return Some(download);
+    }
+    repo_dir().map(|r| r.join("docs")).filter(|d| d.is_dir())
+}
+
+/// A How link: one page of the kit's docs ("docs/code/CONVERT.md"), opened with Windows' own viewer. Nothing outside
+/// the docs folder, nothing but .md.
+#[tauri::command(async)]
+pub fn open_doc(rel: String) -> Result<(), StudioError> {
+    let docs = docs_dir().ok_or_else(|| err("the kit's docs aren't next to the Studio (the modder download has them)"))?;
+    let file = project::resolve_doc(&docs, &rel)?;
+    std::process::Command::new("explorer.exe").arg(&file).spawn()
+        .map(|_| ()).map_err(|e| err(format!("{} couldn't be opened: {}", file.display(), e)))
 }
 
 // ---- machine translation -----------------------------------------------------------------------------------------

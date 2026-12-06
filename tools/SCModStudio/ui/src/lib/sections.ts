@@ -34,7 +34,7 @@ export const GROUPS: Group[] = [
     label: "Tools",
     sections: [
       { id: "translate", label: "Translate", icon: "globe", comes: "now", about: "The mod's texts translated on this PC." },
-      { id: "convert", label: "Convert", icon: "repeat", comes: "now", about: "An old-style mod turned into a kit mod." },
+      { id: "convert", label: "Convert", icon: "repeat", comes: "now", about: "An old-style mod turned into a kit mod, change by change." },
     ],
   },
   {

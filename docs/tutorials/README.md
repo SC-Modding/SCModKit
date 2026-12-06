@@ -14,6 +14,7 @@ Step by step, with pictures, from installing the kit to a coded mod with its own
 | 8 | [Your first rig](08_FIRST_RIG.md): a picture that waves, bent by its bones, made in SC Mod Studio's Rigs section | anyone who wants things to move | no | 30 min |
 | 9 | [A new scene by reference](09_NEW_SCENE.md): a whole new sex event made of the game's pictures, with its own gallery card and motion, in one file | anyone with an idea for a scene | no | 30 min |
 | 10 | [Rigging a game scene for SC Motion](10_RIG_A_GAME_SCENE.md): one of the game's own pictures on a rig, played by SC Motion with its speed, force and a switch of its own | anyone who wants the game's pictures to move | ten lines | 45 min |
+| 11 | [Move your mod onto the kit](11_MOVE_ONTO_THE_KIT.md): a mod made without the kit, converted in SC Mod Studio change by change, tried in the game | modders with a mod | reads code | 30 min |
 
 Then: [Sharing your mod](../nocode/SHARING.md). Words you don't know: the [glossary](../GLOSSARY.md). Stuck: [troubleshooting](../TROUBLESHOOTING.md).
 

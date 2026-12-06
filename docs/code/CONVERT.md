@@ -1,6 +1,6 @@
 # Moving your mod onto the kit
 
-Already have a mod that works without the kit? `tools/scmk_convert.py` makes a copy of it that runs on the kit. It changes the plumbing and leaves what your mod does alone. Your own mod is never changed.
+Already have a mod that works without the kit? `tools/scmk_convert.py` makes a copy of it that runs on the kit. It changes the plumbing and leaves what your mod does alone. Your own mod is never changed. The easiest way is SC Mod Studio's **Convert**, change by change: [tutorial 11](../tutorials/11_MOVE_ONTO_THE_KIT.md) walks through it with an example. This page is every rule the converter follows.
 
 ```
 python -I tools/scmk_convert.py C:\mods\MyOldMod
@@ -8,7 +8,7 @@ python -I tools/scmk_convert.py C:\mods\MyOldMod
 
 It writes the copy to `C:\mods\MyOldMod_kit\<id>`, and `CONVERT_REPORT.txt` next to it, which lists every change (each with an id like `hook-1`) and what is left for you. Line numbers in the report are the copy's. The copy's folder is named after your mod's id, so its `mod.json` id and its folder match, as SC Mod Kit and SCModStore expect. When a line the converter can't rewrite names your old folder (an `image` statement, a screen, an f-string), the copy keeps the old folder name so that line still works, and the report lists those lines.
 
-The converter leaves alone any `init python` block that runs before its own file (`init -899` or earlier, `python early`): its helpers don't exist yet there. The report lists such blocks. A mod that already registers with the kit (`scmk.register`) is refused: there's nothing to convert. Want to see the report first? Add `--report-only`: nothing is written. Without the command line: SC Mod Studio's **Convert** does the same, with a Preview button ([SC Mod Studio](../nocode/MOD_STUDIO.md#convert-a-mod)).
+The converter leaves alone any `init python` block that runs before its own file (`init -899` or earlier, `python early`): its helpers don't exist yet there. The report lists such blocks. A mod that already registers with the kit (`scmk.register`) is refused: there's nothing to convert. Want to see the report first? Add `--report-only`: nothing is written. Without the command line: SC Mod Studio's **Convert** does the same, change by change ([SC Mod Studio](../nocode/MOD_STUDIO.md#convert-a-mod)).
 
 | Option | What it does |
 |---|---|

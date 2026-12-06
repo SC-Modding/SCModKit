@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.6.4")
+        self.assertEqual(r["studio_sidecar"], "0.7.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -206,6 +206,126 @@ class Sidecar(unittest.TestCase):
         self.assertEqual(self.s.call("picture.take", folder=folder, src=mine)["result"]["name"], "calm.png")
         self.assertTrue(os.path.isfile(os.path.join(folder, "assets", "SelfForms", "calm.png")))
 
+    # ---- 1.0.6: the guided Convert -------------------------------------------------------------------------
+    def old_mod(self):
+        # an old mod in a folder unlike its id: the copy's folder (SelfOld) differs from the original's (SelfOld-1.0)
+        old = os.path.join(self.tmp, "SelfOld-1.0")
+        os.makedirs(old)
+        with open(os.path.join(old, "mod.json"), "w", encoding="utf-8") as f:
+            f.write('{"name": "Self Old", "version": "1.0", "author": "selftest"}')
+        with open(os.path.join(old, "old.rpy"), "w", encoding="utf-8") as f:
+            f.write("init -1 python:\n    SELF_COST = 5\n\ninit 10 python:\n    _self_keep = Hero.rest\n\n"
+                    "    def _self_rest(self):\n        return _self_keep(self)\n\n    Hero.rest = _self_rest\n")
+        return old
+
+    def test_convert_skip_through_the_sidecar(self):
+        old = self.old_mod()
+        p = self.s.call("convert.run", src=old, out="", mod_id="", write=False, skip=[])["result"]
+        ids = [c["id"] for c in p["changes"]]
+        self.assertIn("hook-1", ids)
+        self.assertTrue(all(isinstance(c["where"], str) for c in p["changes"]))
+        self.assertIsInstance(p["manual"], list)
+        self.assertEqual(p["manual_count"], len(p["manual"]))
+        r = self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=["hook-1"])["result"]
+        with open(os.path.join(r["dst"], "old.rpy"), encoding="utf-8") as f:
+            self.assertIn("    Hero.rest = _self_rest\n", f.read())
+        self.assertFalse(next(c for c in r["changes"] if c["id"] == "hook-1")["applied"])
+        self.assertIn("change(s)", r["said"])
+
+    def test_convert_never_touches_the_original(self):
+        old = self.old_mod()
+        def files():
+            out = {}
+            for f in os.listdir(old):
+                with open(os.path.join(old, f), "rb") as fh:
+                    out[f] = fh.read()
+            return out
+        before = files()
+        self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=[])
+        self.assertEqual(files(), before)
+
+    def _files(self, folder):
+        out = {}
+        for root, _, names in os.walk(folder):
+            for n in names:
+                with open(os.path.join(root, n), "rb") as f:
+                    out[os.path.relpath(os.path.join(root, n), folder)] = f.read()
+        return out
+
+    def test_convert_install_never_replaces_the_original(self):
+        # review of 1.0.6, Critical 1: the original installed under the copy's folder name (any case), or converted from
+        # the game's own mods folder, was rmtree'd and replaced by Try it
+        old = self.old_mod()
+        r = self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=[])["result"]
+        for name in ("SelfOld", "selfold"):
+            game = self.fake_game() if name == "SelfOld" else os.path.join(self.tmp, "Game")
+            inst = os.path.join(game, "mods", name)
+            shutil.rmtree(os.path.join(game, "mods"), ignore_errors=True)
+            shutil.copytree(old, inst)
+            with open(os.path.join(inst, "mine_only.txt"), "w") as f:
+                f.write("mine")
+            before = self._files(inst)
+            e = self.s.call("convert.install", folder=r["dst"], original=old, game=game)["error"]
+            self.assertIn("nothing was changed", e["message"])
+            self.assertEqual(self._files(inst), before)
+        # converted straight from the game's mods folder: Try it would replace the only original
+        game2 = os.path.join(self.tmp, "Game2")
+        for d in ("game", "renpy"):
+            os.makedirs(os.path.join(game2, d))
+        open(os.path.join(game2, "Game2.exe"), "wb").close()
+        src = os.path.join(game2, "mods", "SelfOld")
+        shutil.copytree(old, src)
+        before = self._files(src)
+        r2 = self.s.call("convert.run", src=src, out=os.path.join(self.tmp, "out2"), mod_id="", write=True, skip=[])
+        e = self.s.call("convert.install", folder=r2["result"]["dst"], original=src, game=game2)["error"]
+        self.assertIn("nothing was changed", e["message"])
+        self.assertEqual(self._files(src), before)
+
+    def test_convert_install_says_why_it_switches_off(self):
+        # review of 1.0.6, Important 4: another mod with the same name is switched off, said as the same mod, not
+        # "the original"; enabled.json written with LF (Minor 13)
+        old = self.old_mod()
+        r = self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=[])["result"]
+        game = self.fake_game()
+        other = os.path.join(game, "mods", "OtherSelf")
+        os.makedirs(other)
+        with open(os.path.join(other, "mod.json"), "w", encoding="utf-8") as f:
+            f.write('{"name": "Self Old", "version": "2.0", "author": "someone else"}')
+        with open(os.path.join(game, "mods", "enabled.json"), "w", encoding="utf-8") as f:
+            json.dump(["OtherSelf"], f)
+        i = self.s.call("convert.install", folder=r["dst"], original=old, game=game)["result"]
+        self.assertEqual(i["off"], ["OtherSelf"])
+        line = next(x for x in i["said"] if "OtherSelf" in x)
+        self.assertIn("same mod name or id", line)
+        self.assertNotIn("the original", line)
+        with open(os.path.join(game, "mods", "enabled.json"), "rb") as f:
+            self.assertNotIn(b"\r\n", f.read())
+
+    def test_convert_copy_again_says_where(self):
+        # review of 1.0.6, Important 5: making the copy again into the same place was refused in command-line words
+        old = self.old_mod()
+        self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=[])
+        e = self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=[])["error"]
+        self.assertIn("Put the copy in", e["message"])
+        self.assertNotIn("--out", e["message"])
+
+    def test_convert_install_switches_the_original_off(self):
+        old = self.old_mod()
+        r = self.s.call("convert.run", src=old, out="", mod_id="", write=True, skip=[])["result"]
+        game = self.fake_game()
+        shutil.copytree(old, os.path.join(game, "mods", "SelfOld-1.0"))          # the original, installed and on
+        with open(os.path.join(game, "mods", "enabled.json"), "w", encoding="utf-8") as f:
+            json.dump(["SelfOld-1.0"], f)
+        i = self.s.call("convert.install", folder=r["dst"], original=old, game=game)["result"]
+        with open(os.path.join(game, "mods", "enabled.json"), encoding="utf-8") as f:
+            enabled = json.load(f)
+        self.assertIn(os.path.basename(r["dst"]), enabled)
+        self.assertNotIn("SelfOld-1.0", enabled)                                  # off, still there
+        self.assertTrue(os.path.isdir(os.path.join(game, "mods", "SelfOld-1.0")))
+        self.assertEqual(i["off"], ["SelfOld-1.0"])
+        e = self.s.call("convert.install", folder=os.path.join(self.tmp, "nope"), original=old, game=game)["error"]
+        self.assertIn("mod.json", e["message"])
+
     def test_zip_and_install(self):
         folder, m = self.new_mod()
         game = self.fake_game()
@@ -250,7 +370,7 @@ class Sidecar(unittest.TestCase):
         r = self.s.call("convert.run", src=old, out="", mod_id=p["mod_id"], write=True)["result"]
         self.assertTrue(os.path.isfile(os.path.join(r["dst"], "selfold_00_kit.rpy")))
         self.assertTrue(r["shown"].startswith("Made the copy: "))
-        self.assertIn("Put it in the game's mods folder", r["said"])
+        self.assertIn("Try it in the game, or put it in the game's mods folder", r["said"])
         e = self.s.call("convert.run", src=os.path.join(self.tmp, "nope"), out="", mod_id="", write=False)["error"]
         self.assertEqual(e["message"], "Choose the mod's folder first.")
 
@@ -503,7 +623,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.4")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.7.0")
         finally:
             s.close()
 

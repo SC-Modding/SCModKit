@@ -4,10 +4,12 @@ A desktop app for making Saintly Corruption mods, and scenes on a rig. It replac
 (the same forms, the same files). The modder download carries it ready to run, in `tools/SCModStudio/app/`; build that
 folder with `package.ps1` (below).
 
-**0.6.4:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
+**0.7.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
 (since 0.4.0), motion (since 0.5.0), masks, import and export; mod.json in format 1, the file SCModStore reads too
 (since 0.6.2); a mod with scenes in scmk.json asks for SC Mod Kit 0.9.21, which they need (since 0.6.3); its helper gets a minute to start, and Make the zip leaves the mod's own
-zips out (since 0.6.4).
+zips out (since 0.6.4); the guided Convert: each change shown in plain words with its code before and after and a
+tick, the copy made with the ticked ones, tried in the game with the original mod switched off there, and a How link
+to the docs for each thing left by hand (since 0.7.0).
 The scmk.json it makes is the
 Mod Maker's, byte for byte, but for "game", which is mod.json's since 0.6.2 (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with
@@ -21,7 +23,8 @@ Mod Maker's, byte for byte, but for "game", which is mod.json's since 0.6.2 (the
 - scmk.json: the file as it will be saved, Use this text.
 - Try it in the game (saves, copies the mod into the game's mods folder, switches it on, starts the game: the only
   thing the Studio puts in a game folder), Make the zip; both off while the mod has mistakes.
-- Translate (the models downloaded once, shared with the Mod Maker) and Convert.
+- Translate (the models downloaded once, shared with the Mod Maker) and Convert (guided, in three steps: Preview with
+  each change ticked, Make the copy, Try it in the game on the copy).
 
 - Rigs: a rig folder (`skeleton.json`, `skin.json`, as SC Motion's `rigs/<key>/`) on its picture, read by reference
   from the chosen game or the rig folder. Bones added, moved and re-parented; reach circles (`skin`: centre, radius,
@@ -94,7 +97,8 @@ keeps nothing. Methods:
 - the forms and lists: `form.spec` (a form's fields and starting values), `form.apply` (what was typed, read and done
   as the Mod Maker's OK does), `list.remove`, `list.move`, `picture.take`;
 - the game and the zip: `mod.install`, `mod.zip`;
-- `convert.run`, `translate.status`, `translate.download`, `translate.run`;
+- `convert.run` (with `skip`: the change ids left as they were; gives `changes` and `manual`), `convert.install` (a
+  converted copy into the game, the original switched off), `translate.status`, `translate.download`, `translate.run`;
 - rigs: `rig.open` (the model, the picture's path, the kit's mistakes, the scene's picture folder), `rig.new`,
   `rig.save` (only what changed; the model's `motion` too, with `motion.json`), `rig.check`, `rig.preview` (what
   the kit would play after a save, the motion baked: the files,

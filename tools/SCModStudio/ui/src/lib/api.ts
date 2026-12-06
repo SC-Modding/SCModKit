@@ -38,12 +38,33 @@ export interface Edited {
   moved?: boolean;
 }
 
+/** One change the converter makes (or would make): its id stays the same between a preview and the copy. */
+export interface Change {
+  id: string;
+  kind: string;
+  where: string;
+  plain: string;
+  before: string;
+  after: string;
+  applied: boolean;
+}
+
+/** Something the converter leaves to the modder, with the page of the kit's docs that says how. */
+export interface ManualItem {
+  where: string;
+  what: string;
+  how: string;
+  doc: string;
+}
+
 export interface Converted {
   report: string;
   mod_id: string;
   converted: number;
   settings: number;
-  manual: number;
+  manual: ManualItem[];
+  manual_count: number;
+  changes: Change[];
   dst: string | null;
   shown: string;
   said: string | null;
@@ -118,8 +139,11 @@ export function makeApi(invoke: Invoke, push: Push) {
     modTry: (info: Data, data: Data, profileId: string) =>
       call<{ said: string[]; project: Project }>("mod_try", { info, data, profileId }),
     modZip: (out: string) => call<{ path: string }>("mod_zip", { out }),
-    convertRun: (src: string, out: string, modId: string, write: boolean) =>
-      attempt<Converted>("convert_run", { src, out, modId, write }),
+    convertRun: (src: string, out: string, modId: string, write: boolean, skip: string[] = []) =>
+      attempt<Converted>("convert_run", { src, out, modId, write, skip }),
+    convertTry: (copy: string, original: string, profileId: string) =>
+      attempt<{ said: string[]; off: string[] }>("convert_try", { copy, original, profileId }),
+    openDoc: (rel: string) => attempt<null>("open_doc", { rel }),
     translateStatus: () => call<TranslateStatus>("translate_status"),
     translateDownload: (langs: string[]) => attempt<{ said: string[] }>("translate_download", { langs }),
     translateRun: (info: Data, data: Data, langs: string[], profileId: string | null, force: boolean) =>

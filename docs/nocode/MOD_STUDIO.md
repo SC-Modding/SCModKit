@@ -79,10 +79,12 @@ to know your mod:
 - Read the result, or ask a player who knows the language: free models get the gist, not every word. The same tool works without the app: [Sharing](SHARING.md#machine-translation-on-your-pc).
 
 ### Convert a mod
-**Convert** (on the left) is for a mod made with code but without SC Mod Kit, yours or one you maintain. It makes a copy that runs on the kit: the game functions the mod patches become kit hooks, and the numbers and switches at the top of its code become settings on its options page. The mod itself is never changed.
-- **The mod's folder**: the one with its `mod.json` and `.rpy` files. **Id for the kit** and **Put the copy in** can stay empty (the mod's name without spaces, and `<folder>_kit` next to the mod).
-- **Preview** shows the report: what it would convert, the settings it would make, and what is left to do by hand. **Convert** makes the copy and writes the report next to it (`CONVERT_REPORT.txt`).
-- Then put the copy in the game's mods folder instead of the old one, tick SC Mod Kit and the mod, and test it. All the details: [Moving your mod onto the kit](../code/CONVERT.md).
+**Convert** (on the left) is for a mod made with code but without SC Mod Kit, yours or one you maintain. It makes a copy that runs on the kit, change by change, in three steps. The mod itself is never changed. Step by step, with an example: [tutorial 11](../tutorials/11_MOVE_ONTO_THE_KIT.md).
+1. **The mod:** its folder (the one with its `mod.json` and `.rpy` files), and **Preview**. The **Id for the kit** fills itself in from the mod's name. The changes show by kind (game functions it patches, numbers and switches, settings the player chooses, keys, things that run at the game's moments, its folder, texts, `mod.json`), each in plain words, ticked. **Show the code** opens its code as it is and as the copy will have it, the changed lines marked. Untick a change to keep that code as it is. **Left for you** lists what the converter leaves to you, each with **How**, which opens the page of the docs that explains it.
+2. **The copy:** where to put it (empty: `<folder>_kit` next to the mod), and **Make the copy**, with the changes ticked. The report is next to it (`CONVERT_REPORT.txt`); **The whole report** shows it in the window too.
+3. **Try it:** with a game chosen at the top, **Try it in the game** puts the copy in the game's mods folder, switches it and SC Mod Kit on, switches the old mod off there (it stays in the folder), and starts the game. Test it, then share the copy.
+
+All the rules the converter follows: [Moving your mod onto the kit](../code/CONVERT.md).
 
 The game index for **Load a game index...**:
 

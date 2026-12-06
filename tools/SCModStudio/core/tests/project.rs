@@ -158,3 +158,45 @@ fn a_long_job_refuses_other_steps_until_it_ends() {
     assert!(busy.check().is_ok());
     let _again = busy.start("A download").unwrap();
 }
+
+// ---- 1.0.6: the guided Convert's Try it and its doc links ---------------------------------------------------------
+
+#[test]
+fn convert_try_refuses_a_copy_inside_a_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let copy = dir.path().join("Game").join("mods").join("SelfOld");
+    fs::create_dir_all(&copy).unwrap();
+    fs::write(copy.join("mod.json"), b"{}").unwrap();
+    let e = project::check_copy(&copy, &ps).unwrap_err();
+    assert!(e.message.contains("game folder"), "{}", e.message);
+}
+
+#[test]
+fn convert_try_refuses_a_folder_without_mod_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let copy = dir.path().join("SelfOld_kit").join("SelfOld");
+    let e = project::check_copy(&copy, &ps).unwrap_err();
+    assert!(e.message.contains("make the copy first"), "{}", e.message);
+    fs::create_dir_all(&copy).unwrap();
+    assert!(project::check_copy(&copy, &ps).is_err());
+    fs::write(copy.join("mod.json"), b"{}").unwrap();
+    assert!(project::check_copy(&copy, &ps).is_ok());
+}
+
+#[test]
+fn open_doc_refuses_outside_docs() {
+    let dir = tempfile::tempdir().unwrap();
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(docs.join("code")).unwrap();
+    fs::write(docs.join("code").join("CONVERT.md"), b"# x").unwrap();
+    fs::write(dir.path().join("README.md"), b"# outside").unwrap();
+    fs::write(docs.join("code").join("x.txt"), b"x").unwrap();
+    let ok = project::resolve_doc(&docs, "docs/code/CONVERT.md").unwrap();
+    assert!(ok.starts_with(docs.canonicalize().unwrap()), "{}", ok.display());
+    for bad in ["../README.md", "docs/../../README.md", "docs/../README.md", r"C:\x.md", "/x.md", "docs/code/x.txt",
+                "docs/code/nope.md", "code/CONVERT.md"] {
+        assert!(project::resolve_doc(&docs, bad).is_err(), "{}", bad);
+    }
+}
