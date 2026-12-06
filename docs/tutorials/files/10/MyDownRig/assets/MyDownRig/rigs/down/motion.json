@@ -1,0 +1,46 @@
+{
+ "format": 1,
+ "animations": {
+  "breathe": {
+   "per_stroke": 16,
+   "bones": {
+    "chest": {
+     "y": [
+      {
+       "kind": "push",
+       "amount": -4,
+       "lag": 0
+      }
+     ]
+    },
+    "neck": {
+     "turn": [
+      {
+       "kind": "push",
+       "amount": 2,
+       "lag": 0.1
+      }
+     ]
+    },
+    "leg_l": {
+     "turn": [
+      {
+       "kind": "push",
+       "amount": 1.5,
+       "lag": 0.2
+      }
+     ]
+    },
+    "leg_r": {
+     "turn": [
+      {
+       "kind": "push",
+       "amount": -1.5,
+       "lag": 0.2
+      }
+     ]
+    }
+   }
+  }
+ }
+}

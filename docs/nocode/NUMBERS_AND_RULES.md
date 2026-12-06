@@ -218,7 +218,7 @@ A whole new sex event, made of the game's pictures (or yours) by reference: noth
 }
 ```
 
-Every part of a scene, and what each can be, is in [API.md, "New scenes"](../code/API.md#new-scenes). A step-by-step tutorial comes with the kit's docs update. Mistakes in a scene's shape are shown like any other; a name the game doesn't have (a status, an enemy type, a picture) switches that scene off when the game starts, with a notice, and your log says which.
+Every part of a scene, and what each can be, is in [API.md, "New scenes"](../code/API.md#new-scenes). Step by step: [A new scene by reference](../tutorials/09_NEW_SCENE.md). Scenes in `scmk.json` need SC Mod Kit 0.9.21: `"SCModKit": ">=0.9.21"` in mod.json (which wins) and `"kit": ">=0.9.21"` here (0.9.19 and 0.9.20 turned such a mod off in the game); SC Mod Studio 0.6.3 writes both when it saves. A scene's `"rig"` is the path the game finds the file by: for your own, `assets/<your mod's id>/rigs/<name>/scene.json`. Mistakes in a scene's shape are shown like any other; a name the game doesn't have (a status, an enemy type, a picture) switches that scene off when the game starts, with a notice, and your log says which.
 
 ## Testing
 1. Put your folder in the game's `mods` folder (or use SC Mod Studio's **Try it in the game**).

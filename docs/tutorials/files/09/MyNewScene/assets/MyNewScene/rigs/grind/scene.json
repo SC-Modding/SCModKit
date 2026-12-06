@@ -1,0 +1,108 @@
+{
+ "format": 1,
+ "skeleton": "skeleton.json",
+ "skin": "skin.json",
+ "anim": "grind",
+ "anims": [
+  {
+   "when": {
+    "shows": [
+     "penis_in",
+     "penis_in.png"
+    ]
+   },
+   "anim": "thrust"
+  },
+  {
+   "anim": "grind",
+   "strokes": 2
+  }
+ ],
+ "images": "image_sex_event_type_bandit_",
+ "files": "images/scenes/sex_event_type_bandit/",
+ "when": {
+  "store": "current_scene.scmk_key",
+  "is": "mynewscene_grind"
+ },
+ "needs": {
+  "bones": [
+   "root",
+   "pelvis",
+   "belly",
+   "chest",
+   "breast_u",
+   "breast_l",
+   "thigh_u",
+   "thigh_l",
+   "neck"
+  ]
+ },
+ "layers": [
+  {
+   "for": {
+    "file": "body.png"
+   },
+   "draw": {
+    "skin": "self"
+   }
+  },
+  {
+   "for": {
+    "file_prefix": "cum_"
+   },
+   "draw": {
+    "skin": "self"
+   }
+  },
+  {
+   "for": {
+    "image_prefix": "hand_"
+   },
+   "draw": {
+    "skin": "self"
+   }
+  },
+  {
+   "for": {
+    "image_prefix": "penis_"
+   },
+   "draw": {
+    "skin": "self"
+   }
+  },
+  {
+   "for": {
+    "file_prefix": "hand_"
+   },
+   "draw": {
+    "skin": "self"
+   }
+  },
+  {
+   "for": {
+    "file_prefix": "penis_"
+   },
+   "draw": {
+    "skin": "self"
+   }
+  },
+  {
+   "for": {
+    "image_prefix": "head_"
+   },
+   "draw": {
+    "ride": "neck",
+    "bend": true
+   }
+  },
+  {
+   "for": {
+    "file_prefix": "head_"
+   },
+   "draw": {
+    "ride": "neck",
+    "bend": true
+   }
+  }
+ ]
+}

@@ -17,6 +17,9 @@ SC Mod Kit helps you change Saintly Corruption: its pictures, its texts, its num
 | Give players switches and sliders for my mod | no | [Numbers and rules](nocode/NUMBERS_AND_RULES.md), "Settings" |
 | Do all of that with buttons, not by writing a file | no | [SC Mod Studio and the in-game Mod Maker](nocode/MOD_STUDIO.md) |
 | Make a picture move: bones, a wave, a breath | no | [Your first rig](tutorials/08_FIRST_RIG.md), then [Rigs](nocode/MOD_STUDIO.md#rigs) |
+| Make a whole new scene from the game's pictures, with its own gallery card | no | [A new scene by reference](tutorials/09_NEW_SCENE.md) |
+| Make one of the game's pictures move, played by SC Motion | ten lines | [Rigging a game scene for SC Motion](tutorials/10_RIG_A_GAME_SCENE.md) |
+| Every key of a rig's files (skeleton, skin, springs, scene.json) | some | [Rig files](code/RIG_FORMAT.md) |
 | Share my mod | no | [Sharing](nocode/SHARING.md) |
 | New skills, screens, scenes, my own game systems | yes, Python | [Your first coded mod](code/TUTORIAL.md), then [Getting started](code/GETTING_STARTED.md) |
 | Move a mod I made without the kit onto it | yes | [Moving your mod onto the kit](code/CONVERT.md) |

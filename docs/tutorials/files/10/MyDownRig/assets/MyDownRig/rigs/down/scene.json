@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "skeleton": "skeleton.json",
+  "skin": "skin.json",
+  "anim": "breathe",
+  "images": "down_",
+  "when": {"store": "current_scene.body", "is": "down_body"},
+  "anims": [{"anim": "breathe", "strokes": 4}],
+  "layers": [
+    {"for": {"image": "body"}, "draw": {"skin": "self"}},
+    {"for": {"image_prefix": "strip_"}, "draw": {"skin": "self"}},
+    {"for": {"image": "legs"}, "draw": {"skin": "self"}},
+    {"for": {"image": "head"}, "draw": {"ride": "neck", "bend": true}}
+  ]
+}

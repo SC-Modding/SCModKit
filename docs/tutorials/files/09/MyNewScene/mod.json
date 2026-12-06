@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "id": "MyNewScene",
+  "name": "My New Scene",
+  "version": "0.1.0",
+  "author": "you",
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=0.9.21"
+  }
+}

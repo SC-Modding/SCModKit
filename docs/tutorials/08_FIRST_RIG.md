@@ -117,9 +117,9 @@ Your folder now holds `figure.png`, `skeleton.json`, `skin.json`, `motion.json` 
 of which picture the rig bends).
 
 ## Next
-- **Put it in a scene.** A rig moves where a scene shows its picture: tutorials 9 ("A new scene by reference") and 10
-  ("Rigging a game scene for SC Motion") come with the next update. Coders can start now with `scmk.motion.rig_scene`
-  in [API.md, Motion](../code/API.md#motion).
+- **Put it in a scene.** A rig moves where a scene shows its picture: [A new scene by reference](09_NEW_SCENE.md)
+  gives a scene of your own its motion, and [Rigging a game scene for SC Motion](10_RIG_A_GAME_SCENE.md) puts one of
+  the game's pictures on a rig. Coders: `scmk.motion.rig_scene` in [API.md, Motion](../code/API.md#motion).
 - **Rig a game picture.** The same steps on one of the game's pictures: the rig keeps only its name, and the picture is
   read from the game each time, so nothing of the game's goes into your mod.
 - Every part of the Rigs section: [SC Mod Studio](../nocode/MOD_STUDIO.md).

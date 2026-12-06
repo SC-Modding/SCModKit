@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.9.21 (2026-12-06, no download)
+Two tutorials that put rigs in scenes, and a reference for every key of a rig's files.
+
+**For modders**
+- Fixed: a mod whose `scmk.json` has `"scenes"` was switched off in the game ("a scene is a dict"): the scene check
+  compared the file's plain JSON with the game's own kinds of dict and list. Scenes without code work from this
+  version: ask for `"kit": ">=0.9.21"` (and `"SCModKit": ">=0.9.21"` in mod.json). Scenes in code were never touched.
+- SC Mod Studio 0.6.3: a mod with scenes in scmk.json asks for SC Mod Kit 0.9.21 when it's saved (in mod.json and
+  scmk.json), as skills ask for 0.7.2.
+- Tests: 314.
+
+**Docs**
+- Tutorial 9, "A new scene by reference": a whole new sex event in `scmk.json`, no code, checked in SC Mod Studio, then
+  given motion with the example's rig; the finished mod in `docs/tutorials/files/09/MyNewScene`.
+- Tutorial 10, "Rigging a game scene for SC Motion": the fight's down picture breathes, rigged in SC Mod Studio on the
+  game's picture by its path and handed to SC Motion (`scm_rig_add`, SC Motion 0.2.12) with its own switch; the
+  finished mod in `docs/tutorials/files/10/MyDownRig`.
+- `docs/code/RIG_FORMAT.md`: every key of `skeleton.json`, `skin.json` (springs too), `scene.json` and the Studio's own
+  files, in tables.
+- API.md "Motion" and "New scenes" name every call (the clock's `phase`, `stroke` and `depth`, `pose_mix`, `rigid`,
+  a rig scene's `anims_now` and `shows`, `scmk_scene_check`); the glossary has Rig scene, scene.json and New scene;
+  tutorial 8, the Studio's guide and Numbers and rules link the new tutorials.
+- Videos for tutorials 9 and 10 (in the release post).
+
 ## 0.9.20 (2026-12-05, no download)
 One mod.json for SC Mod Kit and SCModStore (issue #1, agreed with 0pt1mist): what a mod needs is written once, in
 the file both read.

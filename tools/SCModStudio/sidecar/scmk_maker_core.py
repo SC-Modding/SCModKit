@@ -172,6 +172,10 @@ class Mod(object):
         if out.get("statuses") or out.get("skills"):
             # they came in kit 0.7.2: an older kit gets "needs SC Mod Kit 0.7.2" instead of a mistake
             out["kit"] = _form("scmk_form_kit_need")(out.get("kit"))
+        if out.get("scenes"):
+            # scenes work without code from kit 0.9.21 (0.9.19 and 0.9.20 turned such a mod off in the game): raised
+            # here as skills are, so save writes it into mod.json's "SCModKit" too
+            out["kit"] = _form("scmk_form_kit_need")(out.get("kit"), "0.9.21")
         return out
 
     def json_text(self):

@@ -32,6 +32,11 @@ init -899 python:
 
     import re as _scmk_ns_re
     import copy as _scmk_ns_copy
+    import builtins as _scmk_ns_builtins
+
+    # Python's own kinds: in the game's store dict and list are Ren'Py's revertable ones, which a spec read
+    # from scmk.json (plain JSON) is not
+    _SCMK_NS_DICT, _SCMK_NS_LIST = _scmk_ns_builtins.dict, _scmk_ns_builtins.list
 
     SCMK_NEWSCENES = {}            # key -> {"mod", "spec", "ready"}
     SCMK_NEWSCENE_STATE = {"finished": False, "route": False, "prev": None}
@@ -43,7 +48,7 @@ init -899 python:
     def _scmk_ns_is_text(v):
         if isinstance(v, str):
             return bool(v.strip())
-        return isinstance(v, dict) and bool(v) and all(isinstance(t, str) and t.strip() for t in v.values())
+        return isinstance(v, _SCMK_NS_DICT) and bool(v) and all(isinstance(t, str) and t.strip() for t in v.values())
 
     def _scmk_ns_texts(v):
         # a text, one or per language -> {lang: text}
@@ -55,7 +60,7 @@ init -899 python:
         return isinstance(v, (int, float)) and not isinstance(v, bool)
 
     def _scmk_ns_strs(v):
-        return isinstance(v, list) and all(isinstance(x, str) and x for x in v)
+        return isinstance(v, _SCMK_NS_LIST) and all(isinstance(x, str) and x for x in v)
 
     def scmk_scene_check(key, spec, mod_id, known=None):
         errs = []
@@ -68,7 +73,7 @@ init -899 python:
                 or key == mine:
             e("key", "{!r} must be lower case letters, numbers and _, starting with the mod's id: {}...".format(
                 key, mine))
-        if not isinstance(spec, dict):
+        if not isinstance(spec, _SCMK_NS_DICT):
             e("spec", "a scene is a dict")
             return errs
         extra = sorted(k for k in spec if k not in SCMK_NEWSCENE_FIELDS)
@@ -94,7 +99,7 @@ init -899 python:
         def layer_pics(field, d):
             if d is None:
                 return
-            if not isinstance(d, dict) or not all(isinstance(p, str) and p for p in d.values()):
+            if not isinstance(d, _SCMK_NS_DICT) or not all(isinstance(p, str) and p for p in d.values()):
                 e(field, "a dict of layer -> picture (a game path or image name)")
                 return
             wrong = sorted(l for l in d if l not in layers)
@@ -107,7 +112,7 @@ init -899 python:
         places = [p for p in SCMK_SCENE_CUM if p != "miss"]
         cp = spec.get("cum_pictures")
         if cp is not None:
-            if not isinstance(cp, dict) or not all(isinstance(p, str) and p for p in cp.values()):
+            if not isinstance(cp, _SCMK_NS_DICT) or not all(isinstance(p, str) and p for p in cp.values()):
                 e("cum_pictures", "a dict of place -> picture")
             else:
                 wrong = sorted(p for p in cp if p not in places)
@@ -116,7 +121,7 @@ init -899 python:
                 pics.extend(("cum_pictures", p) for p in cp.values())
         statuses = []           # (position, status)
         pos = spec.get("positions")
-        if not isinstance(pos, list) or not pos or not all(isinstance(p, dict) for p in pos):
+        if not isinstance(pos, _SCMK_NS_LIST) or not pos or not all(isinstance(p, _SCMK_NS_DICT) for p in pos):
             e("positions", "a list of positions, one of them \"main\": true")
             pos = []
         elif len([p for p in pos if p.get("main") is True]) != 1:
@@ -127,7 +132,7 @@ init -899 python:
             e("positions", "each position needs its own \"key\"")
         for n, p in enumerate(pos, 1):
             steps = p.get("steps")
-            if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) for s in steps):
+            if not isinstance(steps, _SCMK_NS_LIST) or not steps or not all(isinstance(s, _SCMK_NS_DICT) for s in steps):
                 e("steps", "position {}: a list of steps, each {{\"status\", \"act\"}}".format(n))
                 steps = []
             for m, s in enumerate(steps, 1):
@@ -150,7 +155,7 @@ init -899 python:
             e("end", "\"down\" (back to the fight) or a label of the mod's")
         g = spec.get("gallery")
         if g is not None:
-            if not isinstance(g, dict):
+            if not isinstance(g, _SCMK_NS_DICT):
                 e("gallery", "a dict: location, enemies, preview")
             else:
                 if g.get("location") not in SCMK_SCENE_LOCATIONS:
@@ -188,7 +193,7 @@ init -870 python:
     def _scmk_ns_enemy(enemy_type):
         # the game's enemy config of this type (ENEMY_BANDIT and so on)
         for name, v in list(renpy.store.__dict__.items()):
-            if name.startswith(SCMK_SCENE_ENEMY_PREFIX) and isinstance(v, dict) and v.get("enemy_type") == enemy_type:
+            if name.startswith(SCMK_SCENE_ENEMY_PREFIX) and isinstance(v, _SCMK_NS_DICT) and v.get("enemy_type") == enemy_type:
                 return v
         return None
 

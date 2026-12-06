@@ -1672,6 +1672,89 @@ class Reference(unittest.TestCase):
         self.assertEqual(missing, [])
         self.assertEqual(_read(scmk_docs.OUT, "utf-8"), text, "run python -I tools/scmk_docs.py")
 
+    def test_rig_format_names_every_key(self):
+        # 0.9.22: RIG_FORMAT.md describes every rig file and names every key the kit reads, taken from the kit's own
+        # tables and readers: a key added later without its line here fails this test
+        page = _read(os.path.join(REPO, "docs", "code", "RIG_FORMAT.md"), "utf-8")
+        for heading in ("## skeleton.json", "## skin.json", "### Springs", "## scene.json", "## The Studio's files"):
+            self.assertRegex(page, r"(?m)^" + re.escape(heading) + r"$")
+        k = load_kit()
+        keys = set(k["_SCMK_RS_FOR"]) | set(k["_SCMK_RS_DRAWS"])
+        for names in k["_SCMK_RS_KEYS"].values():
+            keys.update(names)
+        code = os.path.join(REPO, "SCModKit")
+        scene = _read(os.path.join(code, "scmk_68_rigscene.rpy"), "utf-8")
+        keys.update(re.findall(r'data\.get\("([a-z_]+)"', scene))
+        keys.update(re.findall(r'data\["([a-z_]+)"\]', scene))
+        keys.update(re.findall(r'skin\.get\("([a-z_]+)"', _read(os.path.join(code, "scmk_67_rig.rpy"), "utf-8")))
+        keys.update("bones name parent x y rotation animations translate rotate time value curve".split())
+        keys.update("follow k c scale lag".split())
+        keys.update("when shows in when_fn anim pace strokes mix deep".split())
+        keys.update("file frames count at crop".split())
+        self.assertGreater(len(keys), 50)
+        missing = sorted(key for key in keys if '`"{}"`'.format(key) not in page)
+        self.assertEqual(missing, [])
+        self.assertIn("24", page)
+        self.assertIn('"format": 1', page)
+
+    def test_no_docs_promise_left(self):
+        # 0.9.22: the docs promised tutorials 9 and 10 "with the next update": they're here, so no page promises them
+        # any more, the pages that name them link them, and the glossary has their words
+        promises = ("come with the next update", "comes with the next update", "comes with the kit's docs update")
+        bad = []
+        files = [os.path.join(REPO, "README.md")]
+        for root, dirs, names in os.walk(os.path.join(REPO, "docs")):
+            files += [os.path.join(root, n) for n in names if n.endswith(".md")]
+        for p in files:
+            text = _read(p, "utf-8")
+            bad += ["{}: {}".format(os.path.relpath(p, REPO), w) for w in promises if w in text]
+        self.assertEqual(bad, [])
+        for page in (("docs", "code", "RIG_FORMAT.md"), ("docs", "tutorials", "08_FIRST_RIG.md"),
+                     ("docs", "nocode", "MOD_STUDIO.md")):
+            text = _read(os.path.join(REPO, *page), "utf-8")
+            for t in ("09_NEW_SCENE.md", "10_RIG_A_GAME_SCENE.md"):
+                self.assertIn(t + ")", text, page[-1])
+        self.assertIn("(10_RIG_A_GAME_SCENE.md)", _read(os.path.join(REPO, "docs", "tutorials", "09_NEW_SCENE.md"), "utf-8"))
+        self.assertIn("/09_NEW_SCENE.md)", _read(os.path.join(REPO, "docs", "nocode", "NUMBERS_AND_RULES.md"), "utf-8"))
+        api = _read(os.path.join(REPO, "docs", "code", "API.md"), "utf-8")
+        self.assertIn("10_RIG_A_GAME_SCENE.md)", api)
+        glossary = _read(os.path.join(REPO, "docs", "GLOSSARY.md"), "utf-8")
+        for word in ("**New scene**", "**Rig scene**", "**scene.json**"):
+            self.assertIn(word, glossary)
+
+    def test_docs_after_the_0922_review(self):
+        # review of 0.9.22: tutorial 9 opens the mod again after each Notepad edit (the Studio saves its own copy at
+        # Try it) and lets the Studio raise the kit (no hand edit of mod.json that Try it would undo); a Studio rig's
+        # first animation is a still one, so a scene names its own; a scene in scmk.json needs mod.json's SCModKit too
+        t9 = _read(os.path.join(REPO, "docs", "tutorials", "09_NEW_SCENE.md"), "utf-8")
+        self.assertNotIn('change `"SCModKit": ">=0.3"`', t9)
+        motion = t9[t9.index("## 5. Give it motion"):t9.index("## 6.")]
+        self.assertIn("**Recent**", motion[motion.index("The whole `scmk.json` now"):])
+        self.assertIn("`still`", t9[t9.index("## Next"):])
+        fmt = _read(os.path.join(REPO, "docs", "code", "RIG_FORMAT.md"), "utf-8")
+        row = [line for line in fmt.splitlines() if line.startswith('| `"anim"` |')][0]
+        self.assertIn("`still`", row)
+        rules = _read(os.path.join(REPO, "docs", "nocode", "NUMBERS_AND_RULES.md"), "utf-8")
+        self.assertIn('"SCModKit": ">=0.9.21"', rules)
+
+    def test_api_names_every_motion_call(self):
+        # 0.9.22: every call of the motion, rig, rig scene and new scene parts of the kit (their "## api:" lines) is
+        # named in API.md's "New scenes" or "Motion", so none is only in the generated reference
+        api = _read(os.path.join(REPO, "docs", "code", "API.md"), "utf-8")
+        start = api.index("\n## New scenes\n")
+        part = api[start:api.index("\n## ", api.index("\n## Motion\n") + 1)]
+        missing = []
+        code = os.path.join(REPO, "SCModKit")
+        for f in sorted(os.listdir(code)):
+            if f.endswith(".rpy") and f[:7] in ("scmk_65", "scmk_66", "scmk_67", "scmk_68", "scmk_69"):
+                for line in _read(os.path.join(code, f), "utf-8").splitlines():
+                    m = re.match(r"## api: ([\w.]+)\(", line)
+                    if m:
+                        name = m.group(1).split(".")[-1]
+                        if name + "(" not in part:
+                            missing.append("{} ({})".format(name, f))
+        self.assertEqual(missing, [])
+
 
 class Lock(unittest.TestCase):
     def test_same_as_pack_tool(self):
@@ -4415,6 +4498,46 @@ class RigScene(unittest.TestCase):
                 "images/scenes/x/body.png", "img/x/his.webp", "img/x/clip.webp", "rig/fold.png",
                 "img/x/static.webp")
 
+    def test_tutorial_10(self):
+        # tutorial 10, "Rigging a game scene for SC Motion" (0.9.22): its page, its line in the index, and the finished
+        # mod next to it: a rig of the fight's down picture, made in SC Mod Studio on the game's body_1.png by its path,
+        # its scene.json, and the code that hands it to SC Motion (scm_rig_add), harmless without SC Motion
+        tut = os.path.join(REPO, "docs", "tutorials")
+        page = _read(os.path.join(tut, "10_RIG_A_GAME_SCENE.md"), "utf-8")
+        self.assertTrue(page.startswith("# 10. Rigging a game scene for SC Motion"))
+        self.assertIn("(10_RIG_A_GAME_SCENE.md)", _read(os.path.join(tut, "README.md"), "utf-8"))
+        folder = os.path.join(tut, "files", "10", "MyDownRig")
+        base = "assets/MyDownRig/rigs/down/"
+        raw = {base + fn: open(os.path.join(folder, *(base + fn).split("/")), "rb").read()
+               for fn in ("scene.json", "skeleton.json", "skin.json")}
+        scene = json.loads(raw[base + "scene.json"].decode("utf-8"))
+        self.assertEqual(scene["images"], "down_")
+        self.assertEqual(scene["when"], {"store": "current_scene.body", "is": "down_body"})
+        k, motion = Rig("test_tutorial_08").kit(raw=raw)
+        s = motion.rig_scene(base + "scene.json", mod=k["scmk"].register("MyDownRig"), apply=False)
+        self.assertIsNotNone(s)
+        for bone in ("root", "chest", "neck", "leg_l", "leg_r"):
+            self.assertIn(bone, s.rig.parent)
+        self.assertIn("breathe", s.rig.anims)
+        for name in ("body", "strip_0", "strip_4", "legs", "head"):
+            self.assertIsNotNone(s.layer_for("image", name), name)
+        for name in ("body_hit", "legs_hit", "head_hit", "hit", "background"):
+            self.assertIsNone(s.layer_for("image", name), name)     # while she's hit: the game's own pictures
+        studio = json.loads(_read(os.path.join(folder, *(base + "studio.json").split("/")), "utf-8"))
+        self.assertEqual(studio["picture"], {"game": "images/scenes/down/body_1.png"})
+        # the code: one call to SC Motion's scm_rig_add, nothing without SC Motion
+        code = python_blocks(os.path.join(folder, "mydownrig_10.rpy"))
+        self.assertEqual([p for p, c in code], [9997])
+        calls = []
+        ns = {"scm_rig_add": lambda key, path, texts, part=None: calls.append((key, path, texts)) or True}
+        exec(compile(code[0][1], "mydownrig_10.rpy", "exec"), ns)
+        self.assertEqual(len(calls), 1)
+        key, path, texts = calls[0]
+        self.assertEqual((key, path), ("mydownrig_down", base + "scene.json"))
+        for lang in ("en", "ru"):
+            self.assertTrue(texts[lang]["name"] and texts[lang]["tip"], lang)
+        exec(compile(code[0][1], "mydownrig_10.rpy", "exec"), {})
+
     def scene_kit(self, scene=None, drop=(), raw_scene=None, extra=None, **kw):
         raw = {p: b"" for p in self.PICTURES if p not in drop}
         raw.update(extra or {})
@@ -5949,6 +6072,83 @@ class NewScene(unittest.TestCase):
         k["_scmk_newscene_finish"]()
         self.assertIs(k["SCMK_NEWSCENES"][self.KEY]["mod"], m)
         self.assertEqual(store.SEX_EVENT_PROFILES[self.KEY]["label"], "prepare_examplenewscene_grind_event")
+
+    def test_json_scenes_in_renpys_store(self):
+        # found by tutorial 9's game check (0.9.22): in the game's store dict and list are Ren'Py's revertable kinds,
+        # and a scene read from scmk.json is plain JSON: the checker said "a scene is a dict" and switched the mod off
+        k, store, enemy, screens = self.kit()
+
+        class RevertableList(list):
+            pass
+
+        class RevertableDict(dict):
+            pass
+        k["list"], k["dict"] = RevertableList, RevertableDict
+        data, errors = k["scmk_json_check"](json.dumps({"scenes": {self.KEY: self.spec()}}),
+                                            own_prefix="examplenewscene_")
+        self.assertEqual(errors, [])
+        self.assertEqual(k["scmk_scene_check"](self.KEY, json.loads(json.dumps(self.spec())), "ExampleNewScene"), [])
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "ExampleNewScene"))
+        _write(os.path.join(tmp, "ExampleNewScene", "scmk.json"),
+               json.dumps({"scenes": {self.KEY: self.spec()}}).encode("utf-8"))
+        m = k["_scmk_data_load"]("ExampleNewScene", {"path": os.path.join(tmp, "ExampleNewScene"), "version": "1.0",
+                                                     "name": "ExampleNewScene"})
+        self.assertTrue(m.enabled)
+        k["_scmk_ns_data_register"]()
+        k["_scmk_newscene_finish"]()
+        self.assertIn(self.KEY, k["SCMK_NEWSCENES"])
+        self.assertEqual(store.SEX_EVENT_PROFILES[self.KEY]["label"], "prepare_examplenewscene_grind_event")
+
+    def test_tutorial_09(self):
+        # tutorial 9, "A new scene by reference" (0.9.22): its page, its line in the index, and the finished mod next to
+        # it. The scmk.json the page prints is the one in files/09 and passes the kit's checker; the rig copied from
+        # ExampleNewScene loads, keyed to the tutorial's scene; the scene registers from scmk.json
+        tut = os.path.join(REPO, "docs", "tutorials")
+        page = _read(os.path.join(tut, "09_NEW_SCENE.md"), "utf-8")
+        self.assertTrue(page.startswith("# 9. A new scene by reference"))
+        self.assertIn("(09_NEW_SCENE.md)", _read(os.path.join(tut, "README.md"), "utf-8"))
+        blocks = [b for b in re.findall(r"```json\n(.*?)```", page.replace("\r\n", "\n"), re.S) if '"scenes"' in b]
+        self.assertTrue(blocks)
+        folder = os.path.join(tut, "files", "09", "MyNewScene")
+        text = _read(os.path.join(folder, "scmk.json"), "utf-8")
+        self.assertEqual(json.loads(blocks[-1]), json.loads(text))      # the page's last one is the finished file
+        k, store, enemy, screens = self.kit()
+        for t in blocks + [text]:
+            data, errors = k["scmk_json_check"](t, own_prefix="mynewscene_")
+            self.assertEqual(errors, [])
+        key = "mynewscene_grind"
+        spec = json.loads(text)["scenes"][key]
+        path = "assets/MyNewScene/rigs/grind/scene.json"
+        self.assertEqual(spec["rig"], path)
+        raw = {}
+        for fn in ("scene.json", "skeleton.json", "skin.json"):
+            raw["assets/MyNewScene/rigs/grind/" + fn] = open(os.path.join(folder, *(path.rsplit("/", 1)[0] + "/" + fn)
+                                                                         .split("/")), "rb").read()
+        scene = json.loads(raw[path].decode("utf-8"))
+        self.assertEqual(scene["when"], {"store": "current_scene.scmk_key", "is": key})
+        rk, motion = Rig("test_tutorial_08").kit(raw=raw)
+        self.assertIsNotNone(motion.rig_scene(path, mod=rk["scmk"].register("MyNewScene"), apply=False))
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "MyNewScene"))
+        _write(os.path.join(tmp, "MyNewScene", "scmk.json"), text.encode("utf-8"))
+        m = k["_scmk_data_load"]("MyNewScene", {"path": os.path.join(tmp, "MyNewScene"), "version": "1.0",
+                                                "name": "MyNewScene"})
+        k["_scmk_ns_data_register"]()
+        names, paths = set(), set()
+        for d in [spec["pictures"], spec["orgasm"], spec["cum_pictures"], {"p": spec["gallery"]["preview"]}] + [
+                s.get("pictures") or {} for p in spec["positions"] for s in p["steps"]]:
+            for v in d.values():
+                (paths if "/" in v else names).add(v)
+        images = k["renpy"].display.image.images
+        for n in names:
+            images[(n,)] = n                                               # the game's image names, by reference
+        k["renpy"].loadable = lambda p: p in paths
+        k["scmk"].motion.rig_scene = lambda path, mod=None, active=None, **kw: object()
+        k["_scmk_newscene_finish"]()
+        self.assertEqual(m.warnings, [])
+        self.assertTrue(k["scmk_scene_ok"](key))
+        self.assertEqual(store.SEX_EVENT_PROFILES[key]["label"], "prepare_mynewscene_grind_event")
 
     def test_example_new_scene(self):
         # examples/ExampleNewScene: a new scene of the bandit's pictures, its own grind rig (step 0.9.20)

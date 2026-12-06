@@ -38,6 +38,12 @@ Words the guides use, in plain terms.
 
 **Weights**: how much each bone pulls on each part of the picture. In SC Mod Studio you set them with **reach circles**: the parts inside a bone's circle follow that bone.
 
+**Rig scene**: a rig put on a scene of the game: which of the game's pictures it bends, how, and when. It's written in a **scene.json** next to the rig's files; SC Motion plays its own and yours ([tutorial 10](tutorials/10_RIG_A_GAME_SCENE.md)).
+
+**scene.json**: the file that makes a rig a rig scene. Every key: [Rig files](code/RIG_FORMAT.md#scenejson).
+
+**New scene**: a whole new sex event from a mod, made of the game's pictures by reference: its own gallery card, and bandits (or others) can pick it in a fight ([tutorial 9](tutorials/09_NEW_SCENE.md)).
+
 ---
 
 For coded mods:

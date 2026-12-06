@@ -246,6 +246,54 @@ class ModJsonSchema1(unittest.TestCase):
         errors = m.check()
         self.assertTrue(any(e.startswith("mod.json: ") and "1.0-beta" in e for e in errors), errors)
 
+    def test_scenes_kept_and_checked(self):
+        # 0.9.22, tutorial 9: a scene is written into scmk.json by hand (the Studio has no form for it); opening and
+        # saving the mod keeps it as it was, and Check names a mistake in it
+        folder = core.new_mod("NoCodeRules", "SceneKeep", "", "me", self.tmp)
+        b = "images/scenes/sex_event_type_bandit/"
+        scene = {"title": "Slow Grind", "desire": "pussy", "enemies": ["bandit"], "layers": ["body", "penis"],
+                 "pictures": {"body": b + "body.png", "penis": "image_sex_event_type_bandit_penis_out"},
+                 "positions": [{"key": "main", "main": True, "cum": ["pussy_on"],
+                                "steps": [{"status": "vaginal_sex", "act": "pussy_fukc"}]}]}
+        sj = os.path.join(folder, "scmk.json")
+        with open(sj, encoding="utf-8") as f:
+            data = json.load(f)
+        data["scenes"] = {"scenekeep_grind": scene}
+        with open(sj, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        m = core.Mod(folder)
+        errors = m.check()
+        self.assertEqual(len([e for e in errors if "scenes" in e]), 1, errors)
+        self.assertTrue(any("pussy_fukc" in e for e in errors), errors)
+        m.save()
+        with open(sj, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["scenes"], {"scenekeep_grind": scene})
+
+    def test_scenes_raise_the_kit_in_both(self):
+        # review of 0.9.22, Critical 1 (tutorial 9): scenes in scmk.json work from kit 0.9.21, so a save (Try it, Make
+        # the zip) raises "kit" and mod.json's "SCModKit" to it, as skills raise them to 0.7.2; and the reader's flow,
+        # a Notepad edit (the rig line) then the mod opened again before Try it, keeps the edit
+        folder = core.new_mod("NoCodeRules", "SceneKit", "", "me", self.tmp)
+        b = "images/scenes/sex_event_type_bandit/"
+        scene = {"title": "Slow Grind", "desire": "pussy", "enemies": ["bandit"], "layers": ["body", "penis"],
+                 "pictures": {"body": b + "body.png", "penis": "image_sex_event_type_bandit_penis_out"},
+                 "positions": [{"key": "main", "main": True, "cum": ["pussy_on"],
+                                "steps": [{"status": "vaginal_sex", "act": "pussy_fuck"}]}]}
+        sj = os.path.join(folder, "scmk.json")
+        with open(sj, "w", encoding="utf-8") as f:
+            json.dump({"kit": ">=0.9.21", "title": "Scene Kit", "scenes": {"scenekit_grind": scene}}, f, indent=2)
+        m = core.Mod(folder)                     # opened in the Studio: mod.json still asks for the template's >=0.3
+        m.save()                                 # Try it in the game saves first
+        mj, data = self.files(folder)
+        self.assertEqual((mj["needs"]["SCModKit"], data["kit"]), (">=0.9.21", ">=0.9.21"))
+        data["scenes"]["scenekit_grind"]["rig"] = "assets/SceneKit/rigs/grind/scene.json"      # Notepad
+        with open(sj, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        core.Mod(folder).save()                  # opened again (Recent), then Try it
+        mj, data = self.files(folder)
+        self.assertEqual(data["scenes"]["scenekit_grind"]["rig"], "assets/SceneKit/rigs/grind/scene.json")
+        self.assertEqual((mj["needs"]["SCModKit"], data["kit"]), (">=0.9.21", ">=0.9.21"))
+
     def test_skills_raise_the_kit_in_both(self):
         folder = core.new_mod("NoCodeRules", "WithSkill", "", "me", self.tmp)
         m = core.Mod(folder)

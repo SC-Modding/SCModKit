@@ -12,6 +12,8 @@ Step by step, with pictures, from installing the kit to a coded mod with its own
 | 6 | [Battle Journal: a bigger coded mod](06_BATTLE_JOURNAL.md): events, save data, a key, a button on the map, your own window, two languages | coders | yes | 1 to 2 hours |
 | 7 | [A skill without code](07_SKILL_WITHOUT_CODE.md): a battle skill with a cut-in and a status with its own icon, in two languages, made in SC Mod Studio | anyone with an idea for a skill | no | 30 min |
 | 8 | [Your first rig](08_FIRST_RIG.md): a picture that waves, bent by its bones, made in SC Mod Studio's Rigs section | anyone who wants things to move | no | 30 min |
+| 9 | [A new scene by reference](09_NEW_SCENE.md): a whole new sex event made of the game's pictures, with its own gallery card and motion, in one file | anyone with an idea for a scene | no | 30 min |
+| 10 | [Rigging a game scene for SC Motion](10_RIG_A_GAME_SCENE.md): one of the game's own pictures on a rig, played by SC Motion with its speed, force and a switch of its own | anyone who wants the game's pictures to move | ten lines | 45 min |
 
 Then: [Sharing your mod](../nocode/SHARING.md). Words you don't know: the [glossary](../GLOSSARY.md). Stuck: [troubleshooting](../TROUBLESHOOTING.md).
 

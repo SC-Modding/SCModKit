@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "MyDownRig",
+  "name": "My Down Rig",
+  "version": "0.1.0",
+  "author": "you",
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=0.9.18",
+    "SCMotion": ">=0.2.12",
+    "BattleMotion": ">=0.4.0"
+  }
+}

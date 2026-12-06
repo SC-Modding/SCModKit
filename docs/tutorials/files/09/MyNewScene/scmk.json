@@ -1,0 +1,44 @@
+{
+  "kit": ">=0.9.21",
+  "title": "My New Scene",
+  "scenes": {
+    "mynewscene_grind": {
+      "title": {"en": "Slow Grind", "ru": "Медленное трение"},
+      "hint": {"en": "A bandit grinds against her before he takes her (My New Scene)",
+               "ru": "Бандит трётся о неё, прежде чем взять её (My New Scene)"},
+      "desire": "pussy",
+      "limit": 60,
+      "enemies": ["bandit"],
+      "layers": ["body", "head", "hand", "penis"],
+      "pictures": {
+        "body": "images/scenes/sex_event_type_bandit/body.png",
+        "head": "image_sex_event_type_bandit_head_default",
+        "hand": "image_sex_event_type_bandit_hand_default",
+        "penis": "image_sex_event_type_bandit_penis_out"
+      },
+      "positions": [
+        {"key": "main", "main": true, "cum": ["pussy_in", "pussy_on"], "steps": [
+          {"status": "vaginal_petting", "act": "pussy_touch",
+           "pictures": {"head": "image_sex_event_type_bandit_head_insert",
+                        "hand": "image_sex_event_type_bandit_hand_sex"}},
+          {"status": "vaginal_sex", "act": "pussy_fuck",
+           "pictures": {"penis": "image_sex_event_type_bandit_penis_in",
+                        "head": "image_sex_event_type_bandit_head_sex"}}
+        ]},
+        {"key": "left_hand", "cum": ["hand", "hair"], "steps": [
+          {"status": "left_hand_handjob", "act": "handjob"}
+        ]}
+      ],
+      "orgasm": {"head": "image_sex_event_type_bandit_head_sex_cum"},
+      "cum_pictures": {
+        "pussy_in": "images/scenes/sex_event_type_bandit/cum_pussy_in.png",
+        "pussy_on": "images/scenes/sex_event_type_bandit/cum_pussy_on.png",
+        "hand": "images/scenes/sex_event_type_bandit/cum_hand.png",
+        "hair": "images/scenes/sex_event_type_bandit/cum_hair.png"
+      },
+      "gallery": {"location": "landingbay", "enemies": ["bandit"],
+                  "preview": "images/scenes/gallery/sex_event_type_bandit.png"},
+      "rig": "assets/MyNewScene/rigs/grind/scene.json"
+    }
+  }
+}

@@ -128,7 +128,8 @@ A rig's files: `skeleton.json` (the bones and the animations), `skin.json` (the 
 the pins), `motion.json` (the generators, the Studio's), `studio.json` (which picture it bends) and `masks.json`
 (the masks you drew). The rig keeps only the picture's path: a game picture is read from the game each time, so nothing
 of the game's goes into your mod. To make a rig move in a scene, `scene.json` says which pictures it bends and when:
-coders, see [API.md, Motion](../code/API.md#motion); tutorials 9 and 10 come with the next update.
+step by step in [A new scene by reference](../tutorials/09_NEW_SCENE.md) and [Rigging a game scene for SC
+Motion](../tutorials/10_RIG_A_GAME_SCENE.md); every key in [Rig files](../code/RIG_FORMAT.md).
 
 ## The in-game Mod Maker
 
