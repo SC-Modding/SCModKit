@@ -977,6 +977,317 @@ class SaveMods(unittest.TestCase):
                                  k["scmk_t"]("save_mods_older", name="Old", saved="2", now="1")])
 
 
+class ModSets(unittest.TestCase):
+    # 1.0.4: named sets of which mods are on and their kit settings, in mods/mod_sets.json, switched from the kit
+    def kit(self, off=None):
+        k = SaveMods.kit(self, off=off)
+        tmp, ms = k["_tmp"], k["store"].mod_support
+        m = k["scmk"].register("Pics", version="1.0")
+        m.folder = "Pics"
+        page = m.settings()
+        page.toggle("pics_on", "On", default=True)
+        page.slider("pics_size", "Size", 0, 10, default=5)
+        with open(os.path.join(tmp, "enabled.json"), "w", encoding="utf-8") as f:
+            json.dump(["Pics", "SCModKit"], f)
+        self.applied, self.notified = [], []
+        ms.root = tmp
+        ms.apply = lambda sel: self.applied.append(sorted(sel))
+        k["renpy"].notify = lambda msg: self.notified.append(msg)
+        self.tmp = tmp
+        return k, ms
+
+    def raise_restart(self, sel):
+        self.applied.append(sorted(sel))
+        raise self.Restart()
+
+    class Restart(ControlFlow):
+        # Ren'Py's restart (QuitException) is one of renpy.game.CONTROL_EXCEPTIONS, as ControlFlow stands in for here
+        pass
+
+    def path(self, name="mod_sets.json"):
+        return os.path.join(self.tmp, name)
+
+    def write_file(self, data):
+        self.write_raw(json.dumps(data))
+
+    def write_raw(self, text):
+        with open(self.path(), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def read_file(self):
+        return json.loads(self.read_raw())
+
+    def read_raw(self, name="mod_sets.json"):
+        with open(self.path(name), encoding="utf-8") as f:
+            return f.read()
+
+    # ---- Task 1: the file and the sets ----------------------------------------
+    def test_save_then_read(self):
+        k, ms = self.kit()                              # enabled.json lists ["Pics", "SCModKit"]
+        k["persistent"].pics_size = 7
+        self.assertTrue(k["scmk_modsets_save"]("  Story  "))
+        data, state = k["scmk_modsets_read"]()
+        self.assertEqual(state, "ok")
+        s = data["sets"][0]
+        self.assertEqual(s["name"], "Story")
+        self.assertEqual([m["folder"] for m in s["mods"]], ["Pics", "SCModKit"])          # enabled.json's order
+        self.assertEqual(s["mods"][1], {"id": "SCModKit", "name": "SC Mod Kit", "version": "0.9.23",
+                                        "folder": "SCModKit"})
+        self.assertEqual(s["settings"], {"Pics": {"pics_on": True, "pics_size": 7}})       # no kit Game page
+        self.assertRegex(s["saved"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+        self.assertEqual(data["schema_version"], 1)
+
+    def test_same_name_replaces_in_place(self):
+        k, ms = self.kit()
+        for n in ("A", "B", "a"):
+            k["scmk_modsets_save"](n)
+        self.assertEqual([s["name"] for s in k["scmk_modsets_list"]()], ["a", "B"])
+        k["scmk_modsets_delete"]("b")
+        self.assertEqual([s["name"] for s in k["scmk_modsets_list"]()], ["a"])
+
+    def test_unknown_fields_kept(self):
+        k, ms = self.kit()
+        self.write_file({"schema_version": 1, "store": {"x": 1}, "sets": [{"name": "Old", "icon": "star"}, 5]})
+        k["scmk_modsets_save"]("New")
+        data, _ = k["scmk_modsets_read"]()
+        self.assertEqual(data["store"], {"x": 1})
+        self.assertEqual(data["sets"][0], {"name": "Old", "icon": "star"})
+        self.assertEqual(data["sets"][1], 5)
+        self.assertEqual([s["name"] for s in k["scmk_modsets_list"]()], ["Old", "New"])
+
+    def test_broken_file_kept_aside(self):
+        k, ms = self.kit()
+        self.write_raw("{not json")
+        self.assertEqual(k["scmk_modsets_read"](), (None, "broken"))
+        self.assertTrue(k["scmk_modsets_save"]("A"))
+        kept = k["SCMK_MODSETS"]["kept"]
+        self.assertRegex(kept, r"^mod_sets\.broken-\d{8}-\d{6}\.json$")
+        self.assertEqual(self.read_raw(kept), "{not json")
+        self.assertEqual([s["name"] for s in self.read_file()["sets"]], ["A"])
+
+    def test_newer_schema_read_only(self):
+        k, ms = self.kit()
+        self.write_file({"schema_version": 2, "sets": [{"name": "X"}]})
+        self.assertEqual(k["scmk_modsets_read"](), (None, "newer"))
+        self.assertEqual(k["scmk_modsets_list"](), [])
+        self.assertFalse(k["scmk_modsets_save"]("A"))
+        self.assertEqual(self.read_file()["schema_version"], 2)
+
+    def test_resolve_by_id_or_folder_kit_always_on(self):
+        k, ms = self.kit(off={"Calm": {"name": "Calm"}})
+        entry = {"name": "S", "mods": [{"id": "Calm", "folder": "Calm_old"}, {"id": "gone", "folder": "Gone"}]}
+        folders, missing = k["scmk_modsets_resolve"](entry)
+        self.assertEqual(folders, ["Calm", "SCModKit"])
+        self.assertEqual([m["id"] for m in missing], ["gone"])
+        k["scmk_modsets_save"]("Now")
+        self.assertEqual(k["scmk_modsets_list"](), [{"name": "Now", "on_now": True, "missing": 0}])
+
+    def test_on_now_compares_settings(self):
+        # Task 4's game run: two sets of the same mods with other settings both showed "on now" (Switch greyed out), so
+        # a player couldn't switch between them; "on now" needs the same mods and the same settings
+        k, ms = self.kit()
+        k["persistent"].pics_size = 7
+        k["scmk_modsets_save"]("Seven")
+        k["persistent"].pics_size = 2
+        k["scmk_modsets_save"]("Two")
+        self.assertEqual([(s["name"], s["on_now"]) for s in k["scmk_modsets_list"]()], [("Seven", False), ("Two", True)])
+        k["persistent"].pics_size = None                       # back to the default (5): neither
+        self.assertEqual([s["on_now"] for s in k["scmk_modsets_list"]()], [False, False])
+
+    def test_store_stays_on(self):
+        # Task 4's game run: a set saved before SCModStore was installed switched the store off; a mod manager that's
+        # on now stays on, like the kit (one that's installed but off isn't switched on)
+        k, ms = self.kit(off={"Calm": {"name": "Calm"}})
+        ms.active["SCModStore"] = os.path.join(self.tmp, "SCModStore")
+        k["SCMK_SAVEMODS"]["now"] = None
+        k["store"].mod_support.metadata = (lambda old: lambda path: {"name": "SCModStore"}
+                                           if os.path.basename(path) == "SCModStore" else old(path))(ms.metadata)
+        folders, missing = k["scmk_modsets_resolve"]({"name": "S", "mods": [{"id": "Calm", "folder": "Calm"}]})
+        self.assertEqual(folders, ["Calm", "SCModKit", "SCModStore"])
+        del ms.active["SCModStore"]
+        k["SCMK_SAVEMODS"]["now"] = k["SCMK_SAVEMODS"]["off"] = None
+        folders, missing = k["scmk_modsets_resolve"]({"name": "S", "mods": [{"id": "Calm", "folder": "Calm"}]})
+        self.assertEqual(folders, ["Calm", "SCModKit"])
+
+    def test_names_trimmed_capped_escaped(self):
+        k, ms = self.kit()
+        self.assertIsNone(k["scmk_modsets_name"]("   "))
+        self.assertIsNone(k["scmk_modsets_name"](None))
+        self.assertEqual(len(k["scmk_modsets_name"]("x" * 99)), 40)
+        self.assertFalse(k["scmk_modsets_save"](" "))
+        k["scmk_modsets_save"]("{b}[x]")
+        self.assertEqual(k["scmk_modsets_list"]()[0]["name"], "{b}[x]")      # escaping is the screens' (Task 3)
+
+    def test_store_types_dont_break_the_file(self):
+        # Task 4's game run: in Ren'Py's store "dict" and "list" are its own revertable types, so a check against them
+        # called the kit's own file broken (json gives plain dicts). The kit checks against the builtins.
+        k, ms = self.kit()
+
+        class RDict(dict):
+            pass
+
+        class RList(list):
+            pass
+        k["dict"], k["list"], k["tuple"] = RDict, RList, type("RTuple", (tuple,), {})
+        self.assertTrue(k["scmk_modsets_save"]("A"))
+        self.assertEqual(k["scmk_modsets_read"]()[1], "ok")
+        self.assertTrue(k["scmk_modsets_save"]("B"))
+        self.assertIsNone(k["SCMK_MODSETS"]["kept"])
+        self.assertEqual([s["name"] for s in k["scmk_modsets_list"]()], ["A", "B"])
+        self.assertEqual(k["_scmk_modsets_plain"]({"x": [1, 2]}), (True, {"x": [1, 2]}))
+
+    def test_no_mod_support_no_sets(self):
+        k = load_kit()
+        self.assertIsNone(k["scmk_modsets_path"]())
+        self.assertEqual(k["scmk_modsets_list"](), [])
+        self.assertFalse(k["scmk_modsets_save"]("A"))
+
+    # ---- Task 2: switching and the next start ---------------------------------
+    def test_switch_lets_the_restart_through(self):
+        k, ms = self.kit(off={"Calm": {"name": "Calm"}})
+        self.write_file({"schema_version": 1, "sets": [{"name": "S",
+            "mods": [{"id": "Calm", "folder": "Calm"}, {"id": "Pics", "folder": "Pics"}],
+            "settings": {"Pics": {"pics_size": 2}}}]})
+        ms.apply = self.raise_restart
+        with self.assertRaises(self.Restart):
+            k["scmk_modsets_switch"]("S")
+        self.assertEqual(self.applied, [["Calm", "Pics", "SCModKit"]])
+        self.assertEqual(k["persistent"].pics_size, 2)
+        self.assertEqual(k["persistent"].scmk_modset_undo, {"name": "S", "old": {"pics_size": None}})
+
+    def test_refused_apply_rolls_back_settings(self):
+        k, ms = self.kit()                              # apply records and returns, as the store's on a refusal
+        k["persistent"].pics_size = 7
+        self.write_file({"schema_version": 1, "sets": [{"name": "S", "mods": [{"id": "Pics", "folder": "Pics"}],
+                                                         "settings": {"Pics": {"pics_size": 2}}}]})
+        k["scmk_modsets_switch"]("S")
+        self.assertEqual(self.applied, [["Pics", "SCModKit"]])
+        self.assertEqual(k["persistent"].pics_size, 7)
+        self.assertIsNone(k["persistent"].scmk_modset_undo)
+        self.assertEqual(self.notified, [k["scmk_t"]("sets_refused")])
+
+    def test_bad_settings_never_written(self):
+        k, ms = self.kit()
+        ms.apply = self.raise_restart
+        self.write_file({"schema_version": 1, "sets": [{"name": "S", "mods": [{"id": "Pics", "folder": "Pics"}],
+            "settings": {"Pics": {"_hidden": 1, "scmk_g_fps": 30, "a b": 1, "pics_on": "yes", "pics_size": 99},
+                         "Gone": {"gone_x": 1}}}]})               # Gone isn't installed: its settings aren't written
+        with self.assertRaises(self.Restart):
+            k["scmk_modsets_switch"]("S")
+        for key in ("_hidden", "scmk_g_fps", "a b", "gone_x"):
+            self.assertIsNone(getattr(k["persistent"], key, None))
+        self.assertIsNone(getattr(k["persistent"], "pics_on", None))      # its row takes a bool only
+        self.assertIsNone(getattr(k["persistent"], "pics_size", None))    # 99 is past the slider's 10
+
+    def test_settings_keyed_by_the_mods_list_id(self):
+        # review of 1.0.4, Important 1: a mod whose register id isn't its folder (a kit mod unzipped as "Tint-main")
+        # had its settings saved under the register id but matched by folder, so a switch skipped them
+        k, ms = self.kit()
+        ms.active["Tint-main"] = os.path.join(self.tmp, "Tint-main")
+        k["SCMK_SAVEMODS"]["now"] = None
+        m = k["scmk"].register("Tint", version="1.0")
+        m.folder = "Tint-main"
+        m.settings().toggle("tint_on", "On", default=False)
+        k["persistent"].tint_on = True
+        k["scmk_modsets_save"]("S")
+        self.assertEqual(self.read_file()["sets"][0]["settings"]["Tint-main"], {"tint_on": True})
+        k["persistent"].tint_on = False
+        ms.apply = self.raise_restart
+        with self.assertRaises(self.Restart):
+            k["scmk_modsets_switch"]("S")
+        self.assertIs(k["persistent"].tint_on, True)
+        # a file keyed by the register id (as 0.9.24's first builds wrote it) still applies
+        k["persistent"].tint_on = False
+        self.write_file({"schema_version": 1, "sets": [{"name": "Old", "mods": [{"id": "Tint-main", "folder": "Tint-main"}],
+                                                         "settings": {"Tint": {"tint_on": True}}}]})
+        with self.assertRaises(self.Restart):
+            k["scmk_modsets_switch"]("Old")
+        self.assertIs(k["persistent"].tint_on, True)
+
+    def test_apply_error_puts_settings_back(self):
+        # review of 1.0.4, Minor 3 graded Important: an apply failing with an error (not the restart) left the settings
+        # switched while the mods weren't
+        k, ms = self.kit()
+        k["persistent"].pics_size = 7
+        self.write_file({"schema_version": 1, "sets": [{"name": "S", "mods": [{"id": "Pics", "folder": "Pics"}],
+                                                         "settings": {"Pics": {"pics_size": 2}}}]})
+
+        def broken(sel):
+            raise ValueError("a bug in an apply")
+        ms.apply = broken
+        with self.assertRaises(ValueError):
+            k["scmk_modsets_switch"]("S")
+        self.assertEqual(k["persistent"].pics_size, 7)
+        self.assertIsNone(k["persistent"].scmk_modset_undo)
+
+    def test_loaded_mods_write_only_declared_keys(self):
+        # review of 1.0.4, Minor 4 graded Important: an entry under the kit's id or a loaded mod could write any plain
+        # persistent key (the game's own too); a loaded mod's entry writes only keys its page declares, the kit's none
+        k, ms = self.kit(off={"Calm": {"name": "Calm"}})
+        ms.apply = self.raise_restart
+        self.write_file({"schema_version": 1, "sets": [{"name": "S",
+            "mods": [{"id": "Pics", "folder": "Pics"}, {"id": "Calm", "folder": "Calm"}],
+            "settings": {"Pics": {"gallery_all": True, "pics_size": 3}, "SCModKit": {"game_flag": 1},
+                         "Calm": {"calm_level": 2}}}]})          # Calm isn't loaded: checked at the next start
+        with self.assertRaises(self.Restart):
+            k["scmk_modsets_switch"]("S")
+        self.assertIsNone(getattr(k["persistent"], "gallery_all", None))
+        self.assertIsNone(getattr(k["persistent"], "game_flag", None))
+        self.assertEqual(k["persistent"].pics_size, 3)
+        self.assertEqual(k["persistent"].calm_level, 2)
+
+    def test_long_names_wrap_in_the_row(self):
+        # review of 1.0.4, Important 2: a frame doesn't clip, so a long name on one line ("nobreak") drew over the
+        # row's mark and buttons (40 Chinese characters at size 20 are ~800 px); the name wraps in its column instead
+        with open(os.path.join(KIT, "scmk_62_modsets.rpy"), encoding="utf-8") as f:
+            row = f.read().split("screen scmk_modsets_row")[1].split("\nscreen ")[0]
+        name_line = next(l for l in row.splitlines() if "scmk_modsets_esc(_s[\"name\"])" in l)
+        self.assertNotIn("nobreak", name_line)
+        self.assertIn("xsize", name_line)
+        self.assertIn('language "anywhere"', name_line)     # one long word (40 W's in the game check) breaks too
+
+    def test_next_start_puts_back_undeclared_keys(self):
+        k, ms = self.kit()
+        k["persistent"].other_mode = "new"
+        k["persistent"].pics_size = 3
+        k["persistent"].scmk_modset_undo = {"name": "S", "old": {"other_mode": "old", "pics_size": 5}}
+        k["_scmk_modsets_next_start"]()
+        self.assertEqual(k["persistent"].other_mode, "old")     # no loaded page declares it
+        self.assertEqual(k["persistent"].pics_size, 3)          # Pics declares it and 3 is fine
+        self.assertIsNone(k["persistent"].scmk_modset_undo)
+
+    # ---- Task 3: the Game page section and the dialogs ------------------------
+    def test_page_has_the_section(self):
+        k, ms = self.kit()
+        rows = [i for i in k["scmk"].me.page.items if i.kind == "custom"]
+        self.assertEqual([i.screen for i in rows], ["scmk_modsets_row"])
+        self.assertTrue(k["scmk"].me.page.visible(rows[0]))
+
+    def test_section_hidden_without_mod_support(self):
+        k = load_kit()
+        row = next(i for i in k["scmk"].me.page.items if i.kind == "custom")
+        self.assertFalse(k["scmk"].me.page.visible(row))
+
+    def test_missing_lines_escaped_and_capped(self):
+        k, ms = self.kit()
+        missing = [{"id": "m%d" % i, "name": "{b}M%d" % i, "version": "1", "folder": "M%d" % i} for i in range(10)]
+        lines = k["scmk_modsets_missing_lines"](missing)
+        self.assertEqual(lines[0], k["scmk_t"]("sets_missing", name="{{b}M0", version="1"))
+        self.assertEqual(len(lines), 9)
+        self.assertEqual(lines[-1], k["scmk_t"]("save_mods_more", n=2))
+        self.assertEqual(k["scmk_modsets_missing_lines"]([{"id": "x"}]), [k["scmk_t"]("sets_missing", name="x",
+                                                                                         version="").strip()])
+
+    def test_saving_from_the_dialog(self):
+        k, ms = self.kit()
+        self.write_raw("{not json")
+        k["scmk_modsets_ask_name"]()
+        k["SCMK_MODSETS"]["typed"] = "  Mine "
+        k["scmk_modsets_save_typed"]()
+        self.assertEqual([s["name"] for s in k["scmk_modsets_list"]()], ["Mine"])
+        self.assertEqual(self.notified, [k["scmk_t"]("sets_kept", file=k["SCMK_MODSETS"]["kept"])])
+
+
 class BugReport(unittest.TestCase):
     TB = """While running game code:
   File "game/source/scenes/map.rpy", line 46, in script

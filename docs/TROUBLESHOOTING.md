@@ -83,6 +83,14 @@ Don't store objects of your own classes on `hero`, `game` or other saved objects
 ## A player's save says "Mods changed"
 Since 0.9.23 every save records the mods that were on ([A save's mods](code/SAVE_RECORD.md)). The mark means one of them isn't installed now, is switched off, or is older now; loading it lists which, with Load anyway and Cancel. If your mod is the one named, the player removed or downgraded it: Load anyway loads the save as it is. Your mod's `mod.json` `"id"` is how it's known across folder names, so keep it the same between versions.
 
+## Switching a mod set didn't change the mods
+Since 0.9.24 the kit switches a set through the game's own apply (or SCModStore's, which replaces it), so the game's
+checks, or the store's, run first. When they refuse, the game doesn't restart, the kit puts the set's settings back and
+says so ("The mods weren't switched..."). With SCModStore that is usually two mods with the same label: the store
+shows which. The kit's log, `mod_logs/SCModKit.txt`, has a "mod sets:" line for each step. If your mod's settings
+didn't come back after a switch, check the keys on your settings page: a set only writes keys a page of a mod that's
+on declares, with a value its row can take ([Mod sets](code/MOD_SETS.md)).
+
 ## Testing
 - **Lint doesn't check mods:** Ren'Py's lint loads no mods. Use `tools/scmk_test/scmk_test.py`.
 - **Saves and settings leak between test runs:** persistent data is kept in two places (the savedir and `game/saves`). The test runner clears both unless `--keep-saves`.

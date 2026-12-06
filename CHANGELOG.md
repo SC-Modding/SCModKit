@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.9.24 (2026-12-06, no download)
+The second step toward 1.0: mod sets.
+
+**For players**
+- Mod sets, on the Game page under Saving: save which mods are on and the settings of every mod on the kit under a
+  name, switch to another set (it asks first, then the game restarts with those mods and settings, like the game's
+  Modifications menu), delete one. A mod of the set that isn't installed stays off and is named before the switch.
+  The kit itself stays on, and so does SCModStore if it's on. "on now" marks the set whose mods and settings you have.
+- The sets are kept in `mods/mod_sets.json`. A file that can't be read is never overwritten: the next save keeps it
+  aside and says so.
+- If the switch can't happen (the game can't write its list, or SCModStore refuses), the settings go back and you're
+  told.
+- In six languages, like the rest of the kit.
+
+**For modders**
+- The file's format, for tools and mod managers: [Mod sets](docs/code/MOD_SETS.md) (schema 1, the mods in load order,
+  the settings by mod id, fields a tool adds are kept). It goes to SCModStore as a Shared format issue.
+- A set writes only keys your settings page declares (a plain name, not `scmk_`), with values its row can take; keys
+  no enabled mod declares go back at the next start.
+- Docs: the players' page, Troubleshooting and the READMEs (six languages).
+- Tests: 355.
+
 ## 0.9.23 (2026-12-06, no download)
 The first step toward 1.0: a save's mods.
 

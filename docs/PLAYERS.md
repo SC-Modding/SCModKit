@@ -30,6 +30,12 @@ Modifications, pick **SC Mod Kit** (or a mod built on it), press **Options**. Or
 - Your autosaves, quick saves and the crash save are in the game's own **Load Game** list, named **Autosave**, **Quick save** and **Crash save**. A new autosave takes an empty slot, or replaces the oldest autosave; your own saves are never written over. Rename one (the quill) and it's yours: the kit won't replace it.
 - **A save made with other mods** is marked **Mods changed** before its date in the Save and Load lists: a mod it was made with isn't installed now, is switched off, or is an older version now. Loading it tells you which, with **Load anyway** (it loads as it is: it may not load, or what those mods added may be gone) and **Cancel**. Nothing in the save changes. A mod added since, or a newer version, doesn't count. Saves from before SC Mod Kit 0.9.23 have no record of their mods and load as before.
 
+**Mod sets** (on the Game page, under Saving; not on phones)
+- **Save the mods on now as a set...** keeps which mods are on and the settings of every mod on the kit (not the kit's own Game page: that's about your PC) under a name you give. A set with the same name is replaced.
+- **Switch** asks first, then the game restarts with that set's mods and their settings, like the game's own Modifications menu. A mod of the set that isn't installed stays off, and the question names it. The kit itself stays on, and so does SCModStore if it's on.
+- **on now** shows next to the set whose mods and settings are the ones you have now. **Delete** asks first, then removes the set (your mods and settings stay as they are).
+- The sets are kept in one file, `mods/mod_sets.json`, beside the game's own list of enabled mods. If that file can't be read, the next save keeps the old one aside as `mod_sets.broken-<date>.json` and starts a new one.
+
 **Speed** (off at first)
 - **Click to go on from the start warning**: the warning still shows; a click goes on instead of waiting 10 seconds.
 - **Long pauses**: the pauses you can't click through, mostly in battle, down to 25%.

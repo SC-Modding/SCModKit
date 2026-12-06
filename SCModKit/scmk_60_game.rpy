@@ -9,6 +9,7 @@
 #
 #   Safety       crash help, a save before the error window   (scmk_61_crash.rpy)
 #   Saving       autosaves, quick save and load keys            (scmk_62_saves.rpy)
+#   Mod sets     save, switch and delete sets of mods           (scmk_62_modsets.rpy)
 #   Speed        start warning, long pauses                     (scmk_63_speed.rpy)
 #   Performance  picture memory, loading ahead, frame rate, power saving (here; measuring and the map in scmk_65_perf.rpy)
 
@@ -111,6 +112,11 @@ init -899 python:
                     show_if="scmk_g_autosave", tip=lambda: T("g_autosave_quit_tip"))
         page.note(lambda: T("g_quick_note", save=scmk_key_bound_text("SCModKit.quicksave"),
                             load=scmk_key_bound_text("SCModKit.quickload")))
+
+        # mod sets (scmk_62_modsets.rpy): hidden without the game's mod list (mobile)
+        page.section(lambda: T("g_sec_sets"), show_if=scmk_modsets_path)
+        page.note(lambda: T("g_sets_note"), show_if=scmk_modsets_path)
+        page.custom("scmk_modsets_row", show_if=scmk_modsets_path)
 
         page.section(lambda: T("g_sec_speed"))
         page.toggle("scmk_g_splash", lambda: T("g_splash"), default=False, at_once=True,
