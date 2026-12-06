@@ -84,11 +84,23 @@ pub struct Sidecar {
     cmd: SidecarCmd,
     running: Option<Running>,
     next_id: u64,
+    startup: Duration,
 }
 
 impl Sidecar {
+    /// How long a start may take before its first answer: the onefile helper unpacks itself and, on a first run, the
+    /// antivirus scans it, which can take longer than a call's own time on a slow PC (a timeout kills it and leaves
+    /// its unpacked folder behind).
+    pub const STARTUP: Duration = Duration::from_secs(60);
+
     pub fn new(cmd: SidecarCmd) -> Self {
-        Sidecar { cmd, running: None, next_id: 0 }
+        Sidecar { cmd, running: None, next_id: 0, startup: Self::STARTUP }
+    }
+
+    /// Another start allowance (tests).
+    pub fn with_startup(mut self, startup: Duration) -> Self {
+        self.startup = startup;
+        self
     }
 
     fn start(&mut self) -> Result<(), SidecarError> {
@@ -181,7 +193,15 @@ impl Sidecar {
                 on_progress: &mut dyn FnMut(Value)) -> Result<Value, SidecarError> {
         if self.running.is_none() {
             self.start()?;
+            // the start first, with its own allowance (a ping); the request then keeps its own time
+            let startup = self.startup;
+            self.round("ping", json!({}), startup, false, &mut |_| {})?;
         }
+        self.round(method, params, timeout, long, on_progress)
+    }
+
+    fn round(&mut self, method: &str, params: Value, timeout: Duration, long: bool,
+             on_progress: &mut dyn FnMut(Value)) -> Result<Value, SidecarError> {
         self.next_id += 1;
         let id = self.next_id;
         let line = json!({"id": id, "method": method, "params": params}).to_string() + "\n";

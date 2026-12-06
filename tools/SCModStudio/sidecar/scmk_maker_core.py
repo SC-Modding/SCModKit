@@ -409,6 +409,11 @@ def release_zip(mod_folder, out_dir):
             for f in sorted(fs):
                 if f.endswith(".rpyc"):
                     continue
+                # the mod's own release zips at its top (this one, when the zip goes into the mod's folder, and older
+                # ones): never part of the mod
+                if os.path.normcase(r) == os.path.normcase(m.folder) and f.lower().startswith(m.id.lower() + "-") \
+                        and f.lower().endswith(".zip"):
+                    continue
                 full = os.path.join(r, f)
                 z.write(full, os.path.join(m.id, os.path.relpath(full, m.folder)).replace(os.sep, "/"))
     return path

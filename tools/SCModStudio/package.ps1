@@ -18,8 +18,21 @@ Push-Location $here
 try {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here "sidecar\build_sidecar.ps1")
     if ($LASTEXITCODE -ne 0) { throw "the sidecar's build failed" }
-    & node (Join-Path $here "ui\node_modules\@tauri-apps\cli\tauri.js") build
-    if ($LASTEXITCODE -ne 0) { throw "the app's build failed" }
+    # the release exe's panic texts would name the build's folders (the cargo registry in the builder's user folder, this
+    # repo's path in panic texts): mapped to short names, the user folder first (the last map that matches is used).
+    # Tauri's generated context still names src-tauri's folder (a compile-time string, not a path in the user's folder)
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+    $repo = (Resolve-Path (Join-Path $here "..\..")).Path
+    $rustflags = $env:RUSTFLAGS
+    $env:RUSTFLAGS = (@($rustflags, "--remap-path-prefix=$($env:USERPROFILE)=~", "--remap-path-prefix=$cargoHome=cargo",
+        "--remap-path-prefix=$repo=SCModKit") | Where-Object { $_ }) -join " "
+    try {
+        & node (Join-Path $here "ui\node_modules\@tauri-apps\cli\tauri.js") build
+        if ($LASTEXITCODE -ne 0) { throw "the app's build failed" }
+    }
+    finally {
+        $env:RUSTFLAGS = $rustflags
+    }
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
     New-Item -ItemType Directory -Force $out | Out-Null
     Copy-Item (Join-Path $here "src-tauri\target\release\sc-mod-studio.exe") $out
@@ -39,12 +52,14 @@ open).
 Windows may say it doesn't know the publisher: the program isn't signed. Choose More info, then Run anyway, if you
 got it from SC Mod Kit's own download.
 
-What it writes: your mods and rigs, where you choose; its settings in %APPDATA%\dev.scmodkit.studio; translation
-models, once downloaded, in %LOCALAPPDATA%\SCModKit\translate_models. In a game folder it writes only when you press
+What it writes: your mods and rigs, where you choose; its settings in %APPDATA%\dev.scmodkit.studio; its window's
+own data (WebView2's) in %LOCALAPPDATA%\dev.scmodkit.studio; translation models, once downloaded, in
+%LOCALAPPDATA%\SCModKit\translate_models; a few short-lived files in %TEMP%. In a game folder it writes only when you press
 Try it in the game (your mod, copied into the game's mods folder). The game's pictures are read where they are and
 never copied.
 
-Check it: sc-mod-studio.exe --selftest (no window; one line per check, also in %TEMP%\scmk_studio_selftest.txt).
+Check it: sc-mod-studio.exe --selftest (no window, and nothing shows in a console: its result, one line per check, is
+written to %TEMP%\scmk_studio_selftest.txt).
 
 LICENSES\INDEX.txt lists everything bundled, with its licence; each has its folder.
 "@

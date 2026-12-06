@@ -54,7 +54,12 @@ init -899 python:
         # a text, one or per language -> {lang: text}
         if v is None:
             return {}
-        return {"en": v} if isinstance(v, str) else dict(v)
+        if isinstance(v, str):
+            return {"en": v}
+        out = dict(v)
+        if out and "en" not in out:
+            out["en"] = next(iter(out.values()))      # English players get the first language given, not a placeholder
+        return out
 
     def _scmk_ns_num(v):
         return isinstance(v, (int, float)) and not isinstance(v, bool)

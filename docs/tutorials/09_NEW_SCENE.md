@@ -87,7 +87,7 @@ What it says, from the top:
 Every part, and what each can be: [API.md, "New scenes"](../code/API.md#new-scenes) (the same parts as in code).
 
 Where do the names come from? The game's statuses, acts, places and pictures: the
-[game index](../nocode/NUMBERS_AND_RULES.md) lists them, and SC Mod Kit's picture finder shows a picture's path or name
+[game index](../nocode/NUMBERS_AND_RULES.md#numbers) lists them, and SC Mod Kit's picture finder shows a picture's path or name
 in the game (tutorial 2).
 
 ## 3. Check it

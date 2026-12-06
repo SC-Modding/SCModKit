@@ -17,7 +17,7 @@ fn sidecar() -> Sidecar {
 fn ping_answers() {
     let mut s = sidecar();
     let r = s.call("ping", json!({}), Duration::from_secs(10)).unwrap();
-    assert_eq!(r["studio_sidecar"], "0.6.3");
+    assert_eq!(r["studio_sidecar"], "0.6.4");
 }
 
 #[test]
@@ -34,6 +34,19 @@ fn a_crash_is_an_error_then_it_restarts() {
     let mut s = sidecar();
     assert!(matches!(s.call("debug.crash", json!({}), Duration::from_secs(10)), Err(SidecarError::Crashed(_))));
     assert!(s.call("ping", json!({}), Duration::from_secs(10)).is_ok());
+}
+
+#[test]
+fn a_slow_start_is_waited_for_then_calls_keep_their_timeout() {
+    // 0.9.23's review: the onefile helper unpacks and is scanned on a first run; its start has its own allowance
+    // (STARTUP, 60 s), so a short call that happens to start it doesn't time out, kill it and leak its unpack
+    assert_eq!(Sidecar::STARTUP, Duration::from_secs(60));
+    let fx = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("slow_start_sidecar.py");
+    let mut s = Sidecar::new(SidecarCmd::python(&fx)).with_startup(Duration::from_secs(20));
+    assert!(s.call("ping", json!({}), Duration::from_millis(500)).is_ok());      // a 2 s start, a 0.5 s call
+    let t = Instant::now();
+    assert!(s.call("ping", json!({}), Duration::from_millis(500)).is_ok());
+    assert!(t.elapsed() < Duration::from_millis(500));
 }
 
 #[test]

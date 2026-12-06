@@ -271,6 +271,35 @@ class Versions(unittest.TestCase):
         self.assertTrue(ok("2.0", None))
         self.assertTrue(ok("0.15", "0.15"))
 
+    def test_version_said_the_same_everywhere(self):
+        # 0.9.23's review: the kit's version is one number in every place a player or a tool reads it (SCMK_VERSION,
+        # mod.json, the six READMEs' first line, README.md's status, the CHANGELOG's top entry), and README.md never
+        # names a step ("0.9.23") as if it were a version
+        version = json.loads(_read(os.path.join(REPO, "SCModKit", "mod.json"), "utf-8"))["version"]
+        self.assertEqual(self.k["SCMK_VERSION"], version)
+        for f in sorted(os.listdir(os.path.join(REPO, "SCModKit"))):
+            if f.startswith("README") and f.endswith(".txt"):
+                first = _read(os.path.join(REPO, "SCModKit", f), "utf-8").splitlines()[0]
+                self.assertRegex(first, r"(?<![\d.])" + re.escape(version) + r"(?![\d.])", f)
+        readme = _read(os.path.join(REPO, "README.md"), "utf-8")
+        status = readme[readme.index("## Status"):]
+        self.assertTrue(status.split("\n", 1)[1].startswith(version + ","), status[:80])
+        self.assertNotIn("0.9.23", readme)
+        top = re.search(r"(?m)^## (\S+) ", _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8")).group(1)
+        self.assertEqual(top, version)
+
+    def test_changelog_release_entry(self):
+        # 0.9.23: the release's entry is a download (a test build), and names the two zips players and modders get
+        text = _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8").replace("\r\n", "\n")
+        version = json.loads(_read(os.path.join(REPO, "SCModKit", "mod.json"), "utf-8"))["version"]
+        start = text.index("\n## " + version + " ")
+        entry = text[start:text.index("\n## ", start + 1)]
+        heading = entry.strip().splitlines()[0]
+        self.assertIn("test build", heading)
+        self.assertNotIn("no download", heading)
+        for name in ("SCModKit-{}-wip.zip".format(version), "SCModKit-{}-wip-modder.zip".format(version)):
+            self.assertIn(name, entry)
+
 
 class Registration(unittest.TestCase):
     def test_register_and_warnings_are_plain(self):
@@ -1736,6 +1765,45 @@ class Reference(unittest.TestCase):
         self.assertIn("`still`", row)
         rules = _read(os.path.join(REPO, "docs", "nocode", "NUMBERS_AND_RULES.md"), "utf-8")
         self.assertIn('"SCModKit": ">=0.9.21"', rules)
+
+    def test_docs_minors_0923(self):
+        # 0.9.23: the deferred docs minors a reader meets
+        t9 = _read(os.path.join(REPO, "docs", "tutorials", "09_NEW_SCENE.md"), "utf-8")
+        self.assertIn("(../nocode/NUMBERS_AND_RULES.md#numbers)", t9)                 # the game index's section
+        fmt = _read(os.path.join(REPO, "docs", "code", "RIG_FORMAT.md"), "utf-8")
+        for key in ('`"skeleton"`', '`"spine"`', '`"width"`', '`"height"`'):
+            self.assertIn(key, fmt[fmt.index("## skeleton.json"):fmt.index("## skin.json")])
+        t8 = _read(os.path.join(REPO, "docs", "tutorials", "08_FIRST_RIG.md"), "utf-8")
+        self.assertIn("root already has one", t8)
+        self.assertNotIn("kit's Performance page", t8)
+        self.assertNotIn("and the motion (`motion.json`)", t8)
+        t10 = _read(os.path.join(REPO, "docs", "tutorials", "10_RIG_A_GAME_SCENE.md"), "utf-8")
+        self.assertNotIn("without this line the scene would start from that one", t10)
+        readme = _read(os.path.join(REPO, "README.md"), "utf-8")
+        self.assertIn("videos for tutorials 7 to 10 (in the release posts)", readme)
+        # 0.9.23's review: the default animation as the kit now picks it (the first; without a clock, the first with
+        # a length), in RIG_FORMAT and the api note the reference is made from
+        row = [line for line in fmt.splitlines() if line.startswith('| `"anim"` | the skeleton')][0]
+        self.assertNotIn("is refused", row)
+        self.assertIn("without a clock", row)
+        api = [line for line in _read(os.path.join(REPO, "SCModKit", "scmk_68_rigscene.rpy"), "utf-8").splitlines()
+               if line.startswith("## A scene on a rig")][0]
+        self.assertIn("without a clock, its first with a length", api)
+
+    def test_players_are_told_about_animation_quality(self):
+        # 0.9.23's review: 0.9's main option for players (Animation quality, Auto, Measure again) is in the players'
+        # page and in each README in its own language, with the kit window's own words
+        players = _read(os.path.join(REPO, "docs", "PLAYERS.md"), "utf-8")
+        for words in ("**Animation quality**", "Auto", "Measure again"):
+            self.assertIn(words, players)
+        texts = _read(os.path.join(REPO, "SCModKit", "scmk_06_texts_game.rpy"), "utf-8")
+        langs = ("", ".ru", ".de", ".fr", ".es", ".zh-Hans")          # the texts file's order: en, ru, de, fr, es, zh
+        for key in ("g_quality", "g_q_measure"):
+            found = re.findall(r'"{}": "([^"]+)"'.format(key), texts)
+            self.assertEqual(len(found), 6, key)
+            for lang, word in zip(langs, found):
+                readme = _read(os.path.join(REPO, "SCModKit", "README{}.txt".format(lang)), "utf-8")
+                self.assertIn(word, readme, (lang, key))
 
     def test_api_names_every_motion_call(self):
         # 0.9.22: every call of the motion, rig, rig scene and new scene parts of the kit (their "## api:" lines) is
@@ -4498,6 +4566,24 @@ class RigScene(unittest.TestCase):
                 "images/scenes/x/body.png", "img/x/his.webp", "img/x/clip.webp", "rig/fold.png",
                 "img/x/static.webp")
 
+    def test_rig_scene_skips_a_still_first_animation(self):
+        # 0.9.23 (a 0.9.22 minor): SC Mod Studio's New rig puts a zero-length "still" first in the skeleton; a scene
+        # without "anim", loaded without a clock (a new scene's "rig"), plays the first animation that has a length
+        # instead of being refused for a clock of 0 s
+        sk = json.loads(json.dumps(self.SKELETON))
+        sk["animations"] = dict([("still", {"bones": {}})] + list(sk["animations"].items()))
+        scene = dict(self.SCENE)
+        del scene["anim"]
+        k, m, s = self.load_scene(scene=scene, skeleton=sk)
+        self.assertIsNotNone(s, self.log(k))
+        self.assertEqual(s.anim, "move")
+        self.assertGreater(s.duration, 0)
+        # 0.9.23's review: with a clock given (SC Motion's, a mod's own) nothing changes: the skeleton's first, as
+        # before, so a scene whose base is a still first animation under "mix" entries keeps it
+        k, m, s = self.load_scene(scene=scene, skeleton=sk, clock=types.SimpleNamespace(period=0.8))
+        self.assertIsNotNone(s, self.log(k))
+        self.assertEqual(s.anim, "still")
+
     def test_tutorial_10(self):
         # tutorial 10, "Rigging a game scene for SC Motion" (0.9.22): its page, its line in the index, and the finished
         # mod next to it: a rig of the fight's down picture, made in SC Mod Studio on the game's body_1.png by its path,
@@ -5850,6 +5936,17 @@ class NewScene(unittest.TestCase):
         m.lines = []
         m.log = m.lines.append
         return m
+
+    def test_scene_title_without_english(self):
+        # 0.9.23 (a 0.9.19 minor, M-5): a title and hint given only in other languages stand in for English too, so
+        # English players don't see the missing-text placeholder
+        k, store, enemy, screens = self.kit()
+        a = self.mod(k)
+        self.assertTrue(a.scene(self.KEY, self.spec(title={"ru": "Трение"}, hint={"ru": "Сцена"})))
+        k["_scmk_newscene_finish"]()
+        title_key = store.SEX_EVENT_PROFILES[self.KEY]["scene_name_key"]
+        self.assertEqual(getattr(store.Translate, title_key, None), "Трение")
+        self.assertEqual(getattr(store.Translate, title_key[:-len("_title")] + "_hint", None), "Сцена")
 
     def test_scene_registers(self):
         k, store, enemy, screens = self.kit()

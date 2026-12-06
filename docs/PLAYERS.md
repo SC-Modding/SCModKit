@@ -34,6 +34,7 @@ Modifications, pick **SC Mod Kit** (or a mod built on it), press **Options**. Or
 - **Long pauses**: the pauses you can't click through, mostly in battle, down to 25%.
 
 **Performance**
+- **Animation quality**: how finely scenes on a skeleton (SC Motion's) are drawn: Light, Medium, High, Ultra, Extreme, or **Auto**, the default. Auto measures this PC the first time such a scene plays (a notice, "Finding the best animation quality for this PC...", shows for about 15 seconds) and keeps the best that stays smooth, per graphics card and screen; if the game stays slow later, it lowers it for the session. **Measure again** starts over (after a new graphics card or driver).
 - **Picture memory**: Normal (Ren'Py's own 400 MB), Auto, More (800 MB), Most (1200 MB). More memory means fewer stops while pictures load. **Auto** picks for this PC's memory: under 8 GB Normal, 8 GB More, 16 GB Most. After a restart.
 - **Load ahead**: gets the next pictures ready sooner. After a restart.
 - **Get places ready on the map** (off): while the map is open, the places' pictures load in the background, as many as half of picture memory holds. Meant for slow disks; on a fast PC it makes no difference.

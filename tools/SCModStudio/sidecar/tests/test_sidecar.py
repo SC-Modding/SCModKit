@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.6.3")
+        self.assertEqual(r["studio_sidecar"], "0.6.4")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -219,6 +219,21 @@ class Sidecar(unittest.TestCase):
         self.assertTrue(os.path.basename(path).startswith("SelfForms-"))
         e = self.s.call("mod.install", folder=folder, game=self.tmp)["error"]
         self.assertIn("not a game folder", e["message"])
+
+    def test_zip_into_the_mod_s_own_folder(self):
+        # 0.9.23's review: Make the zip with the mod's own folder as the place to put it: the zip doesn't go inside
+        # itself, nor does an older version's zip lying there (Try it would copy it into the game too)
+        folder, m = self.new_mod()
+        first = self.s.call("mod.zip", folder=folder, out=folder)["result"]["path"]
+        with open(os.path.join(folder, "SelfForms-0.0.9.zip"), "wb") as f:
+            f.write(b"an older zip")
+        second = self.s.call("mod.zip", folder=folder, out=folder)["result"]["path"]
+        self.assertEqual(first, second)
+        import zipfile
+        with zipfile.ZipFile(second) as z:
+            names = z.namelist()
+        self.assertTrue(names)
+        self.assertEqual([n for n in names if n.lower().endswith(".zip")], [])
 
     def test_convert_preview_and_run(self):
         old = os.path.join(self.tmp, "SelfOld")
@@ -488,7 +503,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.3")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.6.4")
         finally:
             s.close()
 
@@ -563,7 +578,12 @@ class CoreUnchanged(unittest.TestCase):
             a = first[0] if first else lines.index("class Mod(object):")
             b = lines.index("    def picture_files(self):")
             return lines[:a] + lines[b:]
-        old, new = without_mod_files(without_checker(old)), without_mod_files(without_checker(new))
+        def without_release_zip(lines):
+            # release_zip leaves the mod's own release zips out since step 0.9.23 (the zip inside the next zip)
+            a = lines.index("def release_zip(mod_folder, out_dir):")
+            b = next((i for i in range(a + 1, len(lines)) if lines[i].startswith(("def ", "class "))), len(lines))
+            return lines[:a] + lines[b:]
+        old, new = (without_release_zip(without_mod_files(without_checker(x))) for x in (old, new))
         self.assertEqual(len(old), len(new))
         diff = [(a, b) for a, b in zip(old, new) if a != b]
         self.assertEqual(len(diff), 1, diff)

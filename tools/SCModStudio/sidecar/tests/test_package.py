@@ -21,6 +21,35 @@ PICTURES = (".png", ".webp", ".jpg", ".jpeg", ".gif", ".bmp", ".avif")
 
 
 class Licences(unittest.TestCase):
+    def licenses(self):
+        if STUDIO not in sys.path:
+            sys.path.insert(0, STUDIO)
+        import licenses
+        return licenses
+
+    def test_object_license_is_text(self):
+        # 0.9.23 (a 0.9.13 minor): an npm package.json with "license": {"type": ..., "url": ...} gives its type, not
+        # the whole object (an operator precedence slip wrote the dict)
+        lic = self.licenses()._npm_licence
+        self.assertEqual(lic({"license": {"type": "MIT", "url": "https://example.org"}}), "MIT")
+        self.assertEqual(lic({"license": "Apache-2.0"}), "Apache-2.0")
+        self.assertEqual(lic({}), "?")
+
+    def test_licenses_use_each_package_s_own_authors(self):
+        # 0.9.23 (a 0.9.13 minor): a package with no licence file of its own borrows another's text of the same
+        # licence; the lender's copyright line is replaced by the package's own authors, and a template's placeholder
+        # line (Apache's appendix) stays as it is
+        text = ("MIT License\n\nCopyright (c) 2019 Carl Lerche\nCopyright 2020 Someone Else\n\n"
+                "Permission is hereby granted, free of charge,\n"
+                "      Copyright [yyyy] [name of copyright owner]\n")
+        out = self.licenses()._borrowed_text(text, "Jane Doe", "somecrate")
+        self.assertIn("Copyright (c) Jane Doe", out)
+        self.assertNotIn("Carl Lerche", out)
+        self.assertNotIn("Someone Else", out)
+        self.assertIn("Permission is hereby granted", out)
+        self.assertIn("Copyright [yyyy] [name of copyright owner]", out)
+        self.assertIn("the authors of somecrate", self.licenses()._borrowed_text(text, "", "somecrate"))
+
     def test_licenses_cover_every_package(self):
         r = subprocess.run([sys.executable, "-I", os.path.join(STUDIO, "licenses.py"), "--check"], capture_output=True,
                            text=True, timeout=300)
@@ -69,6 +98,27 @@ class Package(unittest.TestCase):
         with open(os.path.join(PACKAGE, "VERSION.txt"), encoding="utf-8") as f:
             self.assertEqual(f.read().strip(), "SC Mod Studio {}".format(version))
         self.assertTrue(os.path.isfile(os.path.join(PACKAGE, "LICENSES", "INDEX.txt")))
+
+    def test_app_holds_no_build_paths(self):
+        # 0.9.23 (a 0.9.13 minor): the release exe's panic texts named the build's folders (the cargo registry under the
+        # builder's user folder, the repo's path); package.ps1 maps them to short names. (Tauri's generated context keeps
+        # src-tauri's folder as a compile-time string: no user folder in it, so it isn't checked here)
+        if not os.path.isfile(APP):
+            self.skipTest("the package isn't built")
+        with open(APP, "rb") as f:
+            data = f.read().lower()
+        for bad in (b"\\.cargo\\registry", b"/.cargo/registry", b"\\users\\", b"/users/"):
+            self.assertNotIn(bad, data, bad)
+        self.assertIn(b"cargo\\registry\\src", data.replace(b"cargo/", b"cargo\\"))    # mapped, not dropped
+
+    def test_readme_says_where_it_writes(self):
+        # 0.9.23 (a 0.9.13 minor): --selftest shows no console output (a windowed exe): the README sends you to its
+        # file; and the window's own data folder (WebView2's) is listed with the others
+        with open(os.path.join(PACKAGE if os.path.isdir(PACKAGE) else STUDIO, "README.txt" if os.path.isdir(PACKAGE)
+                               else "package.ps1"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(r"%LOCALAPPDATA%\dev.scmodkit.studio", text)
+        self.assertNotIn("one line per check, also in", text)
 
     def test_package_has_no_game_art(self):
         for root, dirs, files in os.walk(PACKAGE):

@@ -30,6 +30,7 @@ Spine-style (the JSON Spine exports, a small part of it): bones, and animations 
 
 | Key | What it is |
 |---|---|
+| `"skeleton"` | Spine's header: `"spine"` (its version), `"width"` and `"height"` (the picture's size); SC Mod Studio adds `"made_by"`. The kit doesn't read it |
 | `"bones"` | the list of bones, a parent before its children |
 | `"name"` | a bone's name, once in the skeleton |
 | `"parent"` | the bone it hangs from; left out for the first (the root) |
@@ -114,7 +115,7 @@ This one is tutorial 10's, the fight's down picture breathing.
 |---|---|
 | `"format"` | `1` |
 | `"skeleton"`, `"skin"` | the rig's two files |
-| `"anim"` | the skeleton's animation it plays; the first if left out. A rig made in SC Mod Studio starts with `still` (no keys, no length): name yours, or a scene loaded without a clock (a new scene's `"rig"`) is refused |
+| `"anim"` | the skeleton's animation it plays; the first if left out, or, loaded without a clock (a new scene's `"rig"`), the first with a length. A rig made in SC Mod Studio starts with `still` (no keys, no length): name yours, so the scene plays the one you mean wherever it's loaded |
 | `"images"` | the prefix of the game's image names it draws (`"down_"`: `down_body` is `"body"` to a layer) |
 | `"files"` | the folder of the picture files the game's screens add by path (`"images/scenes/down/"`) |
 | `"when"` | the scene's phase where the rig draws (see When); always, if left out |

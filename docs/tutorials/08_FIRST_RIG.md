@@ -4,7 +4,7 @@ We'll make a **rig**: a picture that moves because bones bend it. Our figure wil
 back, its head tilts a little, and its feet stay on the ground. All in SC Mod Studio's **Rigs** section, no code.
 
 A rig is a few small files next to the picture: the bones (`skeleton.json`), how much each bone pulls on each part of
-the picture (`skin.json`), and the motion (`motion.json`). The game draws the picture bent by the bones, on the
+the picture (`skin.json`), and how they move (`motion.json`, the Studio's, which it bakes into `skeleton.json`'s keys). The game draws the picture bent by the bones, on the
 graphics card. SC Motion's scenes are rigs made the same way.
 
 You need: the game with SC Mod Kit 0.9.20 or later, and the modder download. In it, `tools\SCModStudio\app\sc-mod-studio.exe`
@@ -56,7 +56,7 @@ Press **Move** when you're done: with it you can drag a bone's pivot, without ad
 
 ## 4. Reach circles and a pin
 A bone pulls the parts of the picture near it. Its **reach circle** says how near: select the bone, **Add a reach
-circle**, then **Centre x, y** and **Radius** (pixels of the picture). **Strength** (empty means 1) is how hard it pulls
+circle** (root already has one: change its fields), then **Centre x, y** and **Radius** (pixels of the picture). **Strength** (empty means 1) is how hard it pulls
 inside its circle, against the other bones:
 
 | Bone | Centre x, y | Radius | Strength |
@@ -101,7 +101,7 @@ with it, which looks alive.
 
 ## 6. Watch it
 **Preview** plays the rig as the game will: the kit's own shader and maths. Change **Quality** (Light to Extreme, as
-players choose in the kit's Performance page), the **Speed** and the **Force**:
+players choose on the kit's Game page, in its Performance part), the **Speed** and the **Force**:
 
 ![The preview](../img/tutorials/t08_preview.jpg)
 

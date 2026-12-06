@@ -13,6 +13,7 @@ read from the sidecar build's record (PyInstaller's TOC). A package with none of
 import importlib.metadata as md
 import json
 import os
+import re
 import shutil
 import site
 import subprocess
@@ -100,6 +101,31 @@ def rust():
     return comps
 
 
+def _npm_licence(pj):
+    # package.json's "license": a text, or (old style) {"type": ..., "url": ...}
+    lic = pj.get("license")
+    if isinstance(lic, dict):
+        lic = lic.get("type")
+    return lic or "?"
+
+
+_COPYRIGHT = re.compile(r"^\s*copyright\b.*\b\d{4}\b", re.I)       # a real copyright line, with its year
+
+
+def _borrowed_text(text, authors, name):
+    # another package's text of the same licence, with its copyright line(s) replaced by this package's own authors;
+    # a template's placeholder line ("Copyright [yyyy] [name of copyright owner]") has no year and stays
+    out, done = [], False
+    for line in text.splitlines():
+        if _COPYRIGHT.match(line):
+            if not done:
+                out.append("Copyright (c) " + (authors or "the authors of " + name))
+                done = True
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
 def npm():
     # the window's bundle: its dependencies and the Svelte runtime, and theirs
     nm = os.path.join(HERE, "ui", "node_modules")
@@ -115,8 +141,7 @@ def npm():
         with open(os.path.join(folder, "package.json"), encoding="utf-8") as f:
             pj = json.load(f)
         todo.extend(pj.get("dependencies", {}))
-        lic = pj.get("license") or (pj.get("license") or {}).get("type") if isinstance(pj.get("license"), dict) else pj.get("license")
-        comps.append({"kind": "npm", "name": n, "version": pj.get("version", "?"), "licence": lic or "?",
+        comps.append({"kind": "npm", "name": n, "version": pj.get("version", "?"), "licence": _npm_licence(pj),
                       "authors": str(pj.get("author") or ""), "files": _texts(folder)})
     return sorted(comps, key=lambda c: c["name"])
 
@@ -174,11 +199,11 @@ def write(comps, out):
             b = c["borrowed"]
             with open(os.path.join(folder, "LICENSE.txt"), "w", encoding="utf-8", newline="\n") as f:
                 f.write("{} {} has no licence file of its own; its licence is {} (its authors: {}).\n"
-                        "The text of that licence, as {} {} has it:\n\n".format(c["name"], c["version"], c["licence"],
+                        "The text of that licence, as {} {} has it, with its copyright line made this package's:\n\n".format(c["name"], c["version"], c["licence"],
                                                                                 c["authors"] or "?", b["name"], b["version"]))
                 for t in b["files"]:
                     with open(t, encoding="utf-8", errors="replace") as g:
-                        f.write(g.read() + "\n")
+                        f.write(_borrowed_text(g.read(), c["authors"], c["name"]) + "\n")
             note = " (its licence's text as {} has it)".format(b["name"])
         elif c.get("url"):
             with open(os.path.join(folder, "LICENSE.txt"), "w", encoding="utf-8", newline="\n") as f:

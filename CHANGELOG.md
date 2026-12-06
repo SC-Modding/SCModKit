@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.22 (2026-12-06, test build)
+The end of 0.9: everything since 0.8.5 reviewed again, and the downloads.
+
+**Downloads**
+- `SCModKit-0.9.22-wip.zip`, for players: the SCModKit folder, unzipped into the game's `mods` folder.
+- `SCModKit-0.9.22-wip-modder.zip`, for modders: the docs, tutorials 1 to 10, templates, examples, tools and SC Mod
+  Studio 0.6.4 ready to run (`tools\SCModStudio\app\sc-mod-studio.exe`). Unzip it into a new folder: an older modder
+  folder still holds the desktop Mod Maker, which 0.9.13 replaced.
+- What 0.9 brings, step by step: the entries 0.9.0 to 0.9.21 below (rigs everywhere with five quality tiers and Auto,
+  new scenes made of the game's pictures, SC Mod Studio, mod.json with SCModStore, tutorials 7 to 10).
+
+**For players**
+- The players' page and the READMEs (six languages) explain Animation quality: the five tiers, Auto and Measure again.
+- A new scene's title and hint given only in other languages show in English too (the first language given), not a
+  missing-text placeholder.
+
+**For modders**
+- A rig scene loaded without a clock and without `"anim"` plays the skeleton's first animation that has a length (SC
+  Mod Studio puts a zero-length `still` first); with a clock, the first animation as before.
+- SC Mod Studio 0.6.4: its helper gets a minute to start (on a first run it unpacks and is scanned; a shorter wait
+  killed it and left its unpacked copy in %TEMP%); Make the zip into the mod's own folder no longer puts the zip (or an
+  older one) inside the new zip; the package's licence texts carry each package's own copyright line, its exe no
+  build paths, and its README says where it writes.
+- The modder download checks that SC Mod Studio's helper carries the kit being zipped.
+- Docs: tutorials 8 to 10 and the rig files reference put right in small places.
+- Tests: 319.
+
 ## 0.9.21 (2026-12-06, no download)
 Two tutorials that put rigs in scenes, and a reference for every key of a rig's files.
 

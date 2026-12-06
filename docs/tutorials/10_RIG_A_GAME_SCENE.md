@@ -125,7 +125,7 @@ The rig bends a picture; `scene.json` tells the kit which of the game's pictures
 ```
 
 - **`"anim": "breathe"`**: the animation it plays. The Studio's New rig made one called `still` too, first in the
-  skeleton; without this line the scene would start from that one.
+  skeleton, with no length: naming yours says which one you mean.
 - **`"images": "down_"`**: the game's pictures here are images named `down_...`: `down_body`, `down_strip_0` to
   `down_strip_4` (her clothes, fewer as the fight goes on), `down_legs`, `down_head`. A layer names them without the
   `down_`.

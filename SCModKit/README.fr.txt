@@ -1,9 +1,10 @@
-SC Mod Kit 0.9.21 par gAmb1t (en cours de développement, version de test)
+SC Mod Kit 0.9.22 par gAmb1t (en cours de développement, version de test)
 
 À installer en premier : seul, il ajoute quelques conforts à Saintly Corruption, et c'est la base sur laquelle d'autres mods sont construits. Une aide en cas de plantage qui nomme le mod fautif et sauvegarde d'abord la partie, des sauvegardes automatiques sur la carte et après le sommeil, des touches de sauvegarde et de chargement rapides, passer l'avertissement du début d'un clic, des longues pauses plus courtes et plus de mémoire pour les images. Tous les réglages sont sur sa page Jeu (Modifications > SC Mod Kit > Options).
 
 Pour les joueurs :
 - Sauvegardes automatiques, sauvegarde rapide (F5) et chargement rapide (F6) dans la liste de chargement du jeu. Vos propres sauvegardes ne sont jamais écrasées. La sauvegarde ne fonctionne qu'en difficulté normale, comme dans le jeu.
+- Qualité de l'animation (page « Jeu », partie « Performances ») pour les scènes sur squelette, comme celles de SC Motion : Légère, Moyenne, Haute, Ultra ou Extrême, ou « Auto (ce PC) », le réglage de départ. Auto mesure ce PC la première fois qu'une telle scène se joue (environ 15 secondes, avec un avis) et garde la meilleure qualité qui reste fluide. « Mesurer à nouveau » après une nouvelle carte graphique ou un nouveau pilote.
 - Rapports de bug pour le créateur du jeu : après une erreur, ou avec Maj + F12. Un fichier texte dans le dossier bug_reports, rien n'est envoyé : c'est vous qui l'envoyez.
 - La carte n'occupe plus un cœur du processeur.
 - Une seule fenêtre de réglages pour tous les mods construits sur le kit, et un onglet « Touches » pour voir et changer les touches de chaque mod.
