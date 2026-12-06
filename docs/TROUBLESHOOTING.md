@@ -80,6 +80,9 @@ The kit keeps every name of the game's it relies on in one file, `scmk_10_gamema
 ## A player's save broke after removing my mod
 Don't store objects of your own classes on `hero`, `game` or other saved objects. Store plain values, use `MYMOD.save_set`, or `persistent` (see [GAME_REFERENCE.md](code/GAME_REFERENCE.md)).
 
+## A player's save says "Mods changed"
+Since 0.9.23 every save records the mods that were on ([A save's mods](code/SAVE_RECORD.md)). The mark means one of them isn't installed now, is switched off, or is older now; loading it lists which, with Load anyway and Cancel. If your mod is the one named, the player removed or downgraded it: Load anyway loads the save as it is. Your mod's `mod.json` `"id"` is how it's known across folder names, so keep it the same between versions.
+
 ## Testing
 - **Lint doesn't check mods:** Ren'Py's lint loads no mods. Use `tools/scmk_test/scmk_test.py`.
 - **Saves and settings leak between test runs:** persistent data is kept in two places (the savedir and `game/saves`). The test runner clears both unless `--keep-saves`.

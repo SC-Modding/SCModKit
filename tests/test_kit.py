@@ -284,19 +284,23 @@ class Versions(unittest.TestCase):
         readme = _read(os.path.join(REPO, "README.md"), "utf-8")
         status = readme[readme.index("## Status"):]
         self.assertTrue(status.split("\n", 1)[1].startswith(version + ","), status[:80])
-        self.assertNotIn("0.9.23", readme)
+        # 1.0's steps are named 1.0.1 to 1.0.17 (kit 0.9.23 was the first step's version): none is a version yet
+        self.assertNotRegex(readme, r"(?<![\d.])1\.0\.(?:[1-9]|1[0-7])(?![\d.])")
         top = re.search(r"(?m)^## (\S+) ", _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8")).group(1)
         self.assertEqual(top, version)
 
     def test_changelog_release_entry(self):
         # 0.9.23: the release's entry is a download (a test build), and names the two zips players and modders get
+        # 1.0.3: the newest entry with a download (versions without one, like 0.9.23, say "no download")
         text = _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8").replace("\r\n", "\n")
-        version = json.loads(_read(os.path.join(REPO, "SCModKit", "mod.json"), "utf-8"))["version"]
+        version = re.search(r"(?m)^## (\S+) \([^)]*test build\)", text).group(1)
         start = text.index("\n## " + version + " ")
         entry = text[start:text.index("\n## ", start + 1)]
         heading = entry.strip().splitlines()[0]
         self.assertIn("test build", heading)
         self.assertNotIn("no download", heading)
+        for h in re.findall(r"(?m)^## .*$", text[:start]):
+            self.assertIn("no download", h)          # every entry above it says it has none
         for name in ("SCModKit-{}-wip.zip".format(version), "SCModKit-{}-wip-modder.zip".format(version)):
             self.assertIn(name, entry)
 
@@ -789,6 +793,188 @@ class SavesInTheGamesList(unittest.TestCase):
         for n in (4, 5):
             disk["1-{}".format(n)] = {"_save_name": "", "_t": 0}
         self.assertIsNone(k["scmk_kit_save"]("crash", 1, "Crash save"))       # every slot is the player's: none
+
+
+class SaveMods(unittest.TestCase):
+    # 1.0.3: every save records the mods that were on; a save whose mods differ is marked and warns before loading
+    def kit(self, off=None):
+        k = load_kit(active={"SCModKit": {"name": "SC Mod Kit", "version": "0.9.23"}, "Pics": {"name": "Pics"}})
+        tmp, ms = k["_tmp"], k["store"].mod_support
+        os.makedirs(os.path.join(tmp, "SCModKit"), exist_ok=True)
+        with open(os.path.join(tmp, "SCModKit", "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema_version": 1, "id": "SCModKit", "name": "SC Mod Kit", "version": "0.9.23"}, f)
+        found = dict(ms.active)
+        for folder in (off or {}):
+            found[folder] = os.path.join(tmp, folder)
+        meta = dict({k2: {"name": "SC Mod Kit", "version": "0.9.23"} if k2 == "SCModKit" else {"name": "Pics"}
+                     for k2 in ms.active}, **(off or {}))
+        ms.discover = lambda: dict(found)
+        ms.metadata = lambda path: meta[os.path.basename(path)]
+        return k
+
+    def test_record_written(self):
+        k = self.kit()
+        d = {}
+        for cb in k["config"].save_json_callbacks:
+            cb(d)
+        self.assertEqual(d["scmk_mods"], {"format": 1, "mods": {
+            "SCModKit": {"name": "SC Mod Kit", "version": "0.9.23", "folder": "SCModKit"},
+            "Pics": {"name": "Pics", "version": "", "folder": "Pics"}}})
+
+    def test_off_mods_listed(self):
+        k = self.kit(off={"Calm": {"name": "Calm", "version": "2.0"}})
+        self.assertEqual(k["scmk_save_mods_off"](), {"Calm": {"name": "Calm", "version": "2.0", "folder": "Calm"}})
+        self.assertNotIn("Calm", k["scmk_save_mods_now"]())
+
+    def test_diff(self):
+        k = self.kit()
+        rec = {"format": 1, "mods": {
+            "a": {"name": "A", "version": "1.2", "folder": "A"},        # not installed now
+            "b": {"name": "B", "version": "1.0", "folder": "B"},        # installed, switched off
+            "c": {"name": "C", "version": "2.0", "folder": "C"},        # on, 1.9 now: older
+            "d": {"name": "D", "version": "1.0", "folder": "D"}}}       # on, 1.1 now: newer, fine
+        now = {"c": {"name": "C", "version": "1.9", "folder": "C"}, "d": {"name": "D", "version": "1.1", "folder": "D"},
+               "e": {"name": "E", "version": "1", "folder": "E"}}         # added since: fine
+        off = {"b": {"name": "B", "version": "1.0", "folder": "B"}}
+        diff = k["scmk_save_mods_diff"](rec, now, off)
+        self.assertEqual([m["name"] for m in diff["missing"]], ["A"])
+        self.assertEqual([m["name"] for m in diff["off"]], ["B"])
+        self.assertEqual([(m["name"], v) for m, v in diff["older"]], [("C", "1.9")])
+        self.assertIsNone(k["scmk_save_mods_diff"](rec, dict(now, a=rec["mods"]["a"], b=rec["mods"]["b"],
+                                                              c=rec["mods"]["c"]), {}))
+
+    def test_no_record_no_warning(self):
+        k = self.kit()
+        for rec in (None, {}, "x", {"format": 2, "mods": {"a": {}}}, {"format": 1, "mods": "x"}, {"format": 1},
+                    {"format": 1, "mods": {"a": "x"}}):
+            self.assertIsNone(k["scmk_save_mods_diff"](rec, {}, {}), rec)
+
+    def test_matched_by_id_or_folder(self):
+        k = self.kit()
+        now = {"pics_mod": {"name": "Pics", "version": "1", "folder": "Pics"}}
+        by_folder = {"format": 1, "mods": {"Pics": {"name": "Pics", "version": "1", "folder": "Pics"}}}  # no id then
+        moved = {"format": 1, "mods": {"pics_mod": {"name": "Pics", "version": "1", "folder": "Pics_old"}}}
+        self.assertIsNone(k["scmk_save_mods_diff"](by_folder, now, {}))
+        self.assertIsNone(k["scmk_save_mods_diff"](moved, now, {}))
+
+    def test_odd_versions(self):
+        k = self.kit()
+        for saved, have, older in (("1.0", "", False), ("", "1.0", False), ("v2", "v1", True), ("1.0-beta", "1.0", False),
+                                   (None, "1", False), (3, "2", True)):
+            rec = {"format": 1, "mods": {"a": {"name": "A", "version": saved, "folder": "A"}}}
+            diff = k["scmk_save_mods_diff"](rec, {"a": {"name": "A", "version": have, "folder": "A"}}, {})
+            self.assertEqual(bool(diff and diff["older"]), older, (saved, have))
+
+    def test_no_mod_support_no_record(self):
+        k = load_kit()
+        d = {}
+        k["_scmk_save_mods_json"](d)
+        self.assertNotIn("scmk_mods", d)
+        self.assertEqual(k["scmk_save_mods_now"](), {})
+
+    # ---- the warning and the mark ----
+    def hooked(self):
+        # slot 3: saved with mod "a", not installed now; 4: the same mods as now; 5: from before (no record); 9: empty
+        k = self.kit()
+        renpy, store = k["renpy"], k["store"]
+        gone = {"name": "Gone", "version": "1.0", "folder": "Gone"}
+        disk = {"1-3": {"scmk_mods": {"format": 1, "mods": dict(k["scmk_save_mods_now"](), a=gone)}},
+                "1-4": {"scmk_mods": {"format": 1, "mods": k["scmk_save_mods_now"]()}},
+                "1-5": {"_save_name": "old"}}
+        self.loaded, self.shown, self.hidden = [], [], []
+        renpy.slot_json = lambda s: disk.get(s)
+        renpy.slot_mtime = lambda s: 1 if s in disk else None
+        renpy.load = lambda filename: self.loaded.append(filename)
+        renpy.show_screen = lambda name, *a, **kw: self.shown.append((name, kw))
+        renpy.hide_screen = lambda name, *a, **kw: self.hidden.append(name)
+        renpy.restart_interaction = lambda: None
+        store.FileCurrentPage = lambda: "1"
+
+        class FileLoad(object):              # Ren'Py's action, as far as "Load anyway" uses it (slot=True: a file name)
+            def __init__(self, name, confirm=True, page=None, newest=True, cycle=False, slot=False):
+                self.name = name
+
+            def __call__(self):
+                renpy.load(self.name)
+        store.FileLoad = FileLoad
+        renpy.run = lambda action: action()
+        store.FileTime = lambda name, format="%b %d", empty="", page=None, slot=False: (
+            "06.12.2026" if (name if slot else "{}-{}".format(page or "1", name)) in disk else empty)
+        k["_scmk_save_mods_hook"]()
+        return k
+
+    def test_load_warns_then_loads(self):
+        k = self.hooked()
+        k["renpy"].load("1-4")
+        self.assertEqual(self.loaded, ["1-4"])
+        self.assertEqual(self.shown, [])
+        k["renpy"].load("1-5")                      # a save from before: as today
+        self.assertEqual(self.loaded, ["1-4", "1-5"])
+        k["renpy"].load("1-3")
+        self.assertEqual(self.loaded, ["1-4", "1-5"])
+        self.assertEqual(self.shown[0][0], "scmk_save_mods")
+        self.assertEqual(self.shown[0][1]["filename"], "1-3")
+        self.assertEqual([m["name"] for m in self.shown[0][1]["diff"]["missing"]], ["Gone"])
+        k["scmk_save_mods_load_anyway"]("1-3")
+        self.assertEqual(self.loaded, ["1-4", "1-5", "1-3"])
+        self.assertIn("scmk_save_mods", self.hidden)
+        k["renpy"].load("1-3")                      # "Load anyway" is for that one load only
+        self.assertEqual(self.loaded, ["1-4", "1-5", "1-3"])
+        self.assertEqual(len(self.shown), 2)
+
+    def test_load_anyway_through_the_games_guarded_load(self):
+        # review of 1.0.3, Important 1: "Load anyway" goes through the game's own FileLoad (which catches a save that
+        # fails to load and shows the game's message), not renpy.load directly
+        k = self.hooked()
+        runs = []
+
+        class FileLoad(object):
+            def __init__(self, name, confirm=True, page=None, newest=True, cycle=False, slot=False):
+                self.args = (name, confirm, page, slot)
+
+            def __call__(self):
+                runs.append(self.args)
+                k["renpy"].load(self.args[0])
+        k["store"].FileLoad = FileLoad
+        k["renpy"].run = lambda action: action()
+        k["renpy"].load("1-3")
+        k["scmk_save_mods_load_anyway"]("1-3")
+        self.assertEqual(runs, [("1-3", False, None, True)])
+        self.assertEqual(self.loaded, ["1-3"])
+
+    def test_renpys_own_slots_pass(self):
+        # review of 1.0.3, Important 2: Ren'Py's internal saves (Shift+R's "_reload-1") load without the warning
+        k = self.hooked()
+        k["renpy"].slot_json = lambda s: {"scmk_mods": {"format": 1, "mods": {"a": {"name": "Gone", "folder": "G"}}}}
+        k["renpy"].slot_mtime = lambda s: 1
+        k["renpy"].load("_reload-1")
+        self.assertEqual(self.loaded, ["_reload-1"])
+        self.assertEqual(self.shown, [])
+
+    def test_mark_only_on_differing_saves(self):
+        k = self.hooked()
+        ft = k["store"].FileTime
+        mark = k["scmk_t"]("save_mods_mark")
+        # on the date's own line, before it (a second line touched the card's delete button in the game)
+        self.assertEqual(ft(3, format="%d.%m.%Y"), "{color=#a8321e}" + mark + "{/color}  ·  06.12.2026")
+        self.assertIn(mark, ft("1-3", format="%d.%m.%Y", slot=True))
+        self.assertEqual(ft(4, format="%d.%m.%Y"), "06.12.2026")      # same mods
+        self.assertEqual(ft(9, format="%d.%m.%Y"), "")                # an empty slot stays empty
+        self.assertEqual(ft(5, format="%d.%m.%Y"), "06.12.2026")      # a save from before 1.0 (no record)
+
+    def test_lines_escaped_and_capped(self):
+        k = self.hooked()
+        diff = {"missing": [{"name": "{b}Bad[x]", "version": "1", "folder": "B"}] +
+                           [{"name": "M%d" % i, "version": "", "folder": "M%d" % i} for i in range(9)],
+                "off": [{"name": "Off", "version": "", "folder": "Off"}],
+                "older": [({"name": "Old", "version": "2", "folder": "Old"}, "1")]}
+        lines = k["scmk_save_mods_lines"](diff)
+        self.assertIn("{{b}Bad[x]", lines[0])
+        self.assertEqual(len(lines), 9)
+        self.assertEqual(lines[-1], k["scmk_t"]("save_mods_more", n=4))
+        short = k["scmk_save_mods_lines"]({"missing": [], "off": diff["off"], "older": diff["older"]})
+        self.assertEqual(short, [k["scmk_t"]("save_mods_off", name="Off"),
+                                 k["scmk_t"]("save_mods_older", name="Old", saved="2", now="1")])
 
 
 class BugReport(unittest.TestCase):

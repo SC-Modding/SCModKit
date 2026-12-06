@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.9.23 (2026-12-06, no download)
+The first step toward 1.0: a save's mods.
+
+**For players**
+- Every save records the mods that were on and their versions (your saves and the kit's autosaves, quick saves and
+  crash saves).
+- A save made with other mods is marked "Mods changed" before its date in the Save and Load lists: a mod it was made
+  with isn't installed now, is switched off, or is older now. Loading it (from the list, with F6 or in a playthrough)
+  tells you which, with Load anyway and Cancel. It warns, never blocks, and nothing in the save changes. A mod added
+  since, or a newer version, doesn't count. Saves from before have no record and load as before.
+- In six languages, like the rest of the kit.
+
+**For modders**
+- The record's format, for tools and mod managers: [A save's mods](docs/code/SAVE_RECORD.md) (`"scmk_mods"` in the
+  save's json, format 1, each mod by its `mod.json` id or its folder). Keep your mod's id the same between versions:
+  it's how a save knows your mod after a folder rename.
+- Docs: the players' page, Troubleshooting and the READMEs (six languages).
+- Tests: 332.
+
 ## 0.9.22 (2026-12-06, test build)
 The end of 0.9: everything since 0.8.5 reviewed again, and the downloads.
 

@@ -28,6 +28,7 @@ Modifications, pick **SC Mod Kit** (or a mod built on it), press **Options**. Or
 - **Autosave when you leave** (on): when you go to the main menu or quit.
 - **Quick save F5, quick load F6.** Change the keys on the Keys page.
 - Your autosaves, quick saves and the crash save are in the game's own **Load Game** list, named **Autosave**, **Quick save** and **Crash save**. A new autosave takes an empty slot, or replaces the oldest autosave; your own saves are never written over. Rename one (the quill) and it's yours: the kit won't replace it.
+- **A save made with other mods** is marked **Mods changed** before its date in the Save and Load lists: a mod it was made with isn't installed now, is switched off, or is an older version now. Loading it tells you which, with **Load anyway** (it loads as it is: it may not load, or what those mods added may be gone) and **Cancel**. Nothing in the save changes. A mod added since, or a newer version, doesn't count. Saves from before SC Mod Kit 0.9.23 have no record of their mods and load as before.
 
 **Speed** (off at first)
 - **Click to go on from the start warning**: the warning still shows; a click goes on instead of waiting 10 seconds.
