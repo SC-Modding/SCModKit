@@ -110,6 +110,9 @@ def _npm_licence(pj):
 
 
 _COPYRIGHT = re.compile(r"^\s*copyright\b.*\b\d{4}\b", re.I)       # a real copyright line, with its year
+# packages whose manifests list no authors, by who holds them (their own repository says so)
+_HOLDERS = {"webview2-com": "Microsoft Corporation", "webview2-com-sys": "Microsoft Corporation",
+            "webview2-com-macros": "Microsoft Corporation"}
 
 
 def _borrowed_text(text, authors, name):
@@ -119,7 +122,7 @@ def _borrowed_text(text, authors, name):
     for line in text.splitlines():
         if _COPYRIGHT.match(line):
             if not done:
-                out.append("Copyright (c) " + (authors or "the authors of " + name))
+                out.append("Copyright (c) " + (authors or _HOLDERS.get(name) or "the authors of " + name))
                 done = True
             continue
         out.append(line)

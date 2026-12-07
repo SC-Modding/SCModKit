@@ -499,6 +499,35 @@ class ModJson(unittest.TestCase):
         self.assertTrue(any("9.0" in w for w in m.warnings))
         self.assertFalse(any(w == k["scmk_t"]("w_data", log=m._log_name()) for w in m.warnings))
 
+    def test_needs_notice_once_for_code_and_data(self):
+        # 1.0.16 M6: a mod with an scmk.json and code: its data registers first (mod.json's id "SCMotion"), then its
+        # code (the name "SC Motion"): one needs notice for the one mod; a need only the code names still warns
+        k = self.kit({"A": ({"name": "A", "version": "1.0"}, self.mj("A", needs={"SCMotion": ">=1"}))})
+        root = k["store"].mod_support.active["A"]
+        _write(os.path.join(root, "scmk.json"), b'{"title": "A"}')
+        m = k["_scmk_data_load"]("A", dict(k["scmk"].active_mods()["A"]))
+        self.assertEqual(len(self.needs_warnings(k, m)), 1)
+        k["scmk"].register("A", needs={"SC Motion": ">=1", "Third": ">=1"})
+        needs = self.needs_warnings(k, m)
+        self.assertEqual(len(needs), 2, needs)
+        self.assertEqual(sum("Third" in w for w in needs), 1)
+        self.assertEqual(len([n for n in k["scmk"].notices if "SCMotion" in n or "SC Motion" in n]), 1)
+
+    def test_no_kit_notice_uses_w_kit_words(self):
+        # 1.0.16 M7: a mod without the kit whose mod.json needs a newer kit: the kit's own words (update SC Mod Kit),
+        # not "needs SCModKit >=X. Install or update it"; it isn't switched off, so the words don't say so
+        k = self.kit({"Plain": ({"name": "Plain"}, self.mj("Plain", needs={"SCModKit": ">=9.0"}))})
+        k["scmk"]._show_notices()
+        notes = [n for n in k["scmk"].notices if n.startswith("Plain: ")]
+        have = k["scmk"].version
+        self.assertEqual(notes, ["Plain: " + k["scmk_t"]("w_kit_plain", spec=">=9.0", have=have)])
+        self.assertNotEqual(k["scmk_t"]("w_kit_plain", spec="", have=""), "w_kit_plain")
+        for lang, d in k["SCMK_TEXTS_BUILTIN"].items():
+            self.assertNotEqual(d["w_kit_plain"], d["w_kit"], lang)
+        k = self.kit({"Plain": ({"name": "Plain"}, self.mj("Plain", needs={"SCModKit": ">=0.1"}))})
+        k["scmk"]._show_notices()
+        self.assertFalse([n for n in k["scmk"].notices if n.startswith("Plain")])
+
     def test_mod_info(self):
         k = self.kit({"A": ({"name": "A"}, self.mj("A", needs={"X": ">=1"})),
                       "L": ({"name": "L"}, {"name": "L", "author": "me", "version": "2.0"}),
@@ -976,6 +1005,67 @@ class SaveMods(unittest.TestCase):
         self.assertEqual(short, [k["scmk_t"]("save_mods_off", name="Off"),
                                  k["scmk_t"]("save_mods_older", name="Old", saved="2", now="1")])
 
+    # ---- 1.0.16: the minors ----
+    def test_cancel_drops_the_loaded_note(self):
+        # M1: the bug report notes the loaded save only once a load really happens; the warning's Cancel leaves the
+        # note of the save loaded before
+        k = self.hooked()
+        bug = k["SCMK_BUG"]
+        bug["load_hooked"] = False
+        k["_scmk_bug_hook_load"]()
+
+        def after_load():
+            for cb in k["config"].after_load_callbacks:
+                cb()
+        k["renpy"].load("1-4")
+        after_load()
+        self.assertEqual(bug["loaded"]["slot"], "1-4")
+        k["renpy"].load("1-3")                      # the warning shows; the player cancels
+        self.assertEqual(self.shown[-1][0], "scmk_save_mods")
+        self.assertEqual(bug["loaded"]["slot"], "1-4")
+        k["scmk_save_mods_load_anyway"]("1-3")
+        after_load()
+        self.assertEqual(bug["loaded"]["slot"], "1-3")
+
+    def test_save_mods_unknown_enabled_list_no_warning(self):
+        # M2: with the enabled mods unreadable, no save warns (every mod would look missing) and saves get no record
+        k = self.hooked()
+
+        class Unreadable(object):
+            def __iter__(self):
+                raise OSError("enabled.json can't be read")
+        ms = k["store"].mod_support
+        readable = ms.active
+        ms.active = Unreadable()
+        k["SCMK_SAVEMODS"].update(now=None, off=None, cache={})
+        self.assertIsNone(k["scmk_save_mods_check"]("1-3"))
+        k["renpy"].load("1-3")
+        self.assertEqual((self.loaded, self.shown), (["1-3"], []))
+        d = {}
+        k["_scmk_save_mods_json"](d)
+        self.assertNotIn("scmk_mods", d)
+        ms.active = readable                        # readable again: a missing mod still warns
+        k["SCMK_SAVEMODS"].update(now=None, off=None, cache={})
+        self.assertEqual([m["name"] for m in k["scmk_save_mods_check"]("1-3")["missing"]], ["Gone"])
+
+    def test_save_mods_prerelease_order(self):
+        # M3: the release part first, then a pre-release before its release: 1.0.0-beta.2 < 1.0.0 < 1.0.1
+        k = self.kit()
+        for saved, have, older in (("1.0.0-beta.2", "1.0.0", False), ("1.0.0", "1.0.0-beta.2", True),
+                                   ("1.0.0", "1.0.1", False), ("1.0.1", "1.0.0", True),
+                                   ("1.0.0-beta.1", "1.0.0-beta.2", False), ("1.0.0-beta.2", "1.0.0-beta.1", True),
+                                   ("0.9.27", "1.0.0-beta.1", False), ("1.0.0-beta.1", "0.9.27", True),
+                                   ("1.0.0+build5", "1.0.0", False), ("1.0", "1.0.0", False), ("v2", "v1", True),
+                                   # review of 1.0.16, Important 1: a suffix that isn't a pre-release label is a
+                                   # release (a hotfix), and the labels go alpha < beta < rc
+                                   ("1.2.0", "1.2.0-hotfix", False), ("1.2", "1.2-fix1", False),
+                                   ("1.2.0-hotfix", "1.2.0", False), ("1.0.0-rc.1", "1.0.0-beta.3", True),
+                                   ("1.0.0-beta.3", "1.0.0-rc.1", False), ("1.0.0-alpha.2", "1.0.0-beta.1", False),
+                                   ("1.0.0", "1.0.0-rc.1", True)):
+            rec = {"format": 1, "mods": {"a": {"name": "A", "version": saved, "folder": "A"}}}
+            diff = k["scmk_save_mods_diff"](rec, {"a": {"name": "A", "version": have, "folder": "A"}}, {})
+            self.assertEqual(bool(diff and diff["older"]), older, (saved, have))
+
 
 class ModSets(unittest.TestCase):
     # 1.0.4: named sets of which mods are on and their kit settings, in mods/mod_sets.json, switched from the kit
@@ -1286,6 +1376,36 @@ class ModSets(unittest.TestCase):
         k["scmk_modsets_save_typed"]()
         self.assertEqual([s["name"] for s in k["scmk_modsets_list"]()], ["Mine"])
         self.assertEqual(self.notified, [k["scmk_t"]("sets_kept", file=k["SCMK_MODSETS"]["kept"])])
+
+    # ---- 1.0.16: the minors ----
+    def test_mod_sets_unreadable_file_says_so(self):
+        # M4: the row's note says the file couldn't be read, not "No sets saved yet."
+        k, ms = self.kit()
+        t = k["scmk_t"]
+        self.assertEqual(k["scmk_modsets_note"](), t("sets_none"))          # no file yet
+        self.write_raw("{not json")
+        self.assertEqual(k["scmk_modsets_note"](), t("sets_broken"))
+        self.assertNotEqual(t("sets_broken"), "sets_broken")
+        self.write_file({"schema_version": 2, "sets": [{"name": "X"}]})
+        self.assertEqual(k["scmk_modsets_note"](), t("sets_newer"))
+        self.write_file({"schema_version": 1, "sets": [{"name": "X"}]})
+        self.assertIsNone(k["scmk_modsets_note"]())
+        with open(os.path.join(KIT, "scmk_62_modsets.rpy"), encoding="utf-8") as f:
+            row = f.read().split("screen scmk_modsets_row")[1].split("\nscreen ")[0]
+        self.assertIn("scmk_modsets_note()", row)
+        self.assertNotIn('scmk_t("sets_none")', row)
+
+    def test_mod_sets_write_failed_after_keeping_aside(self):
+        # M5: the old file was kept aside, then the new one couldn't be written: both are said
+        k, ms = self.kit()
+        self.write_raw("{not json")
+        k["scmk_modsets_write"] = lambda data: False
+        k["scmk_modsets_ask_name"]()
+        k["SCMK_MODSETS"]["typed"] = "Mine"
+        k["scmk_modsets_save_typed"]()
+        self.assertEqual(len(self.notified), 1)
+        self.assertIn(k["scmk_t"]("sets_kept", file=k["SCMK_MODSETS"]["kept"]), self.notified[0])
+        self.assertIn(k["scmk_t"]("sets_not_saved"), self.notified[0])
 
 
 class BugReport(unittest.TestCase):
@@ -2288,6 +2408,37 @@ class Reference(unittest.TestCase):
         api = [line for line in _read(os.path.join(REPO, "SCModKit", "scmk_68_rigscene.rpy"), "utf-8").splitlines()
                if line.startswith("## A scene on a rig")][0]
         self.assertIn("without a clock, its first with a length", api)
+
+    def test_docs_minors_1016(self):
+        # 1.0.16: the deferred docs minors a reader meets (M18)
+        rs = _read(os.path.join(REPO, "SCModKit", "scmk_68_rigscene.rpy"), "utf-8")
+        self.assertIn("## api: RigScene.subrigs", rs)
+        self.assertIn("## api: RigScene.subpose_now", rs)
+        self.assertIn("1/n for an entry with `\"strokes\": n`", rs)
+        self.assertIn("or in the frame before this one", rs)
+        api = _read(os.path.join(REPO, "docs", "code", "API.md"), "utf-8")
+        self.assertIn("If you change the spec between a save and its load", api)
+        self.assertIn("SCENE.subpose_now(name)", api)
+        t8 = _read(os.path.join(REPO, "docs", "tutorials", "08_FIRST_RIG.md"), "utf-8")
+        self.assertNotIn("one wave a second", t8)
+        self.assertIn("**Clock** (0.8 s a stroke", t8)
+        ms = _read(os.path.join(REPO, "docs", "nocode", "MOD_STUDIO.md"), "utf-8")
+        self.assertNotIn("letters only", ms)
+        self.assertIn("WebView2 Runtime", ms)
+        self.assertNotIn("(an empty folder of yours)", ms)
+        self.assertIn("The Studio's own `studio.json`, `motion.json` and `masks.json` stay", ms)
+        studio = _read(os.path.join(REPO, "tools", "SCModStudio", "README.md"), "utf-8")
+        self.assertNotIn("Next: the packaged Studio", studio)
+        self.assertNotIn("shared with the Mod Maker", studio)
+        self.assertIn("-File tools/SCModStudio/package.ps1", studio)
+        self.assertIn("Smart App Control", _read(os.path.join(REPO, "tools", "SCModStudio", "package.ps1"), "utf-8"))
+        trouble = _read(os.path.join(REPO, "docs", "TROUBLESHOOTING.md"), "utf-8")
+        self.assertNotIn("a set only writes keys a page of a mod that's", trouble)
+        self.assertIn("checks them at the\nnext start", trouble)
+        self.assertIn("drops what it returns", _read(os.path.join(REPO, "docs", "code", "CONVERT.md"), "utf-8"))
+        t11 = _read(os.path.join(REPO, "docs", "tutorials", "11_MOVE_ONTO_THE_KIT.md"), "utf-8")
+        self.assertNotIn("Each is optional: the copy runs without them.", t11)
+        self.assertIn("shows each change as if every one were ticked", t11)
 
     def test_players_are_told_about_animation_quality(self):
         # 0.9.23's review: 0.9's main option for players (Animation quality, Auto, Measure again) is in the players'
@@ -3574,6 +3725,69 @@ class Convert(unittest.TestCase):
         self.assertIsNone(dst)
         self.assertTrue(any("can't read" in what for _, what, _ in c.manual))
         self.assertIn("Converted (2)", c.report())
+
+    # ---- 1.0.16: the minors ----------------------------------------------------------------------------------------
+    def test_convert_notify_with_spaces(self):
+        # M12: renpy.notify( "x" ) (spaces inside the brackets) was recorded as converted but the line stayed
+        src = self.make_mod()
+        p = os.path.join(src, "tweak.rpy")
+        _write(p, _read(p, "utf-8").replace('renpy.notify("Willpower drained")',
+                                            'renpy.notify( "Willpower drained" )').encode("utf-8"))
+        c, dst = scmk_convert.convert(src)
+        text = _read(os.path.join(dst, "tweak.rpy"), "utf-8")
+        self.assertIn('renpy.notify(testtweak_t("willpower_drained", "Willpower drained"))', text)
+        self.assertNotIn('"Willpower drained" )', text)
+        self.assertEqual([ch["kind"] for ch in c.changes].count("text"), 3)
+
+    def test_convert_keeps_the_stricter_kit_need(self):
+        # M13: the copy needs the kit the converter's calls need (>=0.9.20), or the mod's own stricter range
+        for had, want in ((None, ">=0.9.20"), (">=0.5", ">=0.9.20"), (">=0.9.20", ">=0.9.20"),
+                          (">=0.9.25", ">=0.9.25"), ("==0.9.24", "==0.9.24"), (">=0.5,<1", ">=0.9.20,<1"),
+                          (">=0.9.25,<1", ">=0.9.25,<1"),
+                          # review of 1.0.16, Important 2: an upper bound below the converter's minimum is dropped (no
+                          # kit could meet the range)
+                          (">=0.5,<0.9", ">=0.9.20"), ("<=0.9.19", ">=0.9.20"), ("==0.5", ">=0.9.20"),
+                          (">=0.5,<=0.9.20", ">=0.9.20,<=0.9.20")):
+            for key in ("SCModKit", "scmodkit"):
+                src = self.make_mod()
+                mj = {"name": "Test Tweak", "version": "1.0", "author": "someone"}
+                if had is not None:
+                    mj["needs"] = {key: had, "Other": ">=1"}
+                _write(os.path.join(src, "mod.json"), json.dumps(mj).encode("utf-8"))
+                c, dst = scmk_convert.convert(src)
+                needs = json.loads(_read(os.path.join(dst, "mod.json"), "utf-8"))["needs"]
+                self.assertEqual(needs.get("SCModKit"), want, (had, key))
+                self.assertEqual([k for k in needs if k.casefold() == "scmodkit"], ["SCModKit"], (had, key))
+                kit = _read(os.path.join(dst, "testtweak_00_kit.rpy"), "utf-8")
+                self.assertIn('kit="{}"'.format(want), kit, (had, key))      # register()'s kit= is mod.json's
+                plain = next(ch["plain"] for ch in c.changes if ch["kind"] == "mod.json")
+                self.assertIn(want, plain, (had, key))
+
+    def test_convert_register_matches_mod_json(self):
+        # M13: register() in the copy says the version and game the copy's mod.json says
+        src = self.make_mod()
+        _write(os.path.join(src, "mod.json"),
+               b'{"name": "Test Tweak", "version": "v1.2-beta", "author": "a", "game": ">=0.16"}')
+        c, dst = scmk_convert.convert(src)
+        mj = json.loads(_read(os.path.join(dst, "mod.json"), "utf-8"))
+        kit = _read(os.path.join(dst, "testtweak_00_kit.rpy"), "utf-8")
+        self.assertIn('version={}'.format(json.dumps(mj["version"])), kit)
+        self.assertIn('game={}'.format(json.dumps(mj["game"])), kit)
+        self.assertEqual((mj["version"], mj["game"]), ("1.0.0", ">=0.16"))
+
+    def test_convert_report_says_skipped(self):
+        # M14: a persistent change the modder unticked is reported as skipped, not "no plain default"; "Next: 1." names
+        # how to find every kind of change (keys, callbacks, texts and the folder too)
+        c, _ = scmk_convert.convert(self.make_mod(), write=False, skip={"persistent-1"})
+        report = c.report()
+        line = next(l for l in report.splitlines() if "persistent.tweak_fast" in l and "(" in l and "->" not in l
+                    and "persistent-1" not in l)
+        self.assertIn("skipped", line)
+        self.assertNotIn("no plain default", line)
+        nxt = report.split("\nNext:\n")[1].split("\n  2.")[0]
+        for word in ("scmk_convert", "TESTTWEAK.wrap", "TESTTWEAK.key", "TESTTWEAK.on", "testtweak_setting",
+                     "testtweak_t", "testtweak_folder"):
+            self.assertIn(word, nxt, word)
 
 
 class _StatHero(object):

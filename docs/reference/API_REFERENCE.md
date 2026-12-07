@@ -812,11 +812,19 @@ True while the rig draws the scene: `active()`, the descriptor's `when`, and a r
 
 ### `RigScene.anims_now() -> [(anim, pace), ...]`
 
-The animations playing now, each with its pace (strokes per clock stroke): the one `"anims"` picks first, then each `"mix": true` entry whose condition holds, added on top. A mix whose check fails is left out (once in the log); the others still play.
+The animations playing now, each with its pace (strokes per clock stroke: `"pace"`'s whole number, or 1/n for an entry with `"strokes": n`, so 0.5 for two clock strokes): the one `"anims"` picks first, then each `"mix": true` entry whose condition holds, added on top. A mix whose check fails is left out (once in the log); the others still play.
 
 ### `RigScene.shows(name) -> bool`
 
-True while the game's picture by that name (as a layer's `"for"` names it: an image name after `"images"`, or a file name) is on screen: a layer of the scene drew it within the last `SCMK_RIG_SHOWS_FOR` (0.25) seconds. The condition `{"shows": ...}` asks it.
+True while the game's picture by that name (as a layer's `"for"` names it: an image name after `"images"`, or a file name) is on screen: a layer of the scene drew it within the last `SCMK_RIG_SHOWS_FOR` (0.25) seconds, or in the frame before this one however long that was (after a pause or a slow frame the picture of the frame before still counts). The condition `{"shows": ...}` asks it.
+
+### `RigScene.subrigs -> {name: Rig}`
+
+The scene's own small rigs (its descriptor's `"rigs"`), by name.
+
+### `RigScene.subpose_now(name, offset=0.0) -> pose`
+
+One of the scene's own rigs posed now: its animation at the scene's clock, `offset` strokes on, held as the scene is held (at its own deepest moment, or at rest); worked out once a frame. The `{"rig": name}` draw uses it; a draw of your own can too.
 
 ### `RigScene.ready() -> bool`
 
@@ -828,7 +836,7 @@ _From `SCModKit/scmk_69_newscene.rpy`._
 
 ### `MOD.scene(key, spec) -> bool`
 
-Adds a whole new sex event made of the game's pictures (or yours) by reference. `key` is lower case and starts with your mod id (`"mymod_grind"`): it is also the scene's folder name, its gallery id and its profile key, so `scmk.scene.start` works on it (its pictures are its spec's; its `"enemies"` put it in those enemy types' choice). False, with the field named in your log, when the spec is wrong; the game's names (statuses, enemy types, pictures) are checked when the game starts, and a wrong one switches the scene off with a plain warning. The spec is described in API.md, "New scenes".
+Adds a whole new sex event made of the game's pictures (or yours) by reference. `key` is lower case and starts with your mod id (`"mymod_grind"`): it is also the scene's folder name, its gallery id and its profile key, so `scmk.scene.start` works on it (its pictures are its spec's; its `"enemies"` put it in those enemy types' choice). False, with the field named in your log, when the spec is wrong; the game's names (statuses, enemy types, pictures) are checked when the game starts, and a wrong one switches the scene off with a plain warning. A spec changed between a save and its load: a scene going on in the save plays on as saved, a new layer shows from the next scene, and a position key renamed meanwhile sends the main man to jerk turns for the rest of that scene. The spec is described in API.md, "New scenes".
 
 ### `scmk_scene_check(key, spec, mod_id, known=None) -> list`
 

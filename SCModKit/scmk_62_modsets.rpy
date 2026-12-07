@@ -295,6 +295,17 @@ init -900 python:
                         "missing": len(missing)})
         return out
 
+    def scmk_modsets_note():
+        # the row's line under "Save a set": the file is newer, can't be read, or holds no set yet; None with sets
+        state = scmk_modsets_read()[1]
+        if state == "newer":
+            return scmk_t("sets_newer")
+        if state == "broken":
+            return scmk_t("sets_broken")
+        if not scmk_modsets_list():
+            return scmk_t("sets_none")
+        return None
+
     def _scmk_modsets_same_settings(s):
         # do the set's settings match the values now? (keys no mod on now declares don't count)
         declared = _scmk_modsets_declared()
@@ -449,7 +460,10 @@ init -900 python:
             return
         ok = scmk_modsets_save(name)
         renpy.hide_screen("scmk_modsets_name")
-        if SCMK_MODSETS["kept"]:
+        if SCMK_MODSETS["kept"] and not ok:
+            # kept aside, then the new file couldn't be written: both
+            renpy.notify(scmk_t("sets_kept", file=SCMK_MODSETS["kept"]) + "\n" + scmk_t("sets_not_saved"))
+        elif SCMK_MODSETS["kept"]:
             renpy.notify(scmk_t("sets_kept", file=SCMK_MODSETS["kept"]))
         elif not ok:
             renpy.notify(scmk_t("sets_not_saved"))
@@ -488,8 +502,9 @@ screen scmk_modsets_row(page, item, width):
             text scmk_t("sets_newer") size 16 color "#e0846a" xsize width
         else:
             textbutton scmk_t("sets_save") action Function(scmk_modsets_ask_name) text_size 20
-        if not _sets and _sets_state != "newer":
-            text scmk_t("sets_none") size 16 color "#8a7f70"
+        $ _sets_note = scmk_modsets_note()
+        if _sets_note and _sets_state != "newer":
+            text _sets_note size 16 color "#8a7f70" xsize width
         for _s in _sets:
             frame:
                 xsize width

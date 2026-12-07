@@ -22,7 +22,7 @@ init -900 python:
 
     import json as _scmk_sm_json
 
-    SCMK_SAVEMODS = {"now": None, "off": None, "cache": {}, "ok": None, "hooked": set()}
+    SCMK_SAVEMODS = {"now": None, "off": None, "cache": {}, "ok": None, "hooked": set(), "unknown": False}
     SCMK_SAVEMODS_FORMAT = 1
 
     def _scmk_save_mods_support():
@@ -61,12 +61,20 @@ init -900 python:
         # the enabled mods (read once: they only change with a restart); {} without the game's mod list
         if SCMK_SAVEMODS["now"] is None:
             ms = _scmk_save_mods_support()
+            SCMK_SAVEMODS["unknown"] = False
             try:
                 SCMK_SAVEMODS["now"] = _scmk_save_mods_entries(dict(ms.active)) if ms is not None else {}
             except Exception as e:
-                scmk.log("a save's mods: the enabled mods can't be read ({})".format(e))
+                scmk.log("a save's mods: the enabled mods can't be read ({}); no save is checked or "
+                         "recorded".format(e))
                 SCMK_SAVEMODS["now"] = {}
+                SCMK_SAVEMODS["unknown"] = True
         return dict(SCMK_SAVEMODS["now"])
+
+    def scmk_save_mods_known():
+        # False when the enabled mods can't be read: then every mod would look missing, so nothing is compared
+        scmk_save_mods_now()
+        return not SCMK_SAVEMODS.get("unknown")
 
     def scmk_save_mods_off():
         # the mods installed in mods/ but not enabled
@@ -91,6 +99,19 @@ init -900 python:
                 return m
         return None
 
+    def _scmk_save_mods_vkey(v):
+        # a version's order: its release part first, then a pre-release ("-beta.2") before its release, so
+        # 1.0.0-beta.2 < 1.0.0 < 1.0.1; build data after "+" doesn't count (the needs' version_ok keeps its own rule)
+        # only a known label makes a pre-release (dev < alpha < beta < rc); another suffix ("-hotfix", "-fix1") is a
+        # release of its own, after the plain one when it has numbers
+        v = str(v).split("+", 1)[0]
+        release, _, suffix = v.partition("-")
+        m = _scmk_re.match(r"(dev|alpha|a|beta|b|pre|rc|c)(?![a-z])", suffix.strip().lower())
+        if m:
+            rank = {"dev": 0, "alpha": 1, "a": 1, "beta": 2, "b": 2, "pre": 3, "rc": 3, "c": 3}[m.group(1)]
+            return (_scmk_vtuple(release), 0, rank, _scmk_vtuple(suffix))
+        return (_scmk_vtuple(release), 1, 0, _scmk_vtuple(suffix))
+
     def _scmk_save_mods_name(m):
         return str(m.get("name") or m.get("folder") or "?")
 
@@ -112,7 +133,7 @@ init -900 python:
                 continue
             saved_v, now_v = str(entry.get("version") or ""), str(have.get("version") or "")
             if saved_v and now_v and _scmk_vtuple(saved_v) and _scmk_vtuple(now_v) \
-                    and _scmk_vtuple(now_v) < _scmk_vtuple(saved_v):
+                    and _scmk_save_mods_vkey(now_v) < _scmk_save_mods_vkey(saved_v):
                 older.append((entry, now_v))
         if not (missing or switched_off or older):
             return None
@@ -122,7 +143,7 @@ init -900 python:
 
     def _scmk_save_mods_json(d):
         # every save gets the record (config.save_json_callbacks); none without the game's mod list
-        if _scmk_save_mods_support() is None:
+        if _scmk_save_mods_support() is None or not scmk_save_mods_known():
             return
         d["scmk_mods"] = {"format": SCMK_SAVEMODS_FORMAT, "mods": scmk_save_mods_now()}
 
@@ -137,7 +158,7 @@ init -900 python:
             mtime = renpy.slot_mtime(filename)
         except Exception:
             mtime = None
-        if mtime is None:
+        if mtime is None or not scmk_save_mods_known():
             return None
         hit = SCMK_SAVEMODS["cache"].get(filename)
         if hit is not None and hit[0] == mtime:

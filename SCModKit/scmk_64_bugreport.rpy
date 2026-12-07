@@ -365,7 +365,7 @@ init -900 python:
         return "said: {} @ {}".format(" ".join((wrong or "").lower().split()), where or "")
 
     # ---- the last steps, kept in memory as text -----------------------------------------------
-    SCMK_BUG = {"steps": [], "hooked": False, "begin": None, "loaded": None, "console": False, "made": {},
+    SCMK_BUG = {"steps": [], "hooked": False, "begin": None, "loaded": None, "loading": None, "console": False, "made": {},
                 "dup": False}
     SCMK_BUG_KEEP = 80
 
@@ -409,7 +409,15 @@ init -900 python:
         _scmk_bug_add("place", "the story went to " + name, label=name)
 
     config.label_callbacks.append(_scmk_bug_label)
-    config.after_load_callbacks.append(lambda: _scmk_bug_begin("load"))
+    def _scmk_bug_after_load():
+        # the load happened: the save noted when it was asked for is the one loaded (a load the save's-mods
+        # warning stopped, then cancelled, never gets here, so the note of the save loaded before stays)
+        if SCMK_BUG.get("loading") is not None:
+            SCMK_BUG["loaded"] = SCMK_BUG["loading"]
+            SCMK_BUG["loading"] = None
+        _scmk_bug_begin("load")
+
+    config.after_load_callbacks.append(_scmk_bug_after_load)
 
     def _scmk_bug_hook_load():
         # which save is loaded, and the game version it was made in (from the save's own record)
@@ -419,7 +427,7 @@ init -900 python:
         def scmk_note_load(original, filename, *args, **kwargs):
             try:
                 j = renpy.slot_json(filename) or {}
-                SCMK_BUG["loaded"] = {"slot": filename, "version": j.get("_version")}
+                SCMK_BUG["loading"] = {"slot": filename, "version": j.get("_version")}
             except Exception:
                 pass
             return original(filename, *args, **kwargs)

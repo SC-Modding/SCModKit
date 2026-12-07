@@ -114,11 +114,13 @@ And a text the player reads is looked up in the player's language, English if th
 ```
 
 Don't want a change? **Untick it.** The copy then keeps that code exactly as it is, and the report lists it under
-"Skipped".
+"Skipped". **Show the code** shows each change as if every one were ticked: a text inside a game function you patch
+shows changed in that hook's After even when you untick the text (the copy keeps it as it was).
 
 ## 4. Left for you
 Below the changes, **Left for you** lists what the converter doesn't change on its own, because only you can decide.
-Each is optional: the copy runs without them. **How** opens the page of the kit's docs that explains it.
+Most are optional: the copy runs without them. A block the converter couldn't read, or a script it has only
+compiled, may need you before the copy works. **How** opens the page of the kit's docs that explains it.
 
 ![Left for you](../img/tutorials/t11_left.jpg)
 

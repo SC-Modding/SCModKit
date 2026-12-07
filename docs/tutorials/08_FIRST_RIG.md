@@ -78,8 +78,9 @@ picture the screen cuts off at an edge (a body cut off at the bottom of a scene)
 **Save the rig**.
 
 ## 5. The wave
-**Motion**, then **New animation...**, name it `wave`, **Make**. **Stroke length (s)** `1`: one wave a second (in the
-game, the scene's clock sets the pace).
+**Motion**, then **New animation...**, name it `wave`, **Make**. **Stroke length (s)** `1`: the wave's own length. It
+plays at the pace of a clock: in the game the scene's, in **Preview** its own **Clock** (0.8 s a stroke unless you
+change it), so there one wave takes 0.8 s.
 
 An animation is made of **generators** on each bone: a **Push** goes out and comes back once a stroke; a **Wobble**
 shakes; **Points** follow values you type. Pick the bone under **Bone**, then add a generator to a channel: **x** and

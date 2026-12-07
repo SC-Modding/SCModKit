@@ -23,7 +23,7 @@
 
 ## api-section: New scenes
 ## api: MOD.scene(key, spec) -> bool
-## Adds a whole new sex event made of the game's pictures (or yours) by reference. `key` is lower case and starts with your mod id (`"mymod_grind"`): it is also the scene's folder name, its gallery id and its profile key, so `scmk.scene.start` works on it (its pictures are its spec's; its `"enemies"` put it in those enemy types' choice). False, with the field named in your log, when the spec is wrong; the game's names (statuses, enemy types, pictures) are checked when the game starts, and a wrong one switches the scene off with a plain warning. The spec is described in API.md, "New scenes".
+## Adds a whole new sex event made of the game's pictures (or yours) by reference. `key` is lower case and starts with your mod id (`"mymod_grind"`): it is also the scene's folder name, its gallery id and its profile key, so `scmk.scene.start` works on it (its pictures are its spec's; its `"enemies"` put it in those enemy types' choice). False, with the field named in your log, when the spec is wrong; the game's names (statuses, enemy types, pictures) are checked when the game starts, and a wrong one switches the scene off with a plain warning. A spec changed between a save and its load: a scene going on in the save plays on as saved, a new layer shows from the next scene, and a position key renamed meanwhile sends the main man to jerk turns for the rest of that scene. The spec is described in API.md, "New scenes".
 ## api: scmk_scene_check(key, spec, mod_id, known=None) -> list
 ## The mistakes in a scene's spec, as `(field, message)` pairs; empty when it's right. With `known` (the game's names) it checks them too. `scmk.json`'s `"scenes"` and SC Mod Studio use it.
 

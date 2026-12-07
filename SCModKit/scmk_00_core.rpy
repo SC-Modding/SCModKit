@@ -98,7 +98,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "0.9.26"
+    SCMK_VERSION = "0.9.27"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -410,6 +410,9 @@ init -900 python:
                     if game and not _scmk_version_ok(self.game_version(), game):
                         m.warn(scmk_t("w_game", spec=game, have=self.game_version()))
                     for other, spec in dict(needs or {}).items():
+                        # a need its data registration already warned about (under mod.json's id) isn't said twice
+                        if any(self._same_mod(other, w) for w in getattr(m, "_needs_warned", ())):
+                            continue
                         if not self.has_mod(other, spec):
                             m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
                     return m
@@ -428,9 +431,11 @@ init -900 python:
                 m.log(note)
             if game and not _scmk_version_ok(self.game_version(), game):
                 m.warn(scmk_t("w_game", spec=game, have=self.game_version()))
+            m._needs_warned = []
             for other, spec in m.needs.items():
                 if not self.has_mod(other, spec):
                     m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
+                    m._needs_warned.append(other)
             if kit and not _scmk_version_ok(self.version, kit):
                 m.enabled = False
                 m.log("needs SC Mod Kit {}, this is {}: switched off".format(kit, self.version))
@@ -567,6 +572,11 @@ init -900 python:
                 if game and not _scmk_version_ok(self.game_version(), game):
                     self._notice("{}: {}".format(name, scmk_t("w_game", spec=game, have=self.game_version())))
                 for other, spec in sorted((data.get("needs") or {}).items()):
+                    if _scmk_need_key(other) == "scmodkit":
+                        # the kit is here: only its version can fall short (and the kit can't switch this mod off)
+                        if not _scmk_version_ok(self.version, spec):
+                            self._notice("{}: {}".format(name, scmk_t("w_kit_plain", spec=spec, have=self.version)))
+                        continue
                     if not self.has_mod(other, spec):
                         self._notice("{}: {}".format(name, scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " ")))
 

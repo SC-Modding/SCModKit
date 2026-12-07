@@ -50,6 +50,15 @@ class Licences(unittest.TestCase):
         self.assertIn("Copyright [yyyy] [name of copyright owner]", out)
         self.assertIn("the authors of somecrate", self.licenses()._borrowed_text(text, "", "somecrate"))
 
+    def test_webview2_com_licence_names_its_holder(self):
+        # 1.0.16 (a 0.9.23 minor): webview2-com's crates list no authors, so their borrowed MIT text said "the authors
+        # of webview2-com"; Microsoft holds them
+        text = "MIT License\n\nCopyright (c) 2019 Carl Lerche\n\nPermission is hereby granted, free of charge,\n"
+        for name in ("webview2-com", "webview2-com-sys", "webview2-com-macros"):
+            out = self.licenses()._borrowed_text(text, "", name)
+            self.assertIn("Copyright (c) Microsoft Corporation", out, name)
+            self.assertNotIn("the authors of", out, name)
+
     def test_licenses_cover_every_package(self):
         r = subprocess.run([sys.executable, "-I", os.path.join(STUDIO, "licenses.py"), "--check"], capture_output=True,
                            text=True, timeout=300)

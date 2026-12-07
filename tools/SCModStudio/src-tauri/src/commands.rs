@@ -13,7 +13,7 @@ use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_I
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::Emitter;
 
-pub const VERSION: &str = "0.7.0";
+pub const VERSION: &str = "0.7.1";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
@@ -25,9 +25,17 @@ pub struct Studio {
 }
 
 /// The repo the app was built in, when it is still there (a development build runs the sidecar's script there).
+#[cfg(debug_assertions)]
 pub fn repo_dir() -> Option<PathBuf> {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..");
     repo.join("SCModKit").join("scmk_00_core.rpy").is_file().then_some(repo)
+}
+
+/// A release build keeps no build folder (env!("CARGO_MANIFEST_DIR") would be a string in the exe): the sidecar and
+/// the docs are next to the package.
+#[cfg(not(debug_assertions))]
+pub fn repo_dir() -> Option<PathBuf> {
+    None
 }
 
 pub fn sidecar_cmd() -> SidecarCmd {

@@ -23,7 +23,8 @@ What it converts (each change has an id in the report; convert(..., skip={ids}) 
   <prefix>_folder(...), which works under any folder name.
 - Plain texts (renpy.notify("..."), text "..." and textbutton "..." in your screens) become <prefix>_t(key, text);
   the copy gets translation/en/mod_<id>.json, so other languages are a file away.
-- mod.json becomes format 1: schema_version, id, name, version, author, game, needs {"SCModKit": ">=0.9.20"}.
+- mod.json becomes format 1: schema_version, id, name, version, author, game, needs {"SCModKit": ">=0.9.20"} (or the
+  mod's own range for the kit when it is stricter); the new file's register() says the same version, game and kit.
 - A new file, <prefix>_00_kit.rpy, registers the mod with the kit and makes that options page. Without the kit the
   mod still loads with its own values, keys, callbacks and texts, without the hooks and the page, and the player gets
   one notice.
@@ -47,6 +48,28 @@ import sys
 
 KIT_NEED = ">=0.9.20"          # every kit call the converter writes exists there, and mod.json needs are read since
 VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
+
+
+def _vt(v):
+    nums = [int(x) for x in re.findall(r"\d+", str(v))]
+    while len(nums) > 1 and nums[-1] == 0:
+        nums.pop()
+    return tuple(nums)
+
+
+def kit_need(had):
+    # the copy's SCModKit need: the mod's own range when it already asks for KIT_NEED's version or newer, else that
+    # range with its lower bound raised to KIT_NEED (an upper bound it had is kept)
+    parts = [x.strip() for x in str(had or "").split(",") if x.strip()]
+    low = _vt(KIT_NEED[2:])
+    lows = [_vt(re.sub(r"^(>=|==|>)\s*", "", x)) for x in parts if re.match(r"^(>=|==|>|\d)", x)]
+    if lows and max(lows) >= low:
+        return ",".join(parts)
+    rest = [x for x in parts if not re.match(r"^(>=|==|>|\d)", x)]
+    # an upper bound KIT_NEED's version already breaks is dropped: no kit could meet the range
+    rest = [x for x in rest if not ((x.startswith("<=") and _vt(x[2:].strip()) < low)
+                                    or (x.startswith("<") and not x.startswith("<=") and _vt(x[1:].strip()) <= low))]
+    return ",".join([KIT_NEED] + rest)
 KINDS = ("hook", "setting", "persistent", "key", "callback", "folder", "text", "mod.json")
 HEADER_RE = re.compile(r"^(\s*)init(?:\s+(-?\d+))?\s+python(\s+early)?(?:\s+(in)\s+\w+)?\s*:\s*(?:#.*)?$")
 CONST_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -703,6 +726,7 @@ class Converter(object):
                     name, json.dumps(label), lo, hi, step, value, fmt, common)
             if not self.change("persistent", (rel, [i]), "persistent.{}: a setting on the options page (same key, the "
                                "player's value kept), default {}".format(name, value), (rel, [i])):
+                self.persist_reasons[name] = "skipped: left as it was"
                 continue
             self.changes[-1]["after"] = row
             self.psettings.append({"name": name, "row": row, "where": (rel, [i])})
@@ -940,6 +964,9 @@ class Converter(object):
                 if m and self._plain_text(m.group(5)):
                     found.append((rel, i, m.group(5), ("screen", None)))
         for rel, i, text, (how, lit) in sorted(found, key=lambda x: (x[0], x[1])):
+            notify = re.compile(r"renpy\.notify\(\s*" + re.escape(lit) + r"\s*\)") if how == "notify" else None
+            if notify is not None and not notify.search(self._current(rel, i)):
+                continue           # written in a way the line can't be matched: left, not listed as converted
             key = self._text_key(text)
             call = "{}_t({}, {})".format(self.prefix, json.dumps(key), json.dumps(text, ensure_ascii=False))
             if not self.change("text", (rel, [i]), "{}: a text the kit translates (key {})".format(
@@ -947,7 +974,7 @@ class Converter(object):
                 continue
             cur = self._current(rel, i).rstrip("\r\n")
             if how == "notify":
-                new = cur.replace("renpy.notify({})".format(lit), "renpy.notify({})".format(call), 1)
+                new = notify.sub(lambda m: "renpy.notify({})".format(call), cur, count=1)
             else:
                 m = self.TEXT_LINE_RE.match(cur)
                 new = cur[:m.start(4)] + call + cur[m.end(4) + len(m.group(5)) + 1:]
@@ -998,12 +1025,16 @@ class Converter(object):
     # ---------------------------------------------------------------- output
     def kit_file(self):
         name = self.meta.get("name") or self.mod_id
-        ver = str(self.meta.get("version") or "0")
+        mj = self.new_mod_json or {}
+        # the version, game and kit the copy's mod.json says (without a new mod.json: the old one's, the defaults)
+        ver = str(mj.get("version") or self.meta.get("version") or "0")
+        game = str(mj.get("game") or self.meta.get("game") or ">=0.15")
+        kit = str((mj.get("needs") or {}).get("SCModKit") or KIT_NEED)
         author = self.meta.get("author")
         eol = "\n"
-        reg = 'scmk.register({}, version={}, name={}{}, game=">=0.15", kit="{}")'.format(
+        reg = 'scmk.register({}, version={}, name={}{}, game={}, kit={})'.format(
             json.dumps(self.mod_id), json.dumps(ver), json.dumps(name),
-            ", author={}".format(json.dumps(author)) if author else "", KIT_NEED)
+            ", author={}".format(json.dumps(author)) if author else "", json.dumps(game), json.dumps(kit))
         out = [
             "#" + "=" * 77,
             "# {}_00_kit.rpy  ({}, made by SC Mod Kit's scmk_convert.py)".format(self.prefix, name),
@@ -1126,7 +1157,11 @@ class Converter(object):
                                 "their numbers only."))
             version = "1.0.0"
         needs = dict(old.get("needs")) if isinstance(old.get("needs"), dict) else {}
-        needs["SCModKit"] = KIT_NEED
+        had = None
+        for k in list(needs):
+            if re.sub(r"[\s_\-]", "", str(k)).casefold() == "scmodkit":
+                had = needs.pop(k)
+        needs["SCModKit"] = kit_need(had)
         out = {"schema_version": 1, "id": self.mod_id, "name": str(old.get("name") or self.mod_id), "version": version}
         if old.get("author"):
             out["author"] = old["author"]
@@ -1162,7 +1197,7 @@ class Converter(object):
         else:
             self.new_mod_json = self.mod_json()
             if self.change("mod.json", "mod.json", "mod.json format 1: id {}, needs SCModKit {}".format(
-                    self.mod_id, KIT_NEED), before=_read(mj_path) if os.path.isfile(mj_path) else "(no mod.json)"):
+                    self.mod_id, self.new_mod_json["needs"]["SCModKit"]), before=_read(mj_path) if os.path.isfile(mj_path) else "(no mod.json)"):
                 self.changes[-1]["after"] = json.dumps(self.new_mod_json, ensure_ascii=False, indent=2) + "\n"
             else:
                 self.new_mod_json = None
@@ -1217,7 +1252,8 @@ class Converter(object):
         r += [
             "",
             "Next:",
-            "  1. Read the changes above in the copy (search for scmk_convert, {}.wrap and {}_setting).".format(self.M, self.prefix),
+            "  1. Read the changes above in the copy (search for scmk_convert, {M}.wrap, {M}.key, {M}.on,".format(M=self.M),
+            "     {M}.every_interaction, {p}_setting, {p}_t and {p}_folder).".format(M=self.M, p=self.prefix),
             "  2. Put the copy in the game's mods folder instead of the old one, tick SC Mod Kit and the mod, Apply and",
             "     Restart, open Options, and test what the mod does.",
             "  3. Raise the version in mod.json, and say in your post that it needs SC Mod Kit.",

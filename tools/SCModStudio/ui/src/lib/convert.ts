@@ -1,6 +1,6 @@
 // The guided Convert's logic, without a window: the converter's changes grouped by kind in plain words, the ids the
 // modder left unticked, where the window stands after each answer, and the lines a change touches.
-import type { Change, Converted } from "./api";
+import type { Change, Converted, ManualItem } from "./api";
 
 export const KIND_WORDS: Record<string, { title: string; about: string }> = {
   hook: { title: "Game functions your mod patches",
@@ -61,13 +61,52 @@ export function convertView(r: Answer): { step: 1 | 2 | 3; line: string; bad: bo
                    : "Nothing to convert here: the report says what's left by hand." };
 }
 
+export interface Made {
+  copy: string;
+  original: string;
+  originalName: string;
+}
+
 /** The copy just made and its original, as they were when the copy was made (Try it uses these, never the folder
  *  field as it is later); null when no copy was made. */
-export function madeCopy(r: Answer, src: string): { copy: string; original: string; originalName: string } | null {
+export function madeCopy(r: Answer, src: string): Made | null {
   if (!r.ok || !r.value.dst) return null;
   const original = src.trim().replace(/[\\/]+$/, "");
   return { copy: r.value.dst, original, originalName: original.split(/[\\/]/).pop() || original };
 }
+
+/** What the window holds between answers (the folder, id and output fields aside). */
+export interface Progress {
+  step: 1 | 2 | 3;
+  changes: Change[];
+  manual: ManualItem[];
+  ticked: Set<string>;
+  open: Set<string>;
+  copy: string | null;
+  made: Made | null;
+  tried: string;
+  previewFor: string | null;
+  report: string;
+}
+
+/** The window as at the start: after Choose..., before a preview's answer, after the changed-since refusal. The
+ *  report goes too, so "The whole report" never shows the mod before's. */
+export function fresh(): Progress {
+  return { step: 1, changes: [], manual: [], ticked: new Set(), open: new Set(), copy: null, made: null, tried: "",
+           previewFor: null, report: "" };
+}
+
+/** The window after Make the copy's answer: a refusal changes nothing (a copy made before stays for Try it, with its
+ *  report); a copy made moves to step 3. */
+export function afterMake(p: Progress, r: Answer, src: string): Progress {
+  if (!r.ok) return p;
+  return { ...p, step: convertView(r).step, made: madeCopy(r, src), copy: r.value.dst, report: r.value.report,
+           changes: r.value.changes, manual: r.value.manual };
+}
+
+/** The line over "Left for you": most items are optional, but not an unreadable block or a compiled-only script. */
+export const LEFT_FOR_YOU = "The converter leaves these as they are. The copy runs without most of them; a block it " +
+  "couldn't read, or a script it has only compiled, may need you before the copy works.";
 
 export interface Line {
   text: string;

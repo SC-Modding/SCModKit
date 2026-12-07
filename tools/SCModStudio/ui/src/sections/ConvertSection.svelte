@@ -6,7 +6,8 @@
   import { open } from "@tauri-apps/plugin-dialog";
   import Card from "../lib/Card.svelte";
   import type { Change, Converted, ManualItem } from "../lib/api";
-  import { convertView, diffLines, groupChanges, madeCopy, skipList, type Answer } from "../lib/convert";
+  import { afterMake, convertView, diffLines, fresh, groupChanges, LEFT_FOR_YOU, skipList, type Answer, type Made,
+           type Progress } from "../lib/convert";
 
   let { onrun, ontry, ondoc, gameName }: {
     onrun: (src: string, out: string, modId: string, write: boolean, skip: string[]) => Promise<Answer>;
@@ -26,7 +27,7 @@
   let ticked = $state(new Set<string>());
   let open_ = $state(new Set<string>());          // changes whose code is shown
   let copy = $state<string | null>(null);
-  let made = $state<{ copy: string; original: string; originalName: string } | null>(null);
+  let made = $state<Made | null>(null);
   let bad = $state(false);
   let report = $state("");
   let tried = $state("");
@@ -38,16 +39,25 @@
     return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "mod";
   }
 
+  function now(): Progress {
+    return { step, changes, manual, ticked, open: open_, copy, made, tried, previewFor, report };
+  }
+
+  function apply(p: Progress) {
+    step = p.step;
+    changes = p.changes;
+    manual = p.manual;
+    ticked = p.ticked;
+    open_ = p.open;
+    copy = p.copy;
+    made = p.made;
+    tried = p.tried;
+    previewFor = p.previewFor;
+    report = p.report;
+  }
+
   function reset() {
-    step = 1;
-    changes = [];
-    manual = [];
-    ticked = new Set();
-    open_ = new Set();
-    copy = null;
-    made = null;
-    tried = "";
-    previewFor = null;
+    apply(fresh());          // the report too: never the mod before's
   }
 
   async function chooseSrc() {
@@ -107,13 +117,7 @@
     const v = convertView(r);
     line = v.line;
     bad = v.bad;
-    if (!r.ok) return;
-    made = madeCopy(r, src);              // Try it uses these, whatever the folder field says later
-    copy = r.value.dst;
-    report = r.value.report;
-    changes = r.value.changes;
-    manual = r.value.manual;
-    step = v.step;
+    apply(afterMake(now(), r, src));      // a refusal keeps all; Try it uses the made copy, whatever the field says later
   }
 
   async function tryIt() {
@@ -184,7 +188,7 @@
     {#if manual.length === 0}
       <p class="muted">Nothing: the converter took care of everything it found.</p>
     {:else}
-      <p class="muted">The converter leaves these as they are: each one is optional, the copy runs without them.</p>
+      <p class="muted">{LEFT_FOR_YOU}</p>
       {#each manual as m}
         <div class="manual">
           <span class="plain">{m.what}</span>

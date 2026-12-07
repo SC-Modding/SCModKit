@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.27 (2026-12-07, no download)
+The fifth step toward 1.0: the small problems a player or a reader meets.
+
+**For players**
+- A save's mods: with the list of enabled mods unreadable, saves no longer warn that every mod is missing (and get no
+  record); a test build of a mod (1.0.0-beta.2) no longer counts as newer than its release; Cancel on the warning
+  leaves the bug report's "loaded save" as it was.
+- Mod sets: an unreadable mod_sets.json says so under "Save the mods on now as a set..." (not "No sets saved yet."),
+  and a set that couldn't be saved after the old file was kept aside says both.
+- A mod with code and an scmk.json gets one notice for a mod it needs, not two; a mod without the kit that needs a
+  newer kit gets the kit's own words (update SC Mod Kit), in six languages.
+
+**For modders**
+- The converter: `renpy.notify( "x" )` with spaces inside is converted too; the copy keeps a stricter SC Mod Kit range
+  the mod already had, and its register() says what its mod.json says; an unticked setting is reported as skipped;
+  "Next" names every kind of change to look for.
+- SC Mod Studio 0.7.1: Convert's whole report is always the mod's on screen (cleared by a new folder, a failed
+  Preview or a refusal; a refused Make the copy keeps the copy made before); "Left for you" says which items may need
+  you; the released app keeps no folder of the computer it was built on; the package README covers Smart App Control.
+- Docs: the API reference (anims_now's pace, shows, subrigs and subpose_now, a scene's spec changed between a save and
+  its load), tutorial 8 (the preview's clock), tutorial 11, SC Mod Studio's page (WebView2 on Windows 10, New rig,
+  Export), Moving your mod onto the kit (a kit key's action), Troubleshooting (mod sets).
+- Every minor left for after 1.0, with why it stays: in the kit's 1.0 work notes.
+- Tests: 388 (kit), 112 (Studio sidecar), 81 (Studio window), Rust (core, app, its self-test and the release build).
+
 ## 0.9.26 (2026-12-07, no download)
 The fourth step toward 1.0: the guided Convert, tutorial 11 and its video.
 

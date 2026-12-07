@@ -4,12 +4,13 @@ A desktop app for making Saintly Corruption mods, and scenes on a rig. It replac
 (the same forms, the same files). The modder download carries it ready to run, in `tools/SCModStudio/app/`; build that
 folder with `package.ps1` (below).
 
-**0.7.0:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
+**0.7.1:** everything the Mod Maker does (since 0.2.0), and the Rigs section: bones (since 0.3.0), live preview
 (since 0.4.0), motion (since 0.5.0), masks, import and export; mod.json in format 1, the file SCModStore reads too
 (since 0.6.2); a mod with scenes in scmk.json asks for SC Mod Kit 0.9.21, which they need (since 0.6.3); its helper gets a minute to start, and Make the zip leaves the mod's own
 zips out (since 0.6.4); the guided Convert: each change shown in plain words with its code before and after and a
 tick, the copy made with the ticked ones, tried in the game with the original mod switched off there, and a How link
-to the docs for each thing left by hand (since 0.7.0).
+to the docs for each thing left by hand (since 0.7.0); Convert's whole report is always the mod's on screen, and the
+released app keeps no folder of the computer it was built on (since 0.7.1).
 The scmk.json it makes is the
 Mod Maker's, byte for byte, but for "game", which is mod.json's since 0.6.2 (the forms are one Python module both apps use, `sidecar/scmk_maker_forms.py`):
 - Mod: make a mod from a template, open one, its name, version, author, game and page title, check, save (with
@@ -23,7 +24,7 @@ Mod Maker's, byte for byte, but for "game", which is mod.json's since 0.6.2 (the
 - scmk.json: the file as it will be saved, Use this text.
 - Try it in the game (saves, copies the mod into the game's mods folder, switches it on, starts the game: the only
   thing the Studio puts in a game folder), Make the zip; both off while the mod has mistakes.
-- Translate (the models downloaded once, shared with the Mod Maker) and Convert (guided, in three steps: Preview with
+- Translate (the models downloaded once, for every mod) and Convert (guided, in three steps: Preview with
   each change ticked, Make the copy, Try it in the game on the copy).
 
 - Rigs: a rig folder (`skeleton.json`, `skin.json`, as SC Motion's `rigs/<key>/`) on its picture, read by reference
@@ -76,7 +77,6 @@ Mod Maker's, byte for byte, but for "game", which is mod.json's since 0.6.2 (the
   and the files it names in the rig folder) into an empty folder, byte for byte, nothing of the Studio's own; it's
   refused while the kit has mistakes. Nothing is imported out of, or exported into, a game folder.
 
-Next: the packaged Studio, replacing the Mod Maker (0.9.13, part 2).
 
 ## Its parts
 
@@ -117,6 +117,9 @@ cd ..
 node ui/node_modules/@tauri-apps/cli/tauri.js build --debug
 src-tauri/target/debug/sc-mod-studio.exe --selftest
 ```
+
+The modder download's `app/` folder: `powershell -ExecutionPolicy Bypass -File tools/SCModStudio/package.ps1` builds
+the sidecar's exe and the release app, and writes them with a README and the bundled licences into `app/`.
 
 A build made in this repo runs the sidecar's script with the PC's Python; next to `scmk-sidecar.exe` it runs that
 instead. `--selftest` checks the sidecar, the three templates, opening a mod, that a game folder is refused, that

@@ -91,8 +91,9 @@ Since 0.9.24 the kit switches a set through the game's own apply (or SCModStore'
 checks, or the store's, run first. When they refuse, the game doesn't restart, the kit puts the set's settings back and
 says so ("The mods weren't switched..."). With SCModStore that is usually two mods with the same label: the store
 shows which. The kit's log, `mod_logs/SCModKit.txt`, has a "mod sets:" line for each step. If your mod's settings
-didn't come back after a switch, check the keys on your settings page: a set only writes keys a page of a mod that's
-on declares, with a value its row can take ([Mod sets](code/MOD_SETS.md)).
+didn't come back after a switch, check the keys on your settings page: for a mod that's on, a set writes only keys
+its page declares, with a value its row can take; for a mod it switches on, it writes its keys and checks them at the
+next start, when a key no page declares, or a value its row can't take, goes back ([Mod sets](code/MOD_SETS.md)).
 
 ## Testing
 - **Lint doesn't check mods:** Ren'Py's lint loads no mods. Use `tools/scmk_test/scmk_test.py`.

@@ -22,9 +22,13 @@
 ## api: RigScene.on() -> bool
 ## True while the rig draws the scene: `active()`, the descriptor's `when`, and a renderer with shaders.
 ## api: RigScene.anims_now() -> [(anim, pace), ...]
-## The animations playing now, each with its pace (strokes per clock stroke): the one `"anims"` picks first, then each `"mix": true` entry whose condition holds, added on top. A mix whose check fails is left out (once in the log); the others still play.
+## The animations playing now, each with its pace (strokes per clock stroke: `"pace"`'s whole number, or 1/n for an entry with `"strokes": n`, so 0.5 for two clock strokes): the one `"anims"` picks first, then each `"mix": true` entry whose condition holds, added on top. A mix whose check fails is left out (once in the log); the others still play.
 ## api: RigScene.shows(name) -> bool
-## True while the game's picture by that name (as a layer's `"for"` names it: an image name after `"images"`, or a file name) is on screen: a layer of the scene drew it within the last `SCMK_RIG_SHOWS_FOR` (0.25) seconds. The condition `{"shows": ...}` asks it.
+## True while the game's picture by that name (as a layer's `"for"` names it: an image name after `"images"`, or a file name) is on screen: a layer of the scene drew it within the last `SCMK_RIG_SHOWS_FOR` (0.25) seconds, or in the frame before this one however long that was (after a pause or a slow frame the picture of the frame before still counts). The condition `{"shows": ...}` asks it.
+## api: RigScene.subrigs -> {name: Rig}
+## The scene's own small rigs (its descriptor's `"rigs"`), by name.
+## api: RigScene.subpose_now(name, offset=0.0) -> pose
+## One of the scene's own rigs posed now: its animation at the scene's clock, `offset` strokes on, held as the scene is held (at its own deepest moment, or at rest); worked out once a frame. The `{"rig": name}` draw uses it; a draw of your own can too.
 ## api: RigScene.ready() -> bool
 ## True while the rig may draw here, whatever the scene's phase: `active()` and a renderer with shaders (`on()` adds the descriptor's `when`). For a mod that picks the game's picture itself and must know beforehand whether the rig will draw it.
 

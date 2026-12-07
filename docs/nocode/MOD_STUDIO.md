@@ -8,13 +8,13 @@ either, or both.
 ![SC Mod Studio with a mod open](../img/studio/studio_window.jpg)
 
 ## Start it
-`tools/SCModStudio/app/sc-mod-studio.exe` in the modder download: double-click it. Keep `scmk-sidecar.exe` next to it (its helper, which it starts by itself). It needs nothing else: Windows 11 has WebView2, which draws its window. Windows may warn that it's from an unknown publisher, because it isn't signed. SC Mod Studio replaced the desktop Mod Maker in kit 0.9.13.
+`tools/SCModStudio/app/sc-mod-studio.exe` in the modder download: double-click it. Keep `scmk-sidecar.exe` next to it (its helper, which it starts by itself). It needs nothing else: Windows 11 has WebView2, which draws its window; on Windows 10, if the window stays blank or doesn't open, install Microsoft's free WebView2 Runtime (Evergreen) from Microsoft's site and start it again. Windows may warn that it's from an unknown publisher, because it isn't signed. SC Mod Studio replaced the desktop Mod Maker in kit 0.9.13.
 
 **Look** (at the bottom left) switches between dark, light and your PC's choice, and it remembers. Step by step: [tutorial 4](../tutorials/04_RULES_AND_NUMBERS.md).
 
 The window: a toolbar at the top, the sections on the left, the section you chose in the middle, the open mod on the
 right (its name, version, the game versions, its check, what it has, its files), messages at the bottom right.
-- **Mod**: **Make new**: pick a kind (Rules, Numbers, Pictures) with **Choose**, then the **Folder name** (letters only: it becomes the folder), the **Name**, the **Author** and where it **Goes in**, and **Make it**. **Recent** lists the mods you opened; **Open another...** opens any mod folder (the one with `mod.json`). The open mod's name, version, author, the game versions it's made for and its page title are under **The mod**, in the panel on the right.
+- **Mod**: **Make new**: pick a kind (Rules, Numbers, Pictures) with **Choose**, then the **Folder name** (letters and numbers: it becomes the folder), the **Name**, the **Author** and where it **Goes in**, and **Make it**. **Recent** lists the mods you opened; **Open another...** opens any mod folder (the one with `mod.json`). The open mod's name, version, author, the game versions it's made for and its page title are under **The mod**, in the panel on the right.
 - **Settings**: add switches, sliders, choices, headings and notes with the buttons under the list (**Switch**, **Slider**, **Choice**, **Heading**, **Note**); double-click a row or press **Edit** to change it, ▲ and ▼ to move it.
 - **Rules**: **Rule** adds one with a form: when, only while (a switch), chance, up to three changes, a status to give, a notice. The list says each rule in words.
 - **Statuses**: **Status** adds one with a form: its name and what it does in words (shown when the player points at it), its icon (one of the game's, or **Choose...** a picture you made), how many turns, up to two changes it makes every turn, the game's stats while it is on, a group and letters on the icon.
@@ -102,12 +102,14 @@ Then pick `C:\mods\index\game_index.json`.
 
 At the top:
 - **Open a rig...**: a rig's folder (it has `skeleton.json` and `skin.json`; SC Motion's are in its `rigs` folder).
-- **New rig...**: **Its folder** (an empty folder of yours) and **The game's picture** it bends, by its name
+- **New rig...**: **Its folder** (a folder of yours without a rig in it: empty, or holding the picture you'll rig) and **The game's picture** it bends, by its name
   (`images/scenes/.../body.png`): choose the game in the toolbar first. One bone, **root**, starts in the middle. To
   rig a picture of your own instead, put it in the rig's folder, then **Its picture**, **Choose...**, **A file in the
   rig folder...** (the same size as the game's picture you started on).
 - **Import a rig...** and **Import Spine...**: a rig folder, or a Spine skeleton (`.json`) with the game picture it bends.
-  **Export...** copies the rig's files to an empty folder.
+  **Export...** copies the rig's files for the kit to an empty folder: `skeleton.json`, `skin.json`, `scene.json` and
+  the files `scene.json` names (pictures, masks). The Studio's own `studio.json`, `motion.json` and `masks.json` stay
+  behind: keep the rig folder itself to go on editing.
 - **Check**: the kit's own check on the rig's files. **Save the rig**.
 
 The tools, over the canvas:
@@ -119,8 +121,8 @@ The tools, over the canvas:
   parts that must not bend together (a hand over a body). The game's art is never copied: a mask is only its outline.
 - **Motion**: the animations. **New animation...**, its **Stroke length (s)** and **Keys a stroke**. Each bone's
   channels (**x**, **y**, **turn**) take **generators**: **Push** (out and back once a stroke, with a **Lag**),
-  **Wobble** (a shake) and **Points** (values you type). **Edit its keys by hand** turns them into keys you move one by
-  one.
+  **Wobble** (a shake) and **Points** (values you type). **Edit its keys by hand** turns them into keys you change one by
+  one, as numbers in a table.
 - **Preview**: the rig played as the game plays it, with the kit's own shader and maths: the **Animation**, the
   **Quality** (Light to Extreme, as players choose), the scene's **Clock**, **Speed** and **Force**.
 

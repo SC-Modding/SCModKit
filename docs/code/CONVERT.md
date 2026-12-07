@@ -91,7 +91,7 @@ if not TESTTWEAK_KIT: config.keymap["tweak_toggle"] = ["K_F9"]
 TESTTWEAK.key("tweak_toggle", "K_F9", lambda: renpy.run(Function(tweak_toggle)), label="Toggle") if TESTTWEAK_KIT else config.underlay.append(renpy.Keymap(tweak_toggle=Function(tweak_toggle)))
 ```
 
-With the kit, the key is on the kit's Keys page: the player can change it, and two mods never take the same key. Without the kit, it works as before. A pair with several keys, or whose name is used anywhere else (a screen's `key "tweak_toggle"` statement needs the keymap entry), is left as it is and reported. So is a line holding more than one statement, and anything inside a `for` or `while` loop.
+With the kit, the key is on the kit's Keys page: the player can change it, and two mods never take the same key. Without the kit, it works as before. One difference: the kit runs the key's action and drops what it returns, so an action that ends the interaction by returning a value (`Return()`) doesn't end it from a kit key as it does from `renpy.Keymap`; call what you need in the action instead. A pair with several keys, or whose name is used anywhere else (a screen's `key "tweak_toggle"` statement needs the keymap entry), is left as it is and reported. So is a line holding more than one statement, and anything inside a `for` or `while` loop.
 
 **Ren'Py callbacks become kit events** where the kit uses the same list, so they run at the same moment:
 

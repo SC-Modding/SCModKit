@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { Change, Converted } from "./api";
-import { convertView, diffLines, groupChanges, KIND_WORDS, madeCopy, skipList } from "./convert";
+import { afterMake, convertView, diffLines, fresh, groupChanges, KIND_WORDS, LEFT_FOR_YOU, madeCopy, skipList }
+  from "./convert";
 
 const ch = (id: string, kind: string, applied = true): Change =>
   ({ id, kind, where: "old.rpy:3", plain: `${id} in words`, before: "a\n", after: "b\n", applied });
@@ -63,5 +64,35 @@ describe("the guided Convert", () => {
     expect(d.before.map((l) => l.changed)).toEqual([false, true, false]);
     expect(d.after.map((l) => l.changed)).toEqual([false, true, false, true]);
     expect(d.after[1].text).toBe("new");
+  });
+  it("a new folder clears the report", () => {
+    // 1.0.16 M15: "The whole report" kept the previous mod's after Choose..., a failed Preview or the changed-since
+    // refusal: what the window resets includes the report
+    const f = fresh();
+    expect(f.report).toBe("");
+    expect(f).toEqual({ step: 1, changes: [], manual: [], ticked: new Set(), open: new Set(), copy: null, made: null,
+                        tried: "", previewFor: null, report: "" });
+  });
+
+  it("a refused Make the copy keeps the made copy", () => {
+    // 1.0.16 M15: a refusal changes nothing the window had: the copy made before and its report stay for Try it
+    const made = { copy: "C:\\out\\A", original: "C:\\mods\\A-1.0", originalName: "A-1.0" };
+    const p = { ...fresh(), step: 3 as const, copy: made.copy, made, report: "A's report",
+                previewFor: "C:\\mods\\A-1.0|A" };
+    const q = afterMake(p, { ok: false, error: "Not converted: the folder exists" }, "C:\\mods\\A-1.0");
+    expect(q).toEqual(p);
+    const ok = afterMake({ ...fresh(), step: 2 }, { ok: true, value: result({ dst: "C:\\out\\B", report: "B's" }) },
+                         "C:\\mods\\B");
+    expect(ok.step).toBe(3);
+    expect(ok.copy).toBe("C:\\out\\B");
+    expect(ok.report).toBe("B's");
+    expect(ok.made?.original).toBe("C:\\mods\\B");
+  });
+
+  it("Left for you says most items are optional, not all", () => {
+    // 1.0.16 M16: an unreadable block or a compiled-only script may need the modder before the copy works
+    expect(LEFT_FOR_YOU).not.toMatch(/each one is optional/);
+    expect(LEFT_FOR_YOU).toMatch(/most of them/);
+    expect(LEFT_FOR_YOU).toMatch(/couldn't read/);
   });
 });

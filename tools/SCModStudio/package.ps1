@@ -20,7 +20,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "the sidecar's build failed" }
     # the release exe's panic texts would name the build's folders (the cargo registry in the builder's user folder, this
     # repo's path in panic texts): mapped to short names, the user folder first (the last map that matches is used).
-    # Tauri's generated context still names src-tauri's folder (a compile-time string, not a path in the user's folder)
+    # (the app's own repo_dir() is a development build's only, so no build folder is left in the exe: 1.0.16 M17)
     $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
     $repo = (Resolve-Path (Join-Path $here "..\..")).Path
     $rustflags = $env:RUSTFLAGS
@@ -50,7 +50,10 @@ Windows 11 has WebView2, which draws the window (on Windows 10, install Microsof
 open).
 
 Windows may say it doesn't know the publisher: the program isn't signed. Choose More info, then Run anyway, if you
-got it from SC Mod Kit's own download.
+got it from SC Mod Kit's own download. Smart App Control (Windows 11, in Windows Security under App & browser
+control) is stricter: while it is on, it blocks unsigned programs like this one with no Run anyway, so the Studio
+can't start on that PC. Whether to change that setting is your call: Windows can't turn it back on later without a
+reinstall.
 
 What it writes: your mods and rigs, where you choose; its settings in %APPDATA%\dev.scmodkit.studio; its window's
 own data (WebView2's) in %LOCALAPPDATA%\dev.scmodkit.studio; translation models, once downloaded, in
