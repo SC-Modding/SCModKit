@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.1 (2026-12-08, release)
+Two fixes from the first players' reports.
+
+**Downloads:** `SCModKit-1.0.1.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.0.1-modder.zip` for modders (this repo with SC Mod Studio 0.7.1 ready to run in `tools/SCModStudio/app`).
+
+**Updating from 1.0.0:** unzip over it. Nothing needs deleting, and your settings and saves are kept. With Animation
+quality on Auto, the first scene on a rig measures this PC once more.
+
+**For players**
+- Saving could fail with "Can't get local object '_scmk_rs_frame_class.<locals>.SCMKRigFrame'", and the crash help
+  then named SC Mod Kit: while a scene on a rig (SC Motion's) was loaded, a picture of the game made from its file path
+  came back drawn by the rig, and where the game kept such a picture in what a save writes, the save couldn't write it.
+  It is now saved as the game's own picture, and drawn by the rig again after loading.
+- Animation quality, Auto: on a screen faster than the game itself runs (144 Hz and up), every tier failed and Auto
+  settled on Light even with a fast graphics card. Auto now measures Light first, the game's own pace on this PC, and
+  keeps the best tier that holds 95% of it (never asking more than the screen's rate, nor less than 60 fps). The watch
+  that lowers it for a session when the game stays slow uses the same pace. A pick made by 1.0.0 is measured once more.
+
+**For programmers**
+- A rig scene's wrapped picture saves as the game's picture with its scene's mod id, path, layer and name, and
+  `_scmk_rs_restore` draws it by that scene again on load (the game's picture if the scene isn't loaded).
+- `SCMKAutoQuality(target_hz, rate=None)` measures Light first; `.rate` and `.p95` are the pace to keep, and
+  `persistent.scmk_g_quality_auto_rate` keeps each pick's pace. `scmk.motion.quality()`'s note says how Auto measures.
+- Tests: 399.
+
 ## 1.0.0 (2026-12-07, release)
 The first release: everything since the 0.9 test builds, reviewed once more as a whole.
 

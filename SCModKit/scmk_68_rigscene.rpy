@@ -754,7 +754,7 @@ init -870 python:
                     scene._see(name)
                     return frame(st, at)
                 return DynamicDisplayable(seen_frame)
-            return cls(frame, lambda: scene._see(name))
+            return cls(frame, lambda: scene._see(name), (self.mod.id, self.path, i, name, cur))
 
         def _picture(self, name, me):
             if name == "self":
@@ -927,23 +927,42 @@ init -870 python:
     _SCMK_RS_FILES = {}                      # mod id -> its scenes that draw files the screens add by path
 
     _SCMK_RS_FRAME = {}
+    _SCMK_RS_SCENES = {}                     # (mod id, scene.json path) -> the scene loaded last from it
+
+    def _scmk_rs_restore(mod_id, path, i, name, cur):
+        # a picture a rig scene wrapped, back from a save: drawn by that scene's layer again while it is loaded, else
+        # the game's own picture (its mod off, gone, or the scene changed)
+        scene = _SCMK_RS_SCENES.get((mod_id, path))
+        if scene is None or cur is None or not 0 <= i < len(scene.layers):
+            return cur
+        try:
+            return scene.wrap(i, cur, name)
+        except Exception:
+            return cur
 
     def _scmk_rs_frame_class():
-        # a DynamicDisplayable that says when it is really drawn (its render), made once on the store's own class
+        # a DynamicDisplayable that says when it is really drawn (its render), made once on the store's own class.
+        # The game may keep it (a picture made from its file path, in its own objects), so a save writes it as the
+        # game's picture and what finds the scene again: its class is made here and its drawing function is a closure,
+        # neither of which a save can write
         base = DynamicDisplayable
         if not isinstance(base, type):
             return None
         cls = _SCMK_RS_FRAME.get(base)
         if cls is None:
             class SCMKRigFrame(base):
-                def __init__(self, function, seen):
+                def __init__(self, function, seen, saved):
                     base.__init__(self, function)
                     self._scmk_seen = seen
+                    self._scmk_saved = saved
 
                 def render(self, w, h, st, at):
                     self._scmk_seen()
                     draw = getattr(base, "render", None)
                     return draw(self, w, h, st, at) if draw is not None else None
+
+                def __reduce__(self):
+                    return (_scmk_rs_restore, self._scmk_saved)
             cls = _SCMK_RS_FRAME[base] = SCMKRigFrame
         return cls
 
@@ -994,6 +1013,7 @@ init -870 python:
         except Exception as e:
             mod.log("rig scene not used ({}): {}; the pictures show without it".format(path, e))
             return None
+        _SCMK_RS_SCENES[(mod.id, path)] = scene
         if apply:
             scene.apply()
         return scene

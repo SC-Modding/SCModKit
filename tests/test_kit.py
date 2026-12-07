@@ -284,8 +284,10 @@ class Versions(unittest.TestCase):
         readme = _read(os.path.join(REPO, "README.md"), "utf-8")
         status = readme[readme.index("## Status"):]
         self.assertTrue(status.split("\n", 1)[1].startswith(version + ","), status[:80])
-        # 1.0's steps are named 1.0.1 to 1.0.17 (kit 0.9.23 was the first step's version): none is a version yet
-        self.assertNotRegex(readme, r"(?<![\d.])1\.0\.(?:[1-9]|1[0-7])(?![\d.])")
+        # 1.0's steps are named 1.0.1 to 1.0.17 (kit 0.9.23 was the first step's version): none is a version yet,
+        # but the kit's own version since 1.0.1
+        steps = re.findall(r"(?<![\d.])1\.0\.(?:[1-9]|1[0-7])(?![\d.])", readme)
+        self.assertEqual([s for s in steps if s != version], [])
         top = re.search(r"(?m)^## (\S+) ", _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8")).group(1)
         self.assertEqual(top, version)
 
@@ -312,15 +314,18 @@ class Versions(unittest.TestCase):
 
     def test_readmes_say_1_0_0(self):
         # 1.0.17: the kit's six READMEs and README.md's status say 1.0.0, not a test build, in their own words
+        # 1.0.1: the release they say is the kit's version (1.0.0 or later)
+        version = json.loads(_read(os.path.join(KIT, "mod.json"), "utf-8"))["version"]
+        self.assertNotEqual(version.split(".")[0], "0")
         test_words = {"": "test build", ".ru": "тестовая сборка", ".de": "Testversion", ".fr": "version de test",
                       ".es": "versión de prueba", ".zh-Hans": "测试版"}
         for lang, words in test_words.items():
             first = _read(os.path.join(KIT, "README{}.txt".format(lang)), "utf-8").splitlines()[0]
-            self.assertTrue(first.startswith("SC Mod Kit 1.0.0"), (lang, first))
+            self.assertRegex(first, r"^SC Mod Kit " + re.escape(version) + r"(?![\d.])", lang)
             self.assertNotIn(words, first, lang)
         readme = _read(os.path.join(REPO, "README.md"), "utf-8")
         status = readme.split("## Status\n")[1].split("\n## ")[0]
-        self.assertTrue(status.startswith("1.0.0"), status[:40])
+        self.assertTrue(status.startswith(version), status[:40])
         self.assertNotIn("about half of what", status)
         self.assertNotIn("-wip.zip", readme)
 
@@ -4695,7 +4700,7 @@ class Motion(unittest.TestCase):
     def test_auto_climbs_then_steps_back(self):
         k, motion, now = self.kit()
         auto = k["SCMKAutoQuality"](60)
-        self.assertEqual((auto.tier, auto.done), ("medium", False))
+        self.assertEqual((auto.tier, auto.done), ("light", False))         # 1.0.1: Light first, the game's own pace
         tried = []
         for _ in range(4000):                                   # smooth up to Ultra, Extreme too slow
             if auto.done:
@@ -4703,11 +4708,11 @@ class Motion(unittest.TestCase):
             if not tried or tried[-1] != auto.tier:
                 tried.append(auto.tier)
             auto.feed(1 / 50.0 if auto.tier == "extreme" else 1 / 120.0)
-        self.assertEqual(tried, ["medium", "high", "ultra", "extreme"])
+        self.assertEqual(tried, ["light", "medium", "high", "ultra", "extreme"])
         self.assertEqual((auto.tier, auto.done), ("ultra", True))
         # too slow from the start: Light
         slow = k["SCMKAutoQuality"](60)
-        self.feed(slow, 1 / 30.0, 8)                                       # twice too slow: 1 + 3 + 3 s
+        self.feed(slow, 1 / 30.0, 11)                                      # Medium twice too slow: 1 + 3 + 0.5 + 3 + 3 s
         self.assertEqual((slow.tier, slow.done), ("light", True))
         # smooth everywhere: Extreme
         fast = k["SCMKAutoQuality"](60)
@@ -4718,7 +4723,7 @@ class Motion(unittest.TestCase):
         # the p95 frame: a window with 1 frame in 10 twice too long fails, a single hitch doesn't
         k, motion, now = self.kit()
         auto = k["SCMKAutoQuality"](60)
-        self.feed(auto, 1 / 120.0, 1.6)                        # warm-up, medium's first frames
+        self.feed(auto, 1 / 120.0, 4.6)                        # warm-up, Light, medium's first frames
         for i in range(600):
             auto.feed(1 / 25.0 if i % 10 == 0 else 1 / 120.0)
         self.assertEqual((auto.tier, auto.done), ("light", True))
@@ -4728,7 +4733,7 @@ class Motion(unittest.TestCase):
         # the same tier failing twice settles one below
         k, motion, now = self.kit()
         auto = k["SCMKAutoQuality"](60)
-        self.feed(auto, 1 / 120.0, 1.0)                                   # warm-up
+        self.feed(auto, 1 / 120.0, 4.5)                                   # warm-up, Light, the settle
         for i in range(360):                                               # medium's first window: stutters
             auto.feed(1 / 25.0 if i % 10 == 0 else 1 / 120.0)
         self.assertEqual((auto.tier, auto.done), ("medium", False))
@@ -4742,14 +4747,67 @@ class Motion(unittest.TestCase):
         self.assertEqual(tried, ["medium", "high", "ultra", "extreme"])
         self.assertEqual((auto.tier, auto.done), ("ultra", True))
 
-    def auto_kit(self, gpu="GPU A", hz=60, saved=None):
+    def auto_kit(self, gpu="GPU A", hz=60, saved=None, rates="screen"):
+        # saved: Auto's picks; rates: the pace each was measured at (1.0.1), the screen's for each pick unless given
         k, motion, now = self.kit()
         k["SCMK_PERF"]["gpu"] = gpu
         k["renpy"].get_refresh_rate = lambda: hz
         k["config"].screen_width, k["config"].screen_height = 1920, 1080
         if saved is not None:
             k["persistent"].scmk_g_quality_auto = saved
+            if rates == "screen":
+                rates = {key: float(key.rsplit("|", 1)[1]) for key in saved}
+            if rates is not None:
+                k["persistent"].scmk_g_quality_auto_rate = rates
         return k, motion
+
+    def test_auto_keeps_the_games_own_pace(self):
+        # 1.0.1 (a player's log: RTX 3060 on a 180 Hz screen got Light, Medium giving 114 fps against a 180 fps
+        # target): Auto measures Light first, the game's own pace with the rig at its cheapest, and a tier passes when
+        # it keeps 95% of that pace (never asked for more than the screen, nor less than 60 fps)
+        k, motion, now = self.kit()
+        auto = k["SCMKAutoQuality"](180)
+        self.assertEqual((auto.tier, auto.done), ("light", False))
+        pace = {"light": 1 / 120.0, "medium": 1 / 114.0, "high": 1 / 100.0}
+        tried = []
+        for _ in range(4000):
+            if auto.done:
+                break
+            if not tried or tried[-1] != auto.tier:
+                tried.append(auto.tier)
+            auto.feed(pace.get(auto.tier, 1 / 60.0))
+        self.assertEqual(tried, ["light", "medium", "high"])
+        self.assertEqual((auto.tier, auto.done), ("medium", True))
+        self.assertAlmostEqual(auto.rate, 114.0, places=3)                 # 95% of Light's 120
+        # the screen's rate when the game reaches it: as before, on a 60 Hz screen nothing changes
+        fast = k["SCMKAutoQuality"](60)
+        self.feed(fast, 1 / 120.0, 2 + 4.5 * 5)
+        self.assertEqual((fast.tier, fast.done, fast.rate), ("extreme", True, 60.0))
+        # a slow PC is still asked for 60 fps: Light, as before
+        slow = k["SCMKAutoQuality"](144)
+        self.feed(slow, 1 / 40.0, 12)
+        self.assertEqual((slow.tier, slow.done, slow.rate), ("light", True, 60.0))
+
+    def test_auto_old_pick_measured_again_once(self):
+        # 1.0.1: a pick from 1.0.0 (no pace kept with it) is measured once more; the new one is kept with its pace
+        k, motion = self.auto_kit(hz=180, saved={"GPU A|1920x1080|180": "light"}, rates=None)
+        self.assertEqual(motion.quality(), "high")                         # not measured at the game's pace yet
+        self.frames(k, 1 / 120.0, 0.2)
+        self.assertEqual(motion.quality(), "light")                        # measuring: Light first
+        self.frames(k, 1 / 120.0, 30)
+        self.assertEqual(motion.quality(), "extreme")
+        self.assertEqual(k["persistent"].scmk_g_quality_auto, {"GPU A|1920x1080|180": "extreme"})
+        self.assertAlmostEqual(k["persistent"].scmk_g_quality_auto_rate["GPU A|1920x1080|180"], 114.0, places=3)
+
+    def test_watchdog_at_the_games_pace(self):
+        # 1.0.1: settled at the game's own pace (114 fps on a 180 Hz screen): frames at that pace aren't "slow"
+        k, motion = self.auto_kit(hz=180, saved={"GPU A|1920x1080|180": "medium"},
+                                  rates={"GPU A|1920x1080|180": 114.0})
+        self.assertEqual(motion.quality(), "medium")
+        self.frames(k, 1 / 114.0, 10)
+        self.assertEqual(motion.quality(), "medium")
+        self.frames(k, 1 / 80.0, 6)                                         # under 80% of 114 for 5 s: one lower
+        self.assertEqual(motion.quality(), "light")
 
     @staticmethod
     def frames(k, dt, seconds, start=[1000.0]):
@@ -4762,7 +4820,7 @@ class Motion(unittest.TestCase):
         k, motion = self.auto_kit()
         self.assertEqual(motion.quality(), "high")                         # not measured yet
         self.frames(k, 1 / 120.0, 0.2)
-        self.assertEqual(motion.quality(), "medium")                       # measuring: from Medium up
+        self.assertEqual(motion.quality(), "light")                        # measuring: Light first (1.0.1)
         self.frames(k, 1 / 120.0, 25)
         self.assertEqual(motion.quality(), "extreme")
         saved = dict(k["persistent"].scmk_g_quality_auto)
@@ -4772,17 +4830,18 @@ class Motion(unittest.TestCase):
         k3, motion3 = self.auto_kit(gpu="GPU B", saved=saved)               # another graphics card: measured again
         self.assertEqual(motion3.quality(), "high")
         self.frames(k3, 1 / 120.0, 0.2)
-        self.assertEqual(motion3.quality(), "medium")
+        self.assertEqual(motion3.quality(), "light")
         # the player's own choice: Auto doesn't measure
         k4, motion4 = self.auto_kit(gpu="GPU C")
         k4["persistent"].scmk_g_quality = "light"
         self.frames(k4, 1 / 120.0, 5)
         self.assertEqual(getattr(k4["persistent"], "scmk_g_quality_auto", None), None)
-        # "Measure again": this PC's pick forgotten, measured from Medium
+        # "Measure again": this PC's pick forgotten, measured from Light
         k2["scmk_auto_measure_again"]()
         self.assertEqual(k2["persistent"].scmk_g_quality_auto, {})
+        self.assertEqual(k2["persistent"].scmk_g_quality_auto_rate, {})
         self.frames(k2, 1 / 120.0, 0.2)
-        self.assertEqual(motion2.quality(), "medium")
+        self.assertEqual(motion2.quality(), "light")
 
     def test_watchdog_session_only(self):
         # settled on High, then 6 s at 40 fps (under 80% of 60): Medium for the rest of the session, High kept
@@ -4813,11 +4872,12 @@ class Motion(unittest.TestCase):
         self.assertEqual(motion.quality(), "ultra")
         self.frames(k, 1 / 60.0, 2)
         k["renpy"].game.preferences.gl_framerate = 30
-        seen = set()
+        seen = []
         for _ in range(30):
             self.frames(k, 1 / 30.0, 1)
-            seen.add(motion.quality())
-        self.assertNotIn("light", seen)
+            seen.append(motion.quality())
+        # measured afresh from Light (1.0.1), climbing: never back down to Light once past it
+        self.assertNotIn("light", seen[seen.index("medium"):])
         self.assertEqual(motion.quality(), "extreme")
         self.assertEqual(k["persistent"].scmk_g_quality_auto,
                          {"GPU A|1920x1080|60": "ultra", "GPU A|1920x1080|30": "extreme"})
@@ -5438,7 +5498,7 @@ class Rig(unittest.TestCase):
                 for layer in layers:
                     layer.render(400, 200, 0, 0)
             probe.render(1, 1, 0, 0)
-        self.assertEqual(k["scmk"].motion.quality(), "medium")
+        self.assertEqual(k["scmk"].motion.quality(), "light")               # measuring: Light first (1.0.1)
         self.assertEqual(len(told), 1)
         self.assertEqual(redraws[-1], 0)
         m = k["SCMK_AUTO"]["m"]
@@ -6309,6 +6369,26 @@ class RigScene(unittest.TestCase):
         self.assertFalse(s.shows("body.png"))
         w.render(100, 100, 0, 0)
         self.assertTrue(s.shows("body.png"))
+
+    def test_wrapped_picture_saves(self):
+        # 1.0.1 (a player's bug): a game picture made from its file path comes back wrapped by the scene; kept in
+        # anything a save writes, the save failed with "Can't get local object '_scmk_rs_frame_class.<locals>.
+        # SCMKRigFrame'" (a class made inside a function, and its drawing function a closure). It saves as the game's
+        # picture with what finds its scene again: no closure, no local class in it
+        import pickle
+        k, m, s = self.ready()
+        w = s.wrap(0, "game body", "body.png")
+        fn, args = w.__reduce__()
+        self.assertIs(fn, k["_scmk_rs_restore"])
+        self.assertEqual(args, (m.id, s.path, 0, "body.png", "game body"))
+        pickle.dumps(args)                                       # all plain: the game's picture, names and a number
+        back = fn(*args)                                         # loaded: drawn by the same scene's layer again
+        back.render(100, 100, 0, 0)
+        self.assertTrue(s.shows("body.png"))
+        self.assertIsInstance(back.fn(0, 0)[0], k["SCMKRigLayer"])
+        # the scene gone (its mod off, or not loaded): the game's own picture
+        self.assertEqual(fn("NoSuchMod", s.path, 0, "body.png", "game body"), "game body")
+        self.assertEqual(fn(m.id, s.path, 99, "body.png", "game body"), "game body")
 
     def test_layer_polls_while_ready(self):
         # 0.9.17's review, minor: a layer drawn while the scene's phase is off asked for no redraw and stayed the game's

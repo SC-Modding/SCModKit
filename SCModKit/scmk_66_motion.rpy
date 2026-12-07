@@ -33,7 +33,7 @@
 ## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable
 ## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
 ## api: scmk.motion.quality() -> str
-## How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, then 3 s a tier from Medium up, while the frames keep at 95% of the screen's rate (or the frame cap) and 95% of them come on time; a tier that doesn't is measured once more, and failing twice settles one below. The pick is kept per graphics card, screen size and rate; if the game then runs under 80% of the rate for 5 s, one tier lower for the rest of the session.
+## How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, 3 s on Light (the game's own pace on this PC), then 3 s a tier from Medium up, while the frames keep at 95% of that pace and 95% of them come within 1.25 times Light's. The pace is 95% of Light's frame rate, no more than the screen's rate (or the frame cap) and no less than 60 fps, so a fast screen the game itself can't fill doesn't push every tier down. A tier that doesn't pass is measured once more, and failing twice settles one below. The pick is kept with its pace, per graphics card, screen size and rate (a pick from before 1.0.1 is measured once more); if the game then runs under 80% of that pace for 5 s, one tier lower for the rest of the session.
 ## api: scmk.motion.knobs(tier=None) -> dict
 ## The settings of a tier (the one now if not given), a copy: `grid` and `shaft_grid` (mesh points across and down), `max_bones` (skin bones drawn), `detail_bones` (a skin's "detail" bones drawn), `rate` (frames a second, 0 = every frame), `samples` (pose table samples a stroke, None = exact), `smooth_keys`, `cum_skinned` (layers on the body bent, or riding a bone), `outline` (fine outlines drawn), `springs` (live secondary motion). The kit's rig follows them by itself; read them for your own layers.
 ## api: scmk.motion.plain(d, st=0, at=0) -> displayable
@@ -170,7 +170,7 @@ init -880 python:
         auto = SCMK_MOTION_AUTO["tier"]
         if auto in SCMK_TIER_KNOBS:
             return auto
-        saved = _scmk_auto_saved().get(_scmk_auto_key())
+        saved = _scmk_auto_pick(_scmk_auto_key())
         if saved in SCMK_TIER_KNOBS:
             SCMK_MOTION_AUTO["tier"] = saved             # for the rest of the session (the watchdog may lower it)
             return saved
@@ -178,16 +178,25 @@ init -880 python:
 
     # ---- Auto: measures this PC while a rig is drawn, and keeps the best tier that stays smooth ----------------
     class SCMKAutoQuality(object):
-        # fed the frame times of a rig being drawn: 1 s to warm up, then 3 s a tier from Medium up (half a second
-        # skipped after each change, while the new meshes are made). A tier passes when the frames come at 95% of
-        # the target rate or more and 95% of them within 1.25 frames' time; then the next tier is tried. A tier that
+        # fed the frame times of a rig being drawn: 1 s to warm up, then 3 s on Light, the game's own pace on this PC
+        # with the rig at its cheapest; then 3 s a tier from Medium up (half a second skipped after each change, while
+        # the new meshes are made). The pace to keep ("rate") is 95% of Light's frame rate, but never more than the
+        # screen's rate (or the frame cap) nor less than 60 fps: a fast screen the game itself can't fill no longer
+        # pushes every tier down (1.0.1). A tier passes when its frames come at 95% of that rate or more and 95% of
+        # them within 1.25 times Light's (or 1.25 frames at that rate); then the next tier is tried. A tier that
         # doesn't pass is measured once more (pictures still loading spoil a window); failing twice settles one below.
         WARM, SETTLE, WINDOW = 1.0, 0.5, 3.0
         WATCH_CHUNK, WATCH_SLOW = 0.5, 5.0
+        FLOOR = 60.0
 
-        def __init__(self, target_hz):
+        def __init__(self, target_hz, rate=None):
             self.target = float(target_hz)
-            self.tier, self.done, self.last, self._failed = "medium", False, None, None
+            # the pace to keep: given (a pick kept with the pace it was measured at), else the screen's until Light
+            # has been measured
+            self.rate = float(rate) if rate else self.target
+            self.p95 = 1.25 / self.rate
+            self.base = None                             # Light's (fps, p95 frame), once measured
+            self.tier, self.done, self.last, self._failed = "light", False, None, None
             self._skip, self._times = self.WARM, []
             self._chunk, self._slow = [], 0.0
 
@@ -205,7 +214,14 @@ init -880 python:
             p95 = times[max(0, int(_scmk_motion_math.ceil(0.95 * len(times))) - 1)]
             i = SCMK_TIERS.index(self.tier)
             self.last = (self.tier, fps, p95)            # the window just judged: for the log
-            if fps >= 0.95 * self.target and p95 <= 1.25 / self.target:
+            if self.base is None:
+                # Light, measured first: the pace the game keeps here, the measure for every tier above it
+                self.base = (fps, p95)
+                self.rate = min(self.target, max(0.95 * fps, self.FLOOR))
+                self.p95 = max(1.25 / self.rate, 1.25 * p95)
+                self.tier, self._skip = SCMK_TIERS[i + 1], self.SETTLE
+                return
+            if fps >= 0.95 * self.rate and p95 <= self.p95:
                 self._failed = None
                 if i + 1 < len(SCMK_TIERS):
                     self.tier, self._skip = SCMK_TIERS[i + 1], self.SETTLE
@@ -217,12 +233,13 @@ init -880 python:
                 self.tier, self.done = SCMK_TIERS[max(0, i - 1)], True
 
         def watch(self, dt):
-            # after settling: True when the frames have stayed under 80% of the target for 5 s (time to drop a tier)
+            # after settling: True when the frames have stayed under 80% of the pace the pick was measured at for 5 s
+            # (time to drop a tier)
             self._chunk.append(dt)
             span = sum(self._chunk)
             if span < self.WATCH_CHUNK:
                 return False
-            slow = len(self._chunk) / span < 0.8 * self.target
+            slow = len(self._chunk) / span < 0.8 * self.rate
             self._chunk = []
             self._slow = self._slow + span if slow else 0.0
             if self._slow >= self.WATCH_SLOW:
@@ -259,11 +276,27 @@ init -880 python:
         saved = getattr(persistent, "scmk_g_quality_auto", None)
         return saved if isinstance(saved, dict) else {}
 
+    def _scmk_auto_rates():
+        # the pace each pick was measured at (1.0.1 on)
+        rates = getattr(persistent, "scmk_g_quality_auto_rate", None)
+        return rates if isinstance(rates, dict) else {}
+
+    def _scmk_auto_pick(key):
+        # Auto's pick for this key, if it was measured at the game's own pace: a pick from before 1.0.1 (no pace kept
+        # with it) is measured once more
+        rate = _scmk_auto_rates().get(key)
+        if not isinstance(rate, (int, float)) or rate <= 0:
+            return None
+        return _scmk_auto_saved().get(key)
+
     def scmk_auto_measure_again():
         # the Game page's button: this PC's pick forgotten, measured again the next time a rig is drawn
         saved = dict(_scmk_auto_saved())
         saved.pop(_scmk_auto_key(), None)
         persistent.scmk_g_quality_auto = saved
+        rates = dict(_scmk_auto_rates())
+        rates.pop(_scmk_auto_key(), None)
+        persistent.scmk_g_quality_auto_rate = rates
         SCMK_MOTION_AUTO["tier"] = None
         SCMK_AUTO.update(m=None, w=None, last=None, dropped=False)
         scmk.log("animation quality: measured again from the next scene on a rig")
@@ -287,12 +320,12 @@ init -880 python:
             return
         key = _scmk_auto_key()
         saved = _scmk_auto_saved()
-        if SCMK_AUTO["m"] is None and saved.get(key) in SCMK_TIER_KNOBS:
+        if SCMK_AUTO["m"] is None and _scmk_auto_pick(key) in SCMK_TIER_KNOBS:
             if SCMK_AUTO.get("dropped"):              # one tier lower for the session, once
                 return
             w = SCMK_AUTO["w"]
             if w is None:
-                w = SCMK_AUTO["w"] = SCMKAutoQuality(scmk_auto_target())
+                w = SCMK_AUTO["w"] = SCMKAutoQuality(scmk_auto_target(), rate=_scmk_auto_rates().get(key))
             if w.watch(dt):
                 now = _scmk_motion_quality()
                 i = SCMK_TIERS.index(now)
@@ -317,12 +350,20 @@ init -880 python:
         SCMK_MOTION_AUTO["tier"] = m.tier
         if m.last is not last:
             tier, fps, p95 = m.last
-            scmk.log("animation quality: {} gave {:.0f} fps, 95% of frames within {:.1f} ms (target {:.0f} fps, "
-                     "{:.1f} ms)".format(tier, fps, p95 * 1000.0, m.target, 1250.0 / m.target))
+            if m.base is not None and m.last[0] == "light" and m.tier != "light":
+                scmk.log("animation quality: light gave {:.0f} fps, 95% of frames within {:.1f} ms: the pace to keep "
+                         "is {:.0f} fps, {:.1f} ms (screen {:.0f} fps)".format(fps, p95 * 1000.0, m.rate,
+                                                                              m.p95 * 1000.0, m.target))
+            else:
+                scmk.log("animation quality: {} gave {:.0f} fps, 95% of frames within {:.1f} ms (to keep {:.0f} fps, "
+                         "{:.1f} ms)".format(tier, fps, p95 * 1000.0, 0.95 * m.rate, m.p95 * 1000.0))
         if m.done:
             saved = dict(saved)
             saved[key] = m.tier
             persistent.scmk_g_quality_auto = saved
+            rates = dict(_scmk_auto_rates())
+            rates[key] = m.rate
+            persistent.scmk_g_quality_auto_rate = rates
             SCMK_AUTO["m"] = None
             scmk.log("animation quality: {} for this PC".format(m.tier))
 
