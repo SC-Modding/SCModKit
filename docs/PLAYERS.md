@@ -3,10 +3,13 @@
 Install it first. On its own it adds a few extra comforts: help when a mod has an error, autosaves, quick save and load keys, faster starts and more memory for pictures. And it's what many mods are built on, like Gallery Motion.
 
 ## Install
-1. Download `SCModKit-<version>-wip.zip` from [Releases](https://github.com/SC-Modding/SCModKit/releases) (not the `-modder` one, and not "Source code"). Unzip it so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's exe; create it if it isn't there.
+1. Download `SCModKit-<version>.zip` from [Releases](https://github.com/SC-Modding/SCModKit/releases) (not the `-modder` one, and not "Source code"). Unzip it so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's exe; create it if it isn't there.
 2. In the game: Modifications, tick **SC Mod Kit** (and the mods that need it), then **Apply and Restart**.
 
 Needs game 0.15 or newer, on PC. The game loads no mods on Android.
+
+## Updating
+Unzip the new `SCModKit-<version>.zip` over the old `mods\SCModKit` folder (a 0.9 test build too). Nothing was renamed or removed, so nothing needs deleting, and your settings and saves are kept. A mod built on the kit says in its own README how it updates (SC Motion: replace its whole folder).
 
 ## The options window
 Modifications, pick **SC Mod Kit** (or a mod built on it), press **Options**. Or press the key a mod gives (Gallery Motion: F8).

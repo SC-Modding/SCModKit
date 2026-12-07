@@ -21,6 +21,10 @@
 init -900 python:
 
     import json as _scmk_sm_json
+    import builtins as _scmk_sm_builtins
+
+    # in Ren'Py's store dict is its RevertableDict; json gives the builtin one (a subclass check would miss it)
+    _SCMK_SM_DICT = _scmk_sm_builtins.dict
 
     SCMK_SAVEMODS = {"now": None, "off": None, "cache": {}, "ok": None, "hooked": set(), "unknown": False}
     SCMK_SAVEMODS_FORMAT = 1
@@ -33,7 +37,7 @@ init -900 python:
         try:
             with open(_scmk_os.path.join(str(path), "mod.json"), "rb") as f:
                 data = _scmk_sm_json.loads(f.read().decode("utf-8-sig"))
-            i = data.get("id") if isinstance(data, dict) else None
+            i = data.get("id") if isinstance(data, _SCMK_SM_DICT) else None
             return i.strip() if isinstance(i, str) and i.strip() else None
         except Exception:
             return None
@@ -118,14 +122,14 @@ init -900 python:
     def scmk_save_mods_diff(record, now, off):
         # {"missing": [entry], "off": [entry], "older": [(entry, now_version)]}, or None when nothing differs or the
         # record isn't one this kit knows (no record: a save from before; another format: a later kit's)
-        if not isinstance(record, dict) or record.get("format") != SCMK_SAVEMODS_FORMAT:
+        if not isinstance(record, _SCMK_SM_DICT) or record.get("format") != SCMK_SAVEMODS_FORMAT:
             return None
         mods = record.get("mods")
-        if not isinstance(mods, dict):
+        if not isinstance(mods, _SCMK_SM_DICT):
             return None
         missing, switched_off, older = [], [], []
         for key, entry in mods.items():
-            if not isinstance(entry, dict):
+            if not isinstance(entry, _SCMK_SM_DICT):
                 continue
             have = _scmk_save_mods_find(key, entry, now)
             if have is None:

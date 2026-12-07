@@ -12,7 +12,7 @@ The converter leaves alone any `init python` block that runs before its own file
 
 | Option | What it does |
 |---|---|
-| `--id MyOldMod` | The mod's id for the kit. Default: the name in `mod.json` without spaces, else the folder's name. |
+| `--id MyOldMod` | The mod's id for the kit. Default: the `"id"` your `mod.json` already has, else its name without spaces, else the folder's name. Keep an id you have: saves, other mods' needs and mod sets know your mod by it. |
 | `--prefix myoldmod` | The start of every name the converter adds. Default: the id in lowercase. |
 | `--out C:\somewhere` | Where to write the copy. It must not exist: the converter never writes over a folder. |
 | `--report-only` | Print the report, write nothing. |

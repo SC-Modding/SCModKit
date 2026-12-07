@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.0.0 (2026-12-07, release)
+The first release: everything since the 0.9 test builds, reviewed once more as a whole.
+
+**Downloads:** `SCModKit-1.0.0.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.0.0-modder.zip` for modders (this repo with SC Mod Studio 0.7.1 ready to run in `tools/SCModStudio/app`).
+
+**Updating from a 0.9 test build:** unzip over it. Nothing was renamed or removed, so nothing needs deleting, and your
+settings and saves are kept.
+
+**For players** (0.9.23 to 0.9.27 had no download of their own):
+- Every save remembers the mods it was made with, and the Load list warns before loading one whose mods changed (Load
+  anyway or Cancel).
+- Mod sets on the Game page: save which mods are on and their settings under a name, and switch between sets (the game
+  restarts with them; SCModStore can read the same file).
+- The small things a player met: notices in the kit's own words, a broken sets file said as such, test builds of a mod
+  not counted as newer.
+
+**For modders:**
+- The converter moves more of an old mod onto the kit (settings the player chooses, keys, callbacks, folder paths,
+  texts, a format 1 mod.json), and SC Mod Studio 0.7.1 walks through it change by change, with tutorial 11 and its
+  video.
+- The API reference, the tutorials and SC Mod Studio's page brought up to what ships.
+
+**Fixed in the final review:**
+- Switching to a mod set kept the settings a mod declares late (SC Motion's "New motion" and Force went back after
+  every switch).
+- A mod's mod.json id is read in the game, so saves and mod sets know a mod by its id even in another folder.
+- The converter keeps a mod's own mod.json id, keeps the old folder name when a folder change is unticked, and says to
+  take the old folder out; Try it says it replaces an earlier copy in the game.
+
+**With it** (separate downloads): SC Motion 0.3.1, Gallery Motion 1.6.0, Battle Motion 0.4.1.
+
+Tests: 394 (kit), 112 (Studio sidecar), 81 (Studio window), Rust (core, app, its self-test, the release build).
+
 ## 0.9.27 (2026-12-07, no download)
 The fifth step toward 1.0: the small problems a player or a reader meets.
 

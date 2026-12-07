@@ -292,17 +292,37 @@ class Versions(unittest.TestCase):
     def test_changelog_release_entry(self):
         # 0.9.23: the release's entry is a download (a test build), and names the two zips players and modders get
         # 1.0.3: the newest entry with a download (versions without one, like 0.9.23, say "no download")
+        # 1.0.17: from 1.0.0 the entry with a download says "release" and names SCModKit-<v>.zip and -modder.zip; the
+        # kit's own version is that entry's (the version being shipped has its download)
         text = _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8").replace("\r\n", "\n")
-        version = re.search(r"(?m)^## (\S+) \([^)]*test build\)", text).group(1)
+        m = re.search(r"(?m)^## (\S+) \([^)]*(test build|release)\)", text)
+        version, kind = m.group(1), m.group(2)
         start = text.index("\n## " + version + " ")
         entry = text[start:text.index("\n## ", start + 1)]
         heading = entry.strip().splitlines()[0]
-        self.assertIn("test build", heading)
         self.assertNotIn("no download", heading)
         for h in re.findall(r"(?m)^## .*$", text[:start]):
             self.assertIn("no download", h)          # every entry above it says it has none
-        for name in ("SCModKit-{}-wip.zip".format(version), "SCModKit-{}-wip-modder.zip".format(version)):
+        tag = "" if kind == "release" else "-wip"
+        for name in ("SCModKit-{}{}.zip".format(version, tag), "SCModKit-{}{}-modder.zip".format(version, tag)):
             self.assertIn(name, entry)
+        mj = json.loads(_read(os.path.join(KIT, "mod.json"), "utf-8"))
+        self.assertEqual(mj["version"], version)
+        self.assertEqual(kind, "release" if version.split(".")[0] != "0" else "test build")
+
+    def test_readmes_say_1_0_0(self):
+        # 1.0.17: the kit's six READMEs and README.md's status say 1.0.0, not a test build, in their own words
+        test_words = {"": "test build", ".ru": "тестовая сборка", ".de": "Testversion", ".fr": "version de test",
+                      ".es": "versión de prueba", ".zh-Hans": "测试版"}
+        for lang, words in test_words.items():
+            first = _read(os.path.join(KIT, "README{}.txt".format(lang)), "utf-8").splitlines()[0]
+            self.assertTrue(first.startswith("SC Mod Kit 1.0.0"), (lang, first))
+            self.assertNotIn(words, first, lang)
+        readme = _read(os.path.join(REPO, "README.md"), "utf-8")
+        status = readme.split("## Status\n")[1].split("\n## ")[0]
+        self.assertTrue(status.startswith("1.0.0"), status[:40])
+        self.assertNotIn("about half of what", status)
+        self.assertNotIn("-wip.zip", readme)
 
 
 class Registration(unittest.TestCase):
@@ -1005,6 +1025,24 @@ class SaveMods(unittest.TestCase):
         self.assertEqual(short, [k["scmk_t"]("save_mods_off", name="Off"),
                                  k["scmk_t"]("save_mods_older", name="Old", saved="2", now="1")])
 
+    def test_save_mods_in_renpys_store(self):
+        # final review of 1.0, kit Important 2: in Ren'Py's store `dict` is RevertableDict, which a json.loads result
+        # (a mod.json, a save's json) isn't an instance of: the id and the record must still be read there
+        k = self.kit()
+
+        class RevertableDict(dict):
+            pass
+        k["dict"] = RevertableDict
+        root = os.path.join(k["_tmp"], "Tint-main")
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"schema_version": 1, "id": "Tint", "name": "Tint", "version": "1.0", "author": "a"}, f)
+        self.assertEqual(k["_scmk_save_mods_id"](root), "Tint")
+        rec = json.loads(json.dumps({"format": 1, "mods": {"Gone": {"name": "Gone", "version": "1", "folder": "G"}}}))
+        diff = k["scmk_save_mods_diff"](rec, {}, {})
+        self.assertIsNotNone(diff)
+        self.assertEqual([m["name"] for m in diff["missing"]], ["Gone"])
+
     # ---- 1.0.16: the minors ----
     def test_cancel_drops_the_loaded_note(self):
         # M1: the bug report notes the loaded save only once a load really happens; the warning's Cancel leaves the
@@ -1335,6 +1373,23 @@ class ModSets(unittest.TestCase):
         self.assertNotIn("nobreak", name_line)
         self.assertIn("xsize", name_line)
         self.assertIn('language "anywhere"', name_line)     # one long word (40 W's in the game check) breaks too
+
+    def test_next_start_waits_for_late_pages(self):
+        # final review of 1.0, kit Important 1: SC Motion declares "New motion" and Force at init 9999, after the
+        # kit's init 1001; the check after a switch runs when the game starts, so a row declared late keeps the set's
+        # value, and a key no page declares still goes back
+        k, ms = self.kit()
+        k["persistent"].other_mode = "new"
+        k["persistent"].late_force = 50
+        k["persistent"].scmk_modset_undo = {"name": "S", "old": {"other_mode": "old", "late_force": 100}}
+        late = k["scmk"].register("Late", version="1.0")
+        late.folder = "Pics"
+        late.settings().slider("late_force", "Force", 0, 150, default=100)       # declared after init 1001
+        for cb in list(k["config"].start_callbacks):
+            cb()
+        self.assertEqual(k["persistent"].late_force, 50)
+        self.assertEqual(k["persistent"].other_mode, "old")
+        self.assertIsNone(k["persistent"].scmk_modset_undo)
 
     def test_next_start_puts_back_undeclared_keys(self):
         k, ms = self.kit()
@@ -2439,6 +2494,19 @@ class Reference(unittest.TestCase):
         t11 = _read(os.path.join(REPO, "docs", "tutorials", "11_MOVE_ONTO_THE_KIT.md"), "utf-8")
         self.assertNotIn("Each is optional: the copy runs without them.", t11)
         self.assertIn("shows each change as if every one were ticked", t11)
+
+    def test_docs_final_review_1017(self):
+        # final review of 1.0, tools Minor 1 and 4 (re-graded): Try it replaces an earlier converted copy in the game,
+        # so the confirm and tutorial 11 say where to make edits; Smart App Control's reinstall claim is softened
+        app = _read(os.path.join(REPO, "tools", "SCModStudio", "ui", "src", "App.svelte"), "utf-8")
+        self.assertIn("An earlier converted copy there is replaced", app)
+        t11 = _read(os.path.join(REPO, "docs", "tutorials", "11_MOVE_ONTO_THE_KIT.md"), "utf-8")
+        self.assertIn("in the copy you made, not the one in the game's mods folder", " ".join(t11.split()))
+        pkg = _read(os.path.join(REPO, "tools", "SCModStudio", "package.ps1"), "utf-8")
+        self.assertNotIn("can't turn it back on later without a\nreinstall", pkg.replace("\r\n", "\n"))
+        self.assertIn("may need a reinstall", pkg)
+        sets = _read(os.path.join(REPO, "docs", "code", "MOD_SETS.md"), "utf-8")
+        self.assertNotIn("init 1001", sets)
 
     def test_players_are_told_about_animation_quality(self):
         # 0.9.23's review: 0.9's main option for players (Animation quality, Auto, Measure again) is in the players'
@@ -3774,6 +3842,40 @@ class Convert(unittest.TestCase):
         self.assertIn('version={}'.format(json.dumps(mj["version"])), kit)
         self.assertIn('game={}'.format(json.dumps(mj["game"])), kit)
         self.assertEqual((mj["version"], mj["game"]), ("1.0.0", ">=0.16"))
+
+    def test_convert_keeps_the_mods_own_id(self):
+        # final review of 1.0, tools Important 1: a mod.json that already has an id (format 1, shared with SCModStore)
+        # keeps it: saves, other mods' needs and mod sets match it
+        src = self.make_mod()
+        _write(os.path.join(src, "mod.json"),
+               b'{"schema_version": 1, "id": "raise_arms", "name": "Raise Arms", "version": "1.0", "author": "a"}')
+        c, dst = scmk_convert.convert(src)
+        self.assertEqual(c.mod_id, "raise_arms")
+        self.assertEqual(os.path.basename(dst), "raise_arms")
+        self.assertEqual(json.loads(_read(os.path.join(dst, "mod.json"), "utf-8"))["id"], "raise_arms")
+        # an id the kit can't take falls back to the name, as before
+        _write(os.path.join(src, "mod.json"), b'{"id": "raise arms!", "name": "Raise Arms", "version": "1.0", "author": "a"}')
+        c2, _ = scmk_convert.convert(src, write=False)
+        self.assertEqual(c2.mod_id, "RaiseArms")
+
+    def test_convert_unticked_folder_change_keeps_the_folder_name(self):
+        # final review of 1.0, tools Important 2: an unticked folder change leaves the old name in code, so the copy
+        # keeps the old folder name (and says why) instead of being renamed to the id
+        src = self.make_mod()                                    # folder Tweak-1.0, id TestTweak
+        c, dst = scmk_convert.convert(src, out=os.path.join(tempfile.mkdtemp(), "out"), skip={"folder-1"})
+        self.assertEqual(os.path.basename(dst), "Tweak-1.0")
+        self.assertTrue(any("keeps the folder name" in what for _, what, _ in c.manual))
+        c2, dst2 = scmk_convert.convert(src, out=os.path.join(tempfile.mkdtemp(), "out"))
+        self.assertEqual(os.path.basename(dst2), "TestTweak")       # all ticked: named after the id, as before
+
+    def test_convert_report_next_names_both_folders(self):
+        # final review of 1.0, tools Minor 2 (re-graded): "Next 2" names the copy's folder and the old one to take out
+        # (both on means the old patch and the kit's hook run together)
+        c, _ = scmk_convert.convert(self.make_mod(), write=False)
+        nxt = c.report().split("\nNext:\n")[1]
+        self.assertIn("TestTweak", nxt)
+        self.assertIn("Tweak-1.0", nxt)
+        self.assertIn("take the old", nxt)
 
     def test_convert_report_says_skipped(self):
         # M14: a persistent change the modder unticked is reported as skipped, not "no plain default"; "Next: 1." names

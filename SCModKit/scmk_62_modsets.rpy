@@ -486,11 +486,14 @@ init -900 python:
         return scmk_modsets_resolve(s)[1] if s is not None else []
 
 init 1001 python:
-    # after every mod's init code, so their pages exist
-    try:
-        _scmk_modsets_next_start()
-    except Exception as e:
-        scmk.log("mod sets: the check after a switch failed ({})".format(e))
+    # when the game starts, after every mod's init code (SC Motion declares rows at init 9999), so their pages exist
+    def _scmk_modsets_next_start_safe():
+        try:
+            _scmk_modsets_next_start()
+        except Exception as e:
+            scmk.log("mod sets: the check after a switch failed ({})".format(e))
+
+    config.start_callbacks.append(_scmk_modsets_next_start_safe)
 
 screen scmk_modsets_row(page, item, width):
     style_prefix "scmk"

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "SCModKit",
   "name": "SC Mod Kit",
-  "version": "0.9.27",
+  "version": "1.0.0",
   "author": "gAmb1t",
   "game": ">=0.15"
 }

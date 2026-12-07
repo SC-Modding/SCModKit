@@ -14,7 +14,7 @@ A problem with the game itself (it happens with no mods) goes to the game's bug 
 Open an issue and pick **Feature request**. Say which mods would use it. A feature only one mod needs usually stays in that mod; the aims in [WHY.md](docs/WHY.md) decide what goes into the kit.
 
 ## Sending code
-- Branches: `develop` is where work and test builds go. `main` only moves at the bigger versions (0.6, 0.7 and so on). **Point pull requests at `develop`.**
+- Branches: `develop` is where work and test builds go. `main` only moves at the bigger versions (0.6, 0.7, 1.0 and so on). **Point pull requests at `develop`.**
 - Something more than one project uses (like a mod saying which other mods it needs) is talked through in an issue first, before anyone builds it: open an issue and pick **Shared format**.
 - Run the self-tests before you send: `python -I tests/test_kit.py`. If you change a function's `## api:` note, run `python -I tools/scmk_docs.py` too, so the reference matches.
 - Keep player texts plain, in the game's words, and in every language the kit has (its texts are in `SCModKit/scmk_05_texts.rpy`).

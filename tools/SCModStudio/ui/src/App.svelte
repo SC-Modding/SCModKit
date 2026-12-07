@@ -396,7 +396,8 @@
     if (!(await ask(`Copy the converted ${copy.split(/[\\/]/).pop()} into\n${gameProfile.folder}\\mods,\n` +
                     `switch it on, and start the game?\n\nThe old mod (${originalName}, or a mod there with the same ` +
                     `name or id) is switched off there, never deleted. If the game already has your original under ` +
-                    `the copy's folder name, nothing is changed and you're told.`,
+                    `the copy's folder name, nothing is changed and you're told. ` +
+                    `An earlier converted copy there is replaced: make your edits in the copy you made, not in the game.`,
                     { title: "Try it in the game", kind: "info" }))) return null;
     const r = await api.convertTry(copy, original, game);
     if (!r.ok) {

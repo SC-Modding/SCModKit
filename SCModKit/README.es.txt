@@ -1,6 +1,8 @@
-SC Mod Kit 0.9.27 de gAmb1t (en desarrollo, versión de prueba)
+SC Mod Kit 1.0.0 de gAmb1t
 
 Instálalo primero: por sí solo añade algunas comodidades a Saintly Corruption, y es la base sobre la que se construyen otros mods. Ayuda ante cierres inesperados que nombra al mod culpable y guarda la partida antes, guardados automáticos en el mapa y después de dormir, teclas de guardado y carga rápidos, pasar el aviso inicial con un clic, pausas largas más cortas y más memoria para imágenes. Todas las opciones están en su página Juego (Modificaciones > SC Mod Kit > Opciones).
+
+Actualizar desde una versión anterior (también desde las versiones de prueba 0.9): descomprime el nuevo zip sobre la carpeta antigua. No hay que borrar nada, y tus ajustes y partidas guardadas se conservan.
 
 Para jugadores:
 - Guardados automáticos, guardado rápido (F5) y carga rápida (F6) en la lista de carga del propio juego. Tus partidas guardadas nunca se sobrescriben. Guardar solo funciona en dificultad normal, como en el juego.

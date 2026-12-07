@@ -3,7 +3,7 @@
 What SC Mod Kit does for you as a player, in ten minutes. No modding here.
 
 ## Install it
-1. Download `SCModKit-<version>-wip.zip` from [Releases](https://github.com/SC-Modding/SCModKit/releases) (not the `-modder` one) and unzip it into the game's `mods` folder, so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's `.exe`; make it if it isn't there.
+1. Download `SCModKit-<version>.zip` from [Releases](https://github.com/SC-Modding/SCModKit/releases) (not the `-modder` one) and unzip it into the game's `mods` folder, so you have `mods\SCModKit\mod.json`. The `mods` folder is next to the game's `.exe`; make it if it isn't there.
 2. Start the game. **Modifications** (main menu), tick **SC Mod Kit**, then **Apply and Restart**.
 
 Needs game 0.15 or newer, on PC. The game loads no mods on Android.

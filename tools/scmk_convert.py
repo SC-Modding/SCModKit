@@ -284,10 +284,13 @@ class Converter(object):
                 self.meta = json.loads(_read(mj))
             except ValueError:
                 self.meta = {}
-        # the id: given, or the mod's name without spaces ("Raise Arms" -> RaiseArms), or the folder's name
-        # (the kit finds the folder by the script's path, so they don't have to match)
+        # the id: given, or the id the mod's mod.json already has (saves, needs and mod sets match it), or the mod's
+        # name without spaces ("Raise Arms" -> RaiseArms), or the folder's name (the kit finds the folder by the
+        # script's path, so they don't have to match)
+        own = self.meta.get("id") if isinstance(self.meta, dict) else None
+        own = own.strip() if isinstance(own, str) and ID_RE.match(own.strip()) else None
         guess = re.sub(r"[^A-Za-z0-9_\-]", "", str(self.meta.get("name") or ""))
-        self.mod_id = mod_id or guess or re.sub(r"[^A-Za-z0-9_\-]", "_", self.folder_name)
+        self.mod_id = mod_id or own or guess or re.sub(r"[^A-Za-z0-9_\-]", "_", self.folder_name)
         if not ID_RE.match(self.mod_id):
             raise ValueError("the mod id {!r} may only use letters, digits, _ and - (give one with --id)".format(self.mod_id))
         self.prefix = prefix or re.sub(r"[^a-z0-9_]", "_", self.mod_id.lower())
@@ -881,6 +884,16 @@ class Converter(object):
         self.copy_folder = self.mod_id
         if self.folder_name == self.mod_id:
             return
+        if any(str(cid).startswith("folder-") for cid in self.skip):
+            # an unticked folder change leaves the old name in code: the copy keeps that name, so it still finds
+            # its files
+            self.copy_folder = self.folder_name
+            self.manual.append(("mod.json", "the copy keeps the folder name {} (a folder change was unticked, so the "
+                                "code still names it); its id is {}".format(json.dumps(self.folder_name), self.mod_id),
+                                "Tick the folder changes to name the copy after its id, or rename the folder to {} "
+                                "yourself once the code uses {}_folder(...) (SC Mod Kit and SCModStore expect the folder "
+                                "to be the id).".format(self.mod_id, self.prefix)))
+            return
         python = set(self._python_line_indexes())
         left = {}
         for rel, f in sorted(self.files.items()):
@@ -1254,8 +1267,10 @@ class Converter(object):
             "Next:",
             "  1. Read the changes above in the copy (search for scmk_convert, {M}.wrap, {M}.key, {M}.on,".format(M=self.M),
             "     {M}.every_interaction, {p}_setting, {p}_t and {p}_folder).".format(M=self.M, p=self.prefix),
-            "  2. Put the copy in the game's mods folder instead of the old one, tick SC Mod Kit and the mod, Apply and",
-            "     Restart, open Options, and test what the mod does.",
+            "  2. Put the copy ({}) in the game's mods folder and take the old one ({}) out: with both on, the".format(
+                getattr(self, "copy_folder", self.mod_id), self.folder_name),
+            "     old patch and the kit's hook would both run. Tick SC Mod Kit and the mod, Apply and Restart, open",
+            "     Options, and test what the mod does.",
             "  3. Raise the version in mod.json, and say in your post that it needs SC Mod Kit.",
             "  Docs: docs/code/HOOKS.md, docs/code/API.md (the modder download).",
         ]

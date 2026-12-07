@@ -69,7 +69,7 @@ file, and the player is told the name.
    itself.
 4. **If the game doesn't restart** (an error writing the file, or SCModStore refusing), every setting goes back to its
    old value and the player is told.
-5. **At the next start**, after every mod's init code (init 1001: build your settings page before that): a key the set
+5. **At the next start**, when the game starts, after every mod's init code (build your settings page in init): a key the set
    wrote that no page of a mod on now declares, or whose value its row can't take, goes back to its old value. Then
    the undo is cleared.
 

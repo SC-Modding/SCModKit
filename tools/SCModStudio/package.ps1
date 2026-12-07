@@ -52,8 +52,8 @@ open).
 Windows may say it doesn't know the publisher: the program isn't signed. Choose More info, then Run anyway, if you
 got it from SC Mod Kit's own download. Smart App Control (Windows 11, in Windows Security under App & browser
 control) is stricter: while it is on, it blocks unsigned programs like this one with no Run anyway, so the Studio
-can't start on that PC. Whether to change that setting is your call: Windows can't turn it back on later without a
-reinstall.
+can't start on that PC. Whether to change that setting is your call: on some Windows versions, turning it back on
+later may need a reinstall.
 
 What it writes: your mods and rigs, where you choose; its settings in %APPDATA%\dev.scmodkit.studio; its window's
 own data (WebView2's) in %LOCALAPPDATA%\dev.scmodkit.studio; translation models, once downloaded, in

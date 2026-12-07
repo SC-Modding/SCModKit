@@ -73,8 +73,9 @@ ten:
 | Texts | the four texts the player reads go through the kit's texts |
 | mod.json | the format SC Mod Kit and SCModStore both read |
 
-The **Id for the kit** fills itself in from your mod's name (`CatchBreath`): it's how the kit and SCModStore know your
-mod, and the copy's folder takes it.
+The **Id for the kit** fills itself in from your mod's name (`CatchBreath`; a mod whose `mod.json` already has an
+`"id"` keeps that one): it's how the kit and SCModStore know your mod, and the copy's folder takes it. Untick a change
+to your mod's folder name and the copy keeps the old folder name instead, so its code still finds its files.
 
 ## 3. Look at the code
 **Show the code** opens a change's code as it is now and as the copy will have it, side by side; the lines that change
@@ -177,7 +178,8 @@ On your mod's page (Modifications > Catch Breath > Options) are its settings:
 ![Catch Breath's options page](../img/tutorials/t11_options.jpg)
 
 The converter guessed the labels from the names ("Stamina", "Notice", "On"). Make them yours in
-`catchbreath_00_kit.rpy`, for example `"Catch breath after an orgasm"` for `"On"`, and add a tip.
+`catchbreath_00_kit.rpy`, for example `"Catch breath after an orgasm"` for `"On"`, and add a tip. Edit it in the copy
+you made, not the one in the game's mods folder: the next Try it replaces that one.
 
 F9 is on the kit's Keys page, under your mod's name:
 
