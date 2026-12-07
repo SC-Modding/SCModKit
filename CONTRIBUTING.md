@@ -13,6 +13,12 @@ A problem with the game itself (it happens with no mods) goes to the game's bug 
 ## Asking for a feature
 Open an issue and pick **Feature request**. Say which mods would use it. A feature only one mod needs usually stays in that mod; the aims in [WHY.md](docs/WHY.md) decide what goes into the kit.
 
+## Asking for help with a mod
+Stuck making a mod, with or without code, or moving yours onto the kit? Open an issue and pick **Help making a mod**. Say which page of the docs or which tutorial you followed: a question often shows where the docs need more.
+
+## Getting a mod into SCModStore's catalog
+Open an issue and pick **Add a mod to the catalog**: a download link, the mod's mod.json, and what players must do when they update. SCModStore's maintainer sees it too. The mod doesn't have to use the kit.
+
 ## Sending code
 - Branches: `develop` is where work and test builds go. `main` only moves at the bigger versions (0.6, 0.7, 1.0 and so on). **Point pull requests at `develop`.**
 - Something more than one project uses (like a mod saying which other mods it needs) is talked through in an issue first, before anyone builds it: open an issue and pick **Shared format**.

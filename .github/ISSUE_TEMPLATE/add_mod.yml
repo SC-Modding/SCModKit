@@ -1,0 +1,101 @@
+name: Add a mod to the catalog
+description: Ask for your mod, or a new version of it, to be listed in SCModStore's in-game catalog
+title: "Add to the catalog: "
+labels: ["catalog"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [SCModStore](https://github.com/SC-Modding/SCModStore) lists mods in its in-game catalog, so players can download them, with the mods they need, from the game's Modifications menu. Its maintainer, 0pt1mist, and SC Mod Kit's both see these requests. Your mod doesn't have to use SC Mod Kit. Fill this in for a new mod or a new version of one already listed; one issue per mod.
+  - type: input
+    id: name
+    attributes:
+      label: Mod name
+      placeholder: My Mod
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: New mod or update
+      options:
+        - A new mod
+        - A new version of a mod already in the catalog
+    validations:
+      required: true
+  - type: input
+    id: download
+    attributes:
+      label: Download link
+      description: A direct link to the zip players would download (not a page that needs a login). The zip should hold one folder, the mod's own, as it goes into the game's mods folder.
+      placeholder: https://...
+    validations:
+      required: true
+  - type: input
+    id: sha256
+    attributes:
+      label: The zip's SHA-256
+      description: So the download can be checked. On Windows, in PowerShell, Get-FileHash yourmod.zip gives it.
+  - type: input
+    id: page
+    attributes:
+      label: The mod's page
+      description: Where players read about it and report bugs (a repository, a forum thread).
+    validations:
+      required: true
+  - type: textarea
+    id: modjson
+    attributes:
+      label: mod.json
+      description: The mod.json in the mod's folder, with its id, version, game and needs ([the shared format](https://github.com/SC-Modding/SCModKit/issues/1)). Without one, say so and give the mods it needs here.
+      render: json
+      placeholder: |
+        {
+          "schema_version": 1,
+          "id": "MyMod",
+          "name": "My Mod",
+          "version": "1.0.0",
+          "author": "me",
+          "game": ">=0.15",
+          "needs": {"SCModKit": ">=1.0.0"}
+        }
+    validations:
+      required: true
+  - type: dropdown
+    id: replaces
+    attributes:
+      label: Does it replace game files?
+      description: A mod with a game folder inside replaces the game's own files; SCModStore backs them up and puts them back when it's switched off.
+      options:
+        - No, it only adds its own folder
+        - Yes, it replaces game files
+    validations:
+      required: true
+  - type: textarea
+    id: update
+    attributes:
+      label: Updating from an older version
+      description: Anything players must do when updating, for example delete the old folder first, or a file that has to go.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: What the catalog should show if your README isn't a good fit, older versions to keep or take out, and anything else to know.
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Rights
+      options:
+        - label: I made this mod, or its author agreed to it being listed.
+          required: true
+        - label: Any of the game's art in it is used the way the game's creator allows, and it doesn't unlock the game's paid content.
+          required: true
+        - label: It's free, and the download has no ads, logins or paywall in front of it.
+          required: true

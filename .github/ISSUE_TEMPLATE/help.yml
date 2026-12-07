@@ -1,0 +1,53 @@
+name: Help making a mod
+description: Stuck making a mod with the kit, SC Mod Studio or the Mod Maker, or moving your mod onto the kit
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about making a mod with SC Mod Kit, with or without code. [Start here](https://github.com/SC-Modding/SCModKit/blob/main/docs/START_HERE.md) and the eleven tutorials answer a lot; say which page you read, so the docs can get better too.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you're making
+      description: What the mod should do in the game.
+    validations:
+      required: true
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where you're stuck
+      description: What you tried, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How you're making it
+      multiple: true
+      options:
+        - SC Mod Studio
+        - The Mod Maker in the game
+        - scmk.json by hand
+        - Code (the kit's API)
+        - Moving an older mod onto the kit (Convert)
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: The page or tutorial you followed
+      placeholder: Tutorial 9, A new scene
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: SC Mod Kit, and SC Mod Studio if you use it.
+      placeholder: SC Mod Kit 1.0.0, SC Mod Studio 0.7.1
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Your mod's files
+      description: The parts that matter (scmk.json, mod.json, the script), or drag in a zip of the mod. Logs from the mod_logs folder help too. No game art and no explicit pictures.

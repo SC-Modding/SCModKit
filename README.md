@@ -13,6 +13,7 @@ Fan-made and unofficial: not made or endorsed by the game's creator. It contains
 ## Download and help
 - **Download:** [Releases](https://github.com/SC-Modding/SCModKit/releases). Players take `SCModKit-<version>.zip`; modders take the `-modder` zip (this repo plus SC Mod Studio, ready to run, in `tools/SCModStudio/app`). The "Source code" files GitHub adds are not the mod.
 - **A problem with the kit, or an idea for it:** [Issues](https://github.com/SC-Modding/SCModKit/issues). A problem with the game itself goes to the game's bug report channel, with the kit's report from the `bug_reports` folder.
+- **Stuck making a mod, or want yours in SCModStore's catalog:** [open an issue](https://github.com/SC-Modding/SCModKit/issues/new/choose) and pick **Help making a mod** or **Add a mod to the catalog**.
 - **Want to help:** [CONTRIBUTING.md](CONTRIBUTING.md). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md); a security problem goes privately, see [SECURITY.md](SECURITY.md).
 
 ## In this repo

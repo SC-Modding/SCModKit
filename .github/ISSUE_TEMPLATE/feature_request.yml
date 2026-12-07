@@ -1,12 +1,41 @@
 name: Feature request
-description: An idea for SC Mod Kit
+description: An idea for SC Mod Kit or SC Mod Studio
 labels: ["enhancement"]
 body:
   - type: textarea
     id: idea
     attributes:
       label: The idea
-      description: What should the kit do, and for whom (players, no-code modders, programmers)?
+      description: What should the kit or the Studio do?
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who it's for
+      multiple: true
+      options:
+        - Players
+        - Modders who don't code (the Studio, the Mod Maker, scmk.json)
+        - Modders who code (the kit's API)
+        - Other tools (SCModStore and the like)
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it would go
+      options:
+        - SC Mod Kit in the game
+        - SC Mod Studio
+        - Moving a mod onto the kit (Convert)
+        - The docs or the tutorials
+        - Not sure
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What it would let you do, or what stops you from using the kit today without it.
     validations:
       required: true
   - type: textarea
@@ -18,4 +47,4 @@ body:
     id: more
     attributes:
       label: Anything else
-      description: How you'd do it now without the kit, examples, other mods that do something like it.
+      description: How you'd do it now without the kit, examples, other mods or tools that do something like it.

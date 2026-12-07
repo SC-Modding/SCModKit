@@ -1,5 +1,14 @@
 blank_issues_enabled: true
 contact_links:
   - name: A problem with the game itself
-    url: https://github.com/SC-Modding/SCModKit/blob/develop/docs/PLAYERS.md#reporting-a-bug
-    about: If it happens with no mods at all, it's the game's. Send it to the game's bug report channel.
+    url: https://github.com/SC-Modding/SCModKit/blob/main/docs/PLAYERS.md#reporting-a-bug
+    about: If it happens with no mods at all, it's the game's. Send it to the game's bug report channel, with the kit's report from the bug_reports folder.
+  - name: A problem with SC Motion, Gallery Motion or Battle Motion
+    url: https://gitgud.io/gAmb1t
+    about: These mods have their own pages and issues on GitGud.
+  - name: A problem with SCModStore
+    url: https://github.com/SC-Modding/SCModStore/issues
+    about: The in-game mod catalog and installer has its own issues.
+  - name: A security problem
+    url: https://github.com/SC-Modding/SCModKit/blob/main/SECURITY.md
+    about: Report it privately, as SECURITY.md says, not in a public issue.

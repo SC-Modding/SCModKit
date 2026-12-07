@@ -1,11 +1,25 @@
 name: Bug report
-description: Something in SC Mod Kit doesn't work as it should
+description: Something in SC Mod Kit or SC Mod Studio doesn't work as it should
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! If it also happens with **no mods at all**, it's the game's: please send it to the game's bug report channel instead.
+        Thanks for reporting! If it also happens with **no mods at all**, it's the game's: please send it to the game's bug report channel instead. A problem in one mod (SC Motion, Gallery Motion, Battle Motion or another) goes to that mod's own page, unless the kit's error window named SC Mod Kit.
+        No sexually explicit pictures here (GitHub doesn't allow them): describe what you see in words.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - SC Mod Kit in the game
+        - SC Mod Studio
+        - Moving a mod onto the kit (Convert)
+        - The Mod Maker in the game
+        - The docs or the tutorials
+        - Something else
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
@@ -33,16 +47,22 @@ body:
     attributes:
       label: SC Mod Kit version
       description: On the kit's Game page, or in mods\SCModKit\mod.json.
-      placeholder: "0.8.4"
+      placeholder: "1.0.0"
     validations:
       required: true
+  - type: input
+    id: studio
+    attributes:
+      label: SC Mod Studio version
+      description: Only for a problem in SC Mod Studio. It says its version when it starts.
+      placeholder: "0.7.1"
   - type: textarea
     id: mods
     attributes:
       label: Other mods that were on
-      placeholder: "SC Motion 0.1.0, Gallery Motion 1.4.0, ..."
+      placeholder: "SC Motion 0.3.1, Gallery Motion 1.6.0, ..."
   - type: textarea
     id: files
     attributes:
       label: Logs and reports
-      description: Drag in the files from the mod_logs folder (in the game folder), the kit's report from bug_reports if it made one, and traceback.txt if the game showed an error.
+      description: Drag in the files from the mod_logs folder (in the game folder), the kit's report from bug_reports if it made one (Shift + F12 makes one), and traceback.txt if the game showed an error. For SC Mod Studio, the message it showed.
