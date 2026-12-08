@@ -286,8 +286,10 @@ class Versions(unittest.TestCase):
         self.assertTrue(status.split("\n", 1)[1].startswith(version + ","), status[:80])
         # 1.0's steps are named 1.0.1 to 1.0.17 (kit 0.9.23 was the first step's version): none is a version yet,
         # but the kit's own version since 1.0.1
+        # (1.1.0, after a player's bug in 1.0.1: nor one released since, as the CHANGELOG's "release" entries name them)
+        released = set(re.findall(r"(?m)^## (\S+) \([^)]*release\)", _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8")))
         steps = re.findall(r"(?<![\d.])1\.0\.(?:[1-9]|1[0-7])(?![\d.])", readme)
-        self.assertEqual([s for s in steps if s != version], [])
+        self.assertEqual([s for s in steps if s != version and s not in released], [])
         top = re.search(r"(?m)^## (\S+) ", _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8")).group(1)
         self.assertEqual(top, version)
 
@@ -311,6 +313,17 @@ class Versions(unittest.TestCase):
         mj = json.loads(_read(os.path.join(KIT, "mod.json"), "utf-8"))
         self.assertEqual(mj["version"], version)
         self.assertEqual(kind, "release" if version.split(".")[0] != "0" else "test build")
+
+    def test_repo_carries_no_archive(self):
+        # 1.1.0 (a player's bug in 1.0.1): the modder download is this repo, and the game reads every .rpa or .rpi under its
+        # folders at boot; SC Mod Studio's test archives (a broken RPA-2.0 among them) stopped a game the modder zip
+        # was unzipped into. No file in the repo has those endings (the Studio's test archives end in .fixture)
+        skip = {".git", "node_modules", "target", "dist", "build", "__pycache__", "app"}
+        found = []
+        for root, dirs, files in os.walk(REPO):
+            dirs[:] = [d for d in dirs if d not in skip]
+            found += [os.path.join(root, f) for f in files if f.lower().endswith((".rpa", ".rpi"))]
+        self.assertEqual(found, [])
 
     def test_readmes_say_1_0_0(self):
         # 1.0.17: the kit's six READMEs and README.md's status say 1.0.0, not a test build, in their own words

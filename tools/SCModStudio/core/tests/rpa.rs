@@ -7,8 +7,11 @@ use flate2::write::ZlibEncoder;
 use flate2::Compression;
 use studio_core::rpa::{self, RpaError};
 
+/// A test archive by its name; on disk it ends in ".fixture" (kit 1.1.0): the game reads every .rpa under its folders
+/// at boot, and the modder download carries this repo, so a broken test archive there stopped a game it was unzipped
+/// into.
 fn fixture(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(name)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(format!("{}.fixture", name))
 }
 
 #[test]
