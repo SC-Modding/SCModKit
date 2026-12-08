@@ -40,6 +40,9 @@ For how to use these together, see the guides in `docs/code/`.
 - [Motion](#motion)
 - [New scenes](#new-scenes)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
+- [Enemy types](#enemy-types)
+- [Perks](#perks)
+- [Her pictures](#her-pictures)
 
 ## Mods and the game
 
@@ -525,7 +528,7 @@ _From `SCModKit/scmk_55_events.rpy`._
 
 ### `MOD.on(event, fn) -> listener`
 
-Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`), and a battle's `turn_start` / `turn_end` (`e.turn`), `lewd_shown` / `cum_shown` (`e.label`, `e.image`, `e.enemy`), `sex_start` (`e.scene`, `e.desire`, `e.enemy`) and `sex_end` (`e.scene`). Other mods' events look like `"SomeMod.something"`.
+Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`), and a battle's `turn_start` / `turn_end` (`e.turn`), `lewd_shown` / `cum_shown` (`e.label`, `e.image`, `e.enemy`), `sex_start` (`e.scene`, `e.desire`, `e.enemy`) and `sex_end` (`e.scene`), and the fight's `hero_hit` (`e.enemy`, `e.kind`, `e.skill`, `e.hit`, `e.critical`, `e.damage`, `e.raw`), `hero_skill` (`e.skill`, `e.target`), `enemy_hit` (`e.enemy`, `e.damage`, `e.raw`, `e.critical`, `e.down`, `e.lewd`), `enemy_lewd_attack` (`e.enemy`, `e.action`, `e.down`) and `enemies_made` (`e.enemies`, `e.room`, `e.location`, `e.encounter`, `e.config`). Other mods' events look like `"SomeMod.something"`.
 A function that raises is switched off with a warning; the others go on.
 
 ### `MOD.off(event, fn=None) -> bool`
@@ -670,7 +673,7 @@ Shows `our_path` (your picture, or a game path) for `part` of `scene` (a part fr
 
 _From `SCModKit/scmk_59_skill.rpy`._
 
-### `MOD.skill(key, menu, cost, cost_type, target, run, cutin=None, condition=None, icon=None) -> Skill`
+### `MOD.skill(key, menu, cost, cost_type, target, run, cutin=None, condition=None, icon=None, attack=None, include_arousal=None) -> Skill`
 
 Puts a skill in the heroine's battle menu (None, with a warning, if the key is taken or the game has changed).
 - `menu`: `"willpower"` (the Willpower menu) or `"stamina"` (the Attack menu). `cost` and `cost_type` (`"willpower"`, `"stamina"`, `"energy"`, `"momentum"`): what it costs; the game takes it and greys the skill out when she can't pay.
@@ -678,6 +681,8 @@ Puts a skill in the heroine's battle menu (None, with a warning, if the key is t
 - `run(e)`: what it does (`e.hero`, `e.enemy` the one she faces, `e.skill`, `e.message(text)` adds a line to the battle chat). An error gives a plain warning and the turn goes on.
 - `cutin`: a picture (`MOD.asset("cutin.png")`) or a displayable shown the game's way before `run`. `icon`: a small picture next to the name in the menu.
 - `condition(hero, event_manager)`: False greys it out.
+- `include_arousal`: True makes the cost grow with her arousal, as the game's own attacks do. Left out: True for a skill with `attack`, else False.
+- `attack`: makes it one of her attacks, the game's way: `{"kind": "light"|"heavy"|"mass", "multiplier": 0.4, "accuracy": 0.1, "traits": ()}` (`multiplier` on her damage, `accuracy` a share better or worse, `traits` the game's attack traits). Needs `target="enemy"`. A mass attack hits every enemy once. `run(e)` comes after the hits, with `e.resolution` (the game's last hit: `.hit`, `.damage`, `.critical`). The hits fire `hero_hit` with the skill's key.
 - Texts: `skill.<key>_text` (its name in the menu) and `skill.<key>_tooltip` in your mod's texts. Battles only for now (not down, not sex events).
 
 ## Statuses
@@ -709,6 +714,10 @@ Takes the status `key` off `who`. False if it wasn't on.
 ### `scmk.status.has(who, key) -> bool`
 
 True while `who` has the status `key`.
+
+### `scmk.status.set_stat(who, key, stat, value, number=None) -> bool`
+
+Changes one stat of the status `key` while it is on `who` (that one only, not the status everyone gets): `scmk.status.set_stat(enemy, "mymod_armour", PERK_STAT_DEFENCE_MODIFIER, 0.1, number=12)`. `number` shows on its icon in place of its short name (None: its short name again). False when `who` hasn't it.
 
 ## Pauses
 
@@ -861,3 +870,39 @@ Checks the text of a `mod.json`. Returns the data (None if it can't be read) and
 ### `scmk.json_check(text, known_events=None, known_statuses=None) -> (data, errors)`
 
 Checks the text of an `scmk.json`. Returns the data (None if it can't be read) and a list of mistakes in plain words, each with its line when known. With `known_statuses` (all status keys there are, like `scmk_known_statuses()` in the game), a status named but not there is a mistake too. The kit, the in-game Mod Maker and the desktop app all use it. (Also there as `scmk_json_check`, for the desktop app.)
+
+## Enemy types
+
+_From `SCModKit/scmk_72_enemytype.rpy`._
+
+### `MOD.enemy_type(key, like, name, stats=None, config=None, lines=None, appears=None, when=None) -> dict or None`
+
+Makes a new enemy type from the game's type `like` (`"bandit"`, `"robber"`, `"beggar"`, `"cultist"`...): its cards, sex events and sounds are the like type's. Returns the type's config (the game's enemy config dict), or None with a warning when `like` isn't a game type or `key` is taken.
+- `name`: the type's name in the six languages (`{"en": "Voidsman", ...}`), on its card and in the enemy list.
+- `stats`: the game's stats to change (`{ENDURANCE: 600}`); `config`: other keys of the game's enemy config (`"experience"`, `"actions_weights"`, `"kink_weights"`...).
+- `lines`: its own battle lines by kind (`"hit"`, `"miss"`, `"bait"`, `"die"`, `"defence"`, `"harassment"`, `"sex"`, `"cum"`), each `{lang: [line, ...]}` (a line is a text, or the game's own template `{"text": ..., "main_values": {...}}`); kinds you leave out are the like type's. Also `"names"` (`{lang: [suffix, ...]}`, the "Scarred" in "Hark, the Scarred Voidsman") and `"tooltip"` (`{lang: text}`).
+- `appears`: `{location key: chance}`; in a new expedition there, each ordinary enemy is one of this type with that chance, while `when()` (if given) is True.
+
+### `MOD.game_text(key, texts)`
+
+Answers one of the game's own text keys the game has no text for (`"perks.mymod_x_text"`), from `texts`: `{lang: text}` (English when the player's language is missing), or a function giving the text in the player's language (`lambda: MYMOD.text("x")`), asked each time.
+
+## Perks
+
+_From `SCModKit/scmk_73_perks.rpy`._
+
+### `MOD.perk(key, icon, stats, price, title, help, required=None) -> Perk`
+
+Makes one of the game's perks (None, with a warning, if the key is taken). `icon`: a game perk icon's name (`images/interface/perks/hero/<icon>.png`; a rank suffix `_1`, `_2` is the game's way). `stats`: what she gets, `{stat: amount}`; your own stats start with `_<your mod id in lower case>_`. `price`: in faith. `title`, `help`: six-language texts (or functions, as for `MOD.game_text`), its name and its card's text (after `\n\n• ` the effect lines). `required`: perks (or keys) she needs first: ranks are perks each requiring the one before.
+
+### `MOD.perk_set(key, picture, title, perks, layout="vertical") -> tree`
+
+A tab of your own on the game's skill page: a diamond with `picture` (a picture by path, 150 x 150 is best) and `title` (six languages) that shows `perks` in the game's panel, bought the game's way. Ranks get the I, II, III badges. `layout`: the game's tree layouts, `"vertical"`, `"binary"` or `"circle"`.
+
+## Her pictures
+
+_From `SCModKit/scmk_74_sprite.rpy`._
+
+### `MOD.sprite_stage(fn) -> bool`
+
+Lets `fn(stage)` change her outfit stage (25, 50, 75 or 100) everywhere the game reads it: her battle pictures, her suit, the stats menu, the scenes that follow it. Return a stage or None (no say). Mods are asked in their registration order, each told the stage so far; a switched-off mod isn't asked. False if the game has changed.

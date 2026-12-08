@@ -34,6 +34,8 @@
 ## Takes the status `key` off `who`. False if it wasn't on.
 ## api: scmk.status.has(who, key) -> bool
 ## True while `who` has the status `key`.
+## api: scmk.status.set_stat(who, key, stat, value, number=None) -> bool
+## Changes one stat of the status `key` while it is on `who` (that one only, not the status everyone gets): `scmk.status.set_stat(enemy, "mymod_armour", PERK_STAT_DEFENCE_MODIFIER, 0.1, number=12)`. `number` shows on its icon in place of its short name (None: its short name again). False when `who` hasn't it.
 
 init -880 python:
 
@@ -127,6 +129,7 @@ init -880 python:
                         tags=list(tags) + ["scmk:" + mod.id])
         SCMK_STATUSES[key] = {"mod": mod, "status": status,
                               "every_turn": mod.guard(every_turn) if every_turn is not None else None}
+        _scmk_status_number_install()                       # a saved number shows after a load, before any set_stat
         mod.log("status {} made ({} turns{}{})".format(key, "infinite" if infinite else duration,
                                                          ", every_turn" if every_turn else "", ", skips the turn" if skips_turn else ""))
         return status
@@ -168,6 +171,32 @@ init -880 python:
             obj = _scmk_status_who(who)
             return obj is not None and hasattr(obj, "get_status") and obj.get_status(key) is not None
 
+        def set_stat(self, who, key, stat, value, number=None):
+            # the status `key` on `who` gets stats[stat] = value (its own copy), and `number` on its icon
+            obj = _scmk_status_who(who)
+            on = obj.get_status(key) if obj is not None and hasattr(obj, "get_status") else None
+            if on is None:
+                return False
+            on.stats = dict(on.stats or {})
+            on.stats[stat] = value
+            on._scmk_number = None if number is None else int(number)
+            if number is not None:
+                _scmk_status_number_install()
+            if hasattr(obj, "calculate_status_effects"):
+                obj.calculate_status_effects()
+            return True
+
+    def _scmk_status_abbreviation(original, self, *args, **kwargs):
+        n = getattr(self, "_scmk_number", None)
+        return str(n) if n is not None else original(self, *args, **kwargs)
+
+    def _scmk_status_number_install():
+        if not SCMK_STATUS_STATE.get("number"):
+            S = getattr(renpy.store, SCMK_STATUS_CLASS, None)
+            SCMK_STATUS_STATE["number"] = (S is not None and getattr(S, "abbreviation", None) is not None
+                                           and scmk.me.wrap(S, "abbreviation", _scmk_status_abbreviation))
+        return SCMK_STATUS_STATE["number"]
+
     SCMKKit.status = SCMKStatus()
     SCMKMod.status = (lambda self, key, icon, duration, stats=None, every_turn=None, group=None, tags=(), infinite=False,
                       skips_turn=False, when="post":
@@ -179,6 +208,14 @@ init -880 python:
         em = getattr(renpy.store, SCMK_EVENT_MANAGER, None)
         try:
             people += list(em.enemies.values()) if em is not None else []
+            people += list(getattr(em, "enemies_list", None) or []) if em is not None else []
+        except Exception:
+            pass
+        try:
+            # the enemies waiting in an expedition's rooms
+            for node in getattr(getattr(getattr(renpy.store, "game", None), "level", None), "nodes", None) or []:
+                for room in getattr(node, "rooms", None) or []:
+                    people += list(getattr(room, "prepared_enemies", None) or ())
         except Exception:
             pass
         for p in people:

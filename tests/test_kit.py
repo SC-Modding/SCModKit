@@ -289,7 +289,7 @@ class Versions(unittest.TestCase):
         self.assertTrue(status.split("\n", 1)[1].startswith(version + ","), status[:80])
         # 1.0's steps are named 1.0.1 to 1.0.17 (kit 0.9.23 was the first step's version): none is a version yet,
         # but the kit's own version since 1.0.1
-        # (1.1.0, after a player's bug in 1.0.1: nor one released since, as the CHANGELOG's "release" entries name them)
+        # (1.1.5, after a player's bug in 1.0.1: nor one released since, as the CHANGELOG's "release" entries name them)
         released = set(re.findall(r"(?m)^## (\S+) \([^)]*release\)", _read(os.path.join(REPO, "CHANGELOG.md"), "utf-8")))
         steps = re.findall(r"(?<![\d.])1\.0\.(?:[1-9]|1[0-7])(?![\d.])", readme)
         self.assertEqual([s for s in steps if s != version and s not in released], [])
@@ -318,7 +318,7 @@ class Versions(unittest.TestCase):
         self.assertEqual(kind, "release" if version.split(".")[0] != "0" else "test build")
 
     def test_repo_carries_no_archive(self):
-        # 1.1.0 (a player's bug in 1.0.1): the modder download is this repo, and the game reads every .rpa or .rpi under its
+        # 1.1.5 (a player's bug in 1.0.1): the modder download is this repo, and the game reads every .rpa or .rpi under its
         # folders at boot; SC Mod Studio's test archives (a broken RPA-2.0 among them) stopped a game the modder zip
         # was unzipped into. No file in the repo has those endings (the Studio's test archives end in .fixture)
         skip = {".git", "node_modules", "target", "dist", "build", "__pycache__", "app"}
@@ -2614,6 +2614,44 @@ class Swap(unittest.TestCase):
         self.assertIsNone(cb("images/a.png"))
         self.assertIsNone(cb("images/other.png"))
 
+    def test_swap_remembers_only_files_served_as_ours(self):
+        # minor M10: reads of the game's own file aren't kept (with prefix swaps the record would grow)
+        k = load_kit(files={"assets/A/a.png": b"MINE"})
+        k["renpy"].flush_cache_file = lambda p: None
+        a = k["scmk"].register("A")
+        state = {"on": False}
+        a.swap_file("images/x_", "assets/A/a.png", when=lambda: state["on"], prefix=True)
+        for i in range(50):
+            k["config"].file_open_callback("images/x_{}.png".format(i))
+        self.assertEqual(k["SCMK_SWAP_STATE"]["served"], {})
+        state["on"] = True
+        k["config"].file_open_callback("images/x_1.png")
+        self.assertEqual(list(k["SCMK_SWAP_STATE"]["served"]), ["images/x_1.png"])
+
+    def test_swap_flushed_when_it_flips_between_checks(self):
+        # 1.1.5 (a swap that follows a mod's state): the swap went on and off again between two of the kit's checks while
+        # the picture was read in the "on" state: the picture read must still be flushed
+        files = {"assets/A/a.png": b"MINE"}
+        k = load_kit(files=files)
+        flushed = []
+        k["renpy"].flush_cache_file = flushed.append
+        a = k["scmk"].register("A")
+        state = {"on": False}
+        a.swap_file("images/a.png", "assets/A/a.png", when=lambda: state["on"])
+        watch = k["_scmk_swap_watch"]
+        watch()                                                   # seen off
+        state["on"] = True
+        self.assertEqual(k["config"].file_open_callback("images/a.png").read(), b"MINE")    # read while on
+        state["on"] = False                                       # off again before the next check
+        watch()
+        self.assertEqual(flushed, ["images/a.png"])
+        watch()                                                   # once only
+        self.assertEqual(flushed, ["images/a.png"])
+        self.assertIsNone(k["config"].file_open_callback("images/a.png"))   # the game's file read: off
+        watch()
+        self.assertEqual(flushed, ["images/a.png"])
+        self.assertIn([watch, True], [list(e) for e in k["SCMK_ON_INTERACT"]])   # also when an interaction restarts
+
 
 class SaveData(unittest.TestCase):
     def test_plain_only(self):
@@ -3296,9 +3334,17 @@ class GameNames(unittest.TestCase):
                   "SEX_EVENT_PROFILES", "EVENT_SOURCE_DOWN", "choose_enemy_sex_event", "enemy_allows_sex_actions",
                   "SceneManager", "SEX_EVENT_MENU_ID", "jerk_status", "ORGASM_CAUSE_ENEMY_INTERACTION",
                   "ENEMY_SEX_REPLICA", "ENEMY_HARASSMENT_REPLICA", "REPLICA_SEX_REACTION_KEY",
-                  "REPLICA_HARASSMENT_REACTION_KEY", "TAGS_SEXUAL"):
+                  "REPLICA_HARASSMENT_REACTION_KEY", "TAGS_SEXUAL",
+                  "resolve_hero_attack", "resolve_secondary_damage", "resolve_enemy_lewd_action",
+                  "apply_enemy_attack_damage",
+                  "prepare_level_room_encounter", "PERK_STAT_DEFENCE_MODIFIER", "Enemy", "get_enemy",
+                  "get_fight_generation_values", "AttackSpec", "begin_battle_action", "Perk", "GeneratedPerkTree", "SpriteInterface", "EVENT_SOURCE_BATTLE",
+                  "EVENT_SOURCE_DOWN",
+                  "make_selected_diamond_image"):
             setattr(store, n, type(n, (object,), {"load": 1, "apply_status": 1, "description": 1,
                                                   "configure_event_scene": 1, "clean_scene_setup": 1,
+                                                  "clean_action": 1, "clean": 1, "get_portrait_image": 1, "abbreviation": 1,
+                                                  "get_corruption_sprite_stage": 1,
                                                   "check_status": 1, "get_value": 1, "check_available": 1,
                                                   "bind_action": 1, "request_event_scene_transition": 1}))
         store.Game = Game                                   # no is_normal_difficulty
@@ -4190,6 +4236,213 @@ class Battle(unittest.TestCase):
         rows = k["JournalWindowMore"]().rows()
         self.assertEqual(len(rows), 3)
 
+    # ---- 1.1.5: the fight events (hero_hit, hero_skill, enemy_lewd_attack, enemies_made) ----
+    def fight(self):
+        k, store = self.kit()
+        store.PERK_STAT_DEFENCE_MODIFIER = "_defence_modifier"
+
+        def resolve_hero_attack(hero_state, enemy, attack_values, intent, rng=None, enemies=()):
+            if attack_values[2] < 0:
+                return types.SimpleNamespace(enemy=enemy, intent=intent, hit=False, critical=False, damage=0)
+            dmg = int(attack_values[0] * (1 - enemy.get_status_effect("_defence_modifier")))
+            return types.SimpleNamespace(enemy=enemy, intent=intent, hit=True, critical=False, damage=dmg)
+
+        def resolve_secondary_damage(enemy, damage, enemies=(), rng=None):
+            return enemy, int(damage * (1 - enemy.get_status_effect("_defence_modifier")))
+
+        store.resolve_hero_attack = resolve_hero_attack
+        store.resolve_secondary_damage = resolve_secondary_damage
+        store.resolve_enemy_lewd_action = lambda enemy, hero_state, source, difficulty, desired_action_key=None, \
+            is_down=False, rng=None, encounter_state=None: store.LEWD_RESULT
+        store.LEWD_RESULT = None
+
+        def prepare_level_room_encounter(game_state, room, encounter_config, default_entry_label,
+                                         mandatory_prior_combats=0):
+            if room.prepared_enemies is not None:
+                return room
+            if encounter_config is None:                    # a room without a fight (the game's own rule)
+                room.prepared_enemies = ()
+                return room
+            room.prepared_enemies = tuple(types.SimpleNamespace(enemy_type="bandit") for _ in range(2))
+            return room
+
+        store.prepare_level_room_encounter = prepare_level_room_encounter
+        store.EventManager.clean_action = lambda self: setattr(self, "skill", None)
+        store.event_manager.skill = None
+        store.event_manager.source = "battle"
+        store.EVENT_SOURCE_BATTLE, store.EVENT_SOURCE_DOWN = "battle", "down"
+        return k, store
+
+    def fighter(self, store, key="bandit", DEF=0.0):
+        e = self.enemy(store, key)
+        e.get_status_effect = lambda stat: DEF if stat == "_defence_modifier" else 0
+        return e
+
+    def intent(self, kind, skill):
+        return types.SimpleNamespace(attack=types.SimpleNamespace(kind=kind),
+                                     action=types.SimpleNamespace(skill=types.SimpleNamespace(key=skill)
+                                                                  if skill else None))
+
+    def test_hero_hit_event(self):
+        k, store = self.fight()
+        e = self.fighter(store, DEF=0.5)
+        got = []
+        k["scmk"].register("A").on("hero_hit", got.append)
+        r = store.resolve_hero_attack(store, e, (100, 0, 50, 150), self.intent("heavy", "battle_mighty_blow"))
+        self.assertEqual(r.damage, 50)
+        x = got[-1]
+        self.assertEqual((x.enemy, x.kind, x.skill, x.hit, x.critical, x.damage, x.raw),
+                         (e, "heavy", "battle_mighty_blow", True, False, 50, 100))
+        store.resolve_hero_attack(store, e, (100, 0, -1, 150), self.intent("light", None))      # a miss
+        x = got[-1]
+        self.assertEqual((x.kind, x.skill, x.hit, x.damage, x.raw), ("light", None, False, 0, 0))
+
+    def test_enemy_hit_event(self):
+        # his hit on her (the game's apply_enemy_attack_damage): what she took, and about what it was before her defence
+        k, store = self.fight()
+        e = self.fighter(store)
+        hero = types.SimpleNamespace(stamina=1000, get_status_effect=lambda s: 0.25 if s == "_defence_modifier" else 0,
+                                     get_perk_value=lambda s: 0.25 if s == "_defence_modifier" else 0)
+
+        def apply_enemy_attack_damage(hero_state, enemy, difficulty, stamina_multiplier=1.0):
+            damage = int(int(200 * (1 - 0.5)) * stamina_multiplier)
+            hero_state.stamina -= damage
+            return damage, True
+
+        store.apply_enemy_attack_damage = apply_enemy_attack_damage
+        got = []
+        k["scmk"].register("A").on("enemy_hit", got.append)
+        self.assertEqual(store.apply_enemy_attack_damage(hero, e, 1, 0.5), (50, True))
+        x = got[-1]
+        self.assertEqual((x.enemy, x.damage, x.raw, x.critical, x.down), (e, 50, 200, True, False))
+        self.assertEqual(hero.stamina, 950)                                   # the game's own part ran
+        store.event_manager.source = "down"
+        store.apply_enemy_attack_damage(hero, e, 1)
+        self.assertEqual((got[-1].damage, got[-1].raw, got[-1].down), (100, 200, True))
+        self.assertFalse(got[-1].lewd)
+        store.LEWD_RESULT = ("mouth", "soft_lewd_attack", "arousal_event.mouth_touch")
+        store.resolve_enemy_lewd_action(e, hero, "down", 1)                   # his lewd attack, then its damage
+        store.apply_enemy_attack_damage(hero, e, 1)
+        self.assertTrue(got[-1].lewd)
+        store.apply_enemy_attack_damage(hero, e, 1)                           # a hit of its own after it
+        self.assertFalse(got[-1].lewd)
+        store.event_manager.source = "black_market"                           # not a fight: none
+        store.apply_enemy_attack_damage(hero, e, 1)
+        self.assertEqual(len(got), 4)
+
+    def test_secondary_hit_event(self):
+        k, store = self.fight()
+        e = self.fighter(store, DEF=0.2)
+        got = []
+        k["scmk"].register("A").on("hero_hit", got.append)
+        self.assertEqual(store.resolve_secondary_damage(e, 50), (e, 40))
+        x = got[-1]
+        self.assertEqual((x.enemy, x.kind, x.skill, x.hit, x.damage, x.raw), (e, "secondary", None, True, 40, 50))
+
+    def test_hero_skill_event(self):
+        k, store = self.fight()
+        e = self.fighter(store)
+        got = []
+        k["scmk"].register("A").on("hero_skill", got.append)
+        store.event_manager.clean_action()                                  # no skill: nothing
+        store.event_manager.skill = types.SimpleNamespace(key="battle_charm")
+        store.event_manager.clean_action()
+        self.assertEqual([(x.skill, x.target) for x in got], [("battle_charm", e)])
+        self.assertIsNone(store.event_manager.skill)                         # the game's own part ran
+
+    def test_hero_skill_target_from_the_skills_start(self):
+        # minor M1: the target is the enemy she faced when the skill began, even if the skill took him away
+        k, store = self.fight()
+        e1 = self.fighter(store, "a")
+        e2 = self.fighter(store, "b")
+        store.begin_battle_action = lambda em, skill=None, attack=None: types.SimpleNamespace(skill=skill)
+        got = []
+        k["scmk"].register("A").on("hero_skill", got.append)
+        charm = types.SimpleNamespace(key="battle_charm")
+        store.event_manager.skill = charm
+        store.event_manager.current_enemy = "a"
+        store.begin_battle_action(store.event_manager, skill=charm)          # the skill's label begins
+        del store.event_manager.enemies["a"]                                 # Charm's climax took him away
+        store.event_manager.clean_action()
+        self.assertEqual([(x.skill, x.target) for x in got], [("battle_charm", e1)])
+        store.event_manager.skill = types.SimpleNamespace(key="battle_denial")    # a skill without begin: the face now
+        store.event_manager.clean_action()
+        self.assertIs(got[-1].target, e2)
+
+    def test_hero_skill_only_in_fights_and_not_from_clean(self):
+        # final review I4: not outside fights (the rite, masturbation), and not late from EventManager.clean()
+        k, store = self.fight()
+        self.fighter(store)
+        got = []
+        store.EventManager.clean = lambda self: self.clean_action()        # the game's clean() calls clean_action()
+        k["scmk"].register("A").on("hero_skill", got.append)
+        store.event_manager.skill = types.SimpleNamespace(key="battle_flee")   # left set by a skill that jumped away
+        store.event_manager.clean()                                          # the next fight's start
+        self.assertEqual(got, [])
+        self.assertIsNone(store.event_manager.skill)
+        store.event_manager.source = "underdecks_rite"
+        store.event_manager.skill = types.SimpleNamespace(key="rite_pray")
+        store.event_manager.clean_action()
+        self.assertEqual(got, [])
+        store.event_manager.source = "down"
+        store.event_manager.skill = types.SimpleNamespace(key="battle_charm")
+        store.event_manager.clean_action()
+        self.assertEqual([x.skill for x in got], ["battle_charm"])
+
+    def test_lewd_event_only_soft_and_hard(self):
+        k, store = self.fight()
+        e = self.fighter(store)
+        got = []
+        k["scmk"].register("A").on("enemy_lewd_attack", got.append)
+        for r in (None, ("mouth", "look", None), ("mouth", "speak", None)):
+            store.LEWD_RESULT = r
+            self.assertEqual(store.resolve_enemy_lewd_action(e, store, "battle", 1), r)
+        self.assertEqual(got, [])
+        store.LEWD_RESULT = ("mouth", "soft_lewd_attack", "arousal_event.mouth_touch")
+        store.resolve_enemy_lewd_action(e, store, "down", 1, is_down=True)
+        store.LEWD_RESULT = ("pussy", "hard_lewd_attack", "arousal_event.pussy")
+        store.resolve_enemy_lewd_action(e, store, "battle", 1)
+        self.assertEqual([(x.enemy, x.action, x.down) for x in got],
+                         [(e, "soft_lewd_attack", True), (e, "hard_lewd_attack", False)])
+
+    def test_enemies_made_event_edits_the_room(self):
+        k, store = self.fight()
+        got = []
+
+        def add_one(x):
+            got.append((list(x.enemies), x.location, x.encounter))
+            x.enemies.append(types.SimpleNamespace(enemy_type="voidsman"))
+
+        k["scmk"].register("A").on("enemies_made", add_one)
+        gs = types.SimpleNamespace(level=types.SimpleNamespace(location=types.SimpleNamespace(key="landingbay")))
+        room = types.SimpleNamespace(prepared_enemies=None, event="landingbay_event.enemies_mix")
+        store.prepare_level_room_encounter(gs, room, {"enemy_weights": {}}, "x")
+        self.assertIsInstance(room.prepared_enemies, tuple)
+        self.assertEqual([e.enemy_type for e in room.prepared_enemies], ["bandit", "bandit", "voidsman"])
+        self.assertEqual(got[0][1:], ("landingbay", "landingbay_event.enemies_mix"))
+        store.prepare_level_room_encounter(gs, room, {"enemy_weights": {}}, "x")      # prepared already: no event
+        empty = types.SimpleNamespace(prepared_enemies=None, event="rest_event.event_01")
+        store.prepare_level_room_encounter(gs, empty, None, "x")
+        self.assertEqual(len(got), 1)
+
+    def test_events_change_nothing_unlistened(self):
+        k, store = self.fight()
+        e = self.fighter(store, DEF=0.5)
+        k["scmk"].register("A").on("battle_start", lambda x: None)
+        for ev in ("hero_hit", "hero_skill", "enemy_lewd_attack", "enemies_made"):
+            k["_scmk_ev_install"](ev)
+        r = store.resolve_hero_attack(store, e, (100, 0, 50, 150), self.intent("heavy", "battle_mighty_blow"))
+        self.assertEqual((r.hit, r.damage), (True, 50))
+        self.assertEqual(store.resolve_secondary_damage(e, 50), (e, 25))
+        store.LEWD_RESULT = ("mouth", "soft_lewd_attack", "x")
+        self.assertEqual(store.resolve_enemy_lewd_action(e, store, "battle", 1), ("mouth", "soft_lewd_attack", "x"))
+        gs = types.SimpleNamespace(level=types.SimpleNamespace(location=types.SimpleNamespace(key="landingbay")))
+        room = types.SimpleNamespace(prepared_enemies=None, event="e")
+        store.prepare_level_room_encounter(gs, room, {}, "x")
+        before = room.prepared_enemies
+        store.prepare_level_room_encounter(gs, room, {}, "x")
+        self.assertIs(room.prepared_enemies, before)
+
     def test_missing_game_names(self):
         k, store = self.kit(with_manager=False)
         m = k["scmk"].register("A")
@@ -4197,6 +4450,167 @@ class Battle(unittest.TestCase):
         self.assertEqual(len(m.warnings), 1)
         names = [n for kind, n, _ in k["scmk_game_check"]() if kind == "function"]
         self.assertIn("EventManager.configure_event_scene", names)
+
+
+class _GameEnemy(object):
+    # the game's Enemy (models/enemy.rpy): made from a config; its card's folder by type
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+        self.rarity = kw.get("rarity", "regular")
+        self.mood, self.enemy_card_image, self.is_key_opponent = "no_mood", "1", False
+
+    def get_portrait_image(self, mood=None):
+        directory = self.enemy_type if self.rarity == "boss" else "{}_{}".format(self.enemy_type, self.enemy_card_image)
+        return "images/interface/enemy_list/{}/{}.png".format(directory, mood or self.mood)
+
+
+class EnemyTypes(unittest.TestCase):
+    LINES = {"hit": {"en": ["Void take you!"], "ru": ["Пустота заберёт тебя!"]}}
+    NAME = {"en": "Voidsman", "ru": "Пустотник"}
+
+    def kit(self):
+        k = load_kit()
+        store = k["store"]
+        store.main_menu = False
+        store.ENDURANCE = "endurance"
+        store.ENEMY_BANDIT = {"enemy_type": "bandit", "endurance": 400, "experience": 100, "hit_replica": 3,
+                              "die_replica": 3, "enemy_card_image": {"1": 1, "2": 1},
+                              "sex_event_pool": ["cock", "vaginal"]}
+        store.ENEMY_BANDIT_PLOT = dict(store.ENEMY_BANDIT, endurance=60)
+        store.ENEMY_CULTIST = {"enemy_type": "cultist", "endurance": 300, "enemy_card_image": {"1": 1}}
+        store.ENEMY_FAMILY_PRESSURE = {"bandit": 1.25, "cultist": 1.35}
+        store.ENEMY_PASSIVES_BY_TYPE = {"bandit": "passive_bandit"}
+        store.LANDINGBAY_LEVEL_ENCOUNTERS = {
+            "landingbay_event.enemies_mix": {"wave_rules": {"recipes": (("bandit", "cultist"), ("cultist",))}}}
+        store.Enemy = type("Enemy", (_GameEnemy,), {})
+        store.get_enemy = lambda location, enemy_config, difficulty_modifier=1, heresy_modifier=1: \
+            store.Enemy(**dict(enemy_config, made_with=(difficulty_modifier, heresy_modifier)))
+        store.get_fight_generation_values = lambda game_state, location=None, difficulty=None, heresy_score=None: \
+            (1.2, 1.5, 3)
+        store.game = types.SimpleNamespace(level=types.SimpleNamespace(
+            location=types.SimpleNamespace(key="landingbay"), difficulty=3, heresy_score=50, nodes=[]))
+        store.Translate = type("Translate", (_GameTranslate,), {})
+        store.translation = store.Translate()
+        store.translation.d.update({"replicas_bandit.die_replica_1": "Argh", "replicas_bandit.hit_replica_1": "Take that",
+                                    "names.bandit": ["Scarred", "Ruthless"], "ui.enemies.type_bandit": "Bandit",
+                                    "ui.enemies.bandit_tooltip": "A smuggler."})
+        k["renpy"].random = types.SimpleNamespace(random=lambda: 0.5)
+        k["SCMK_EVENT_STATE"]["ready"] = True
+        return k, store
+
+    def voidsman(self, k, store, **kw):
+        m = k["scmk"].register("CV")
+        args = dict(stats={"endurance": 600}, config={"experience": 150}, lines=self.LINES)
+        args.update(kw)
+        return m, m.enemy_type("voidsman", "bandit", self.NAME, **args)
+
+    def test_type_from_like(self):
+        k, store = self.kit()
+        m, c = self.voidsman(k, store)
+        self.assertEqual((c["enemy_type"], c["endurance"], c["experience"]), ("voidsman", 600, 150))
+        self.assertEqual(c["sex_event_pool"], store.ENEMY_BANDIT["sex_event_pool"])
+        self.assertEqual(c["enemy_card_image"], {"1": 1, "2": 1})
+        self.assertEqual(c["hit_replica"], 1)                      # the mod's own lines: as many as it has
+        self.assertEqual(c["die_replica"], 3)                      # the bandit's
+        self.assertEqual(store.ENEMY_BANDIT["enemy_type"], "bandit")   # the game's own untouched
+        self.assertIn("voidsman", k["SCMK_ENEMY_TYPES"])
+
+    def test_like_unknown_is_none(self):
+        k, store = self.kit()
+        m = k["scmk"].register("CV")
+        self.assertIsNone(m.enemy_type("voidsman", "pirate", self.NAME))
+        self.assertIsNone(m.enemy_type("bandit", "cultist", self.NAME))      # a game type's own key
+        self.assertTrue(m.warnings)
+        self.assertNotIn("voidsman", k["SCMK_ENEMY_TYPES"])
+
+    def test_portrait_from_like(self):
+        k, store = self.kit()
+        m, c = self.voidsman(k, store)
+        e = store.get_enemy(None, c)
+        self.assertEqual(e.get_portrait_image("horny"), "images/interface/enemy_list/bandit_1/horny.png")
+        self.assertEqual(e._scmk_like, "bandit")
+        b = store.get_enemy(None, store.ENEMY_BANDIT)
+        self.assertEqual(b.get_portrait_image(), "images/interface/enemy_list/bandit_1/no_mood.png")
+        self.assertFalse(hasattr(b, "_scmk_like"))
+
+    def test_texts_from_like_and_own(self):
+        k, store = self.kit()
+        self.voidsman(k, store)
+        tr = store.translation
+        store.persistent.translation = "ru"
+        self.assertEqual(tr.get_value("replicas_voidsman.hit_replica_1"), {"text": "Пустота заберёт тебя!"})  # the game's template
+        self.assertEqual(tr.get_value("replicas_voidsman.die_replica_1"), "Argh")
+        self.assertEqual(tr.get_value("ui.enemies.type_voidsman"), "Пустотник")
+        self.assertEqual(tr.get_value("names.voidsman"), ["Scarred", "Ruthless"])
+        self.assertEqual(tr.get_value("ui.enemies.voidsman_tooltip"), "A smuggler.")
+        store.persistent.translation = "de"                                # no German: English
+        self.assertEqual(tr.get_value("ui.enemies.type_voidsman"), "Voidsman")
+        self.assertEqual(tr.get_value("replicas_robber.hit_replica_1"), "Translation not found")
+        k["_scmk_game_text_add"]("perks.x_text", {"en": "X", "de": "Ix"})
+        self.assertEqual(tr.get_value("perks.x_text"), "Ix")
+
+    def test_pressure_and_recipes(self):
+        k, store = self.kit()
+        self.voidsman(k, store)
+        self.assertEqual(store.ENEMY_FAMILY_PRESSURE["voidsman"], 1.25)
+        self.assertEqual(store.ENEMY_PASSIVES_BY_TYPE["voidsman"], "passive_bandit")
+        recipes = store.LANDINGBAY_LEVEL_ENCOUNTERS["landingbay_event.enemies_mix"]["wave_rules"]["recipes"]
+        self.assertIn("voidsman", recipes[0])
+        self.assertNotIn("voidsman", recipes[1])
+
+    def made(self, k, store, location, enemies):
+        e = k["scmk"].emit("enemies_made", enemies=enemies, room=None, location=location, encounter="x", config={})
+        return e.enemies
+
+    def test_appears_replaces_with_chance(self):
+        k, store = self.kit()
+        state = {"on": True}
+        self.voidsman(k, store, appears={"landingbay": 1.0}, when=lambda: state["on"])
+        boss = store.Enemy(enemy_type="boss_1", rarity="boss")
+        out = self.made(k, store, "landingbay", [store.Enemy(enemy_type="bandit"), store.Enemy(enemy_type="cultist"),
+                                                 boss])
+        self.assertEqual([e.enemy_type for e in out], ["voidsman", "voidsman", "boss_1"])
+        self.assertEqual(out[0].made_with, (1.2, 1.5))                   # the level's difficulty and heresy
+        state["on"] = False
+        out = self.made(k, store, "landingbay", [store.Enemy(enemy_type="bandit")])
+        self.assertEqual([e.enemy_type for e in out], ["bandit"])
+        state["on"] = True
+        out = self.made(k, store, "underdecks", [store.Enemy(enemy_type="bandit")])
+        self.assertEqual([e.enemy_type for e in out], ["bandit"])
+        k2, store2 = self.kit()
+        self.voidsman(k2, store2, appears={"landingbay": 0.0})
+        out = self.made(k2, store2, "landingbay", [store2.Enemy(enemy_type="bandit")])
+        self.assertEqual([e.enemy_type for e in out], ["bandit"])
+
+    def test_unknown_type_loads_with_like_lines(self):
+        # final review I1: a type with more lines than its like: back as the like, it counts the like's lines
+        k, store = self.kit()
+        five = {"hit": {"en": ["a", "b", "c", "d", "e"]}}
+        m, c = self.voidsman(k, store, lines=five)
+        self.assertEqual(c["hit_replica"], 5)
+        v = store.get_enemy(None, c)
+        v.hit_replica = 5                                       # the game's Enemy keeps each count as an attribute
+        store.event_manager = types.SimpleNamespace(enemies={"a": v}, enemies_list=[])
+        del k["SCMK_ENEMY_TYPES"]["voidsman"]
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual((v.enemy_type, v.hit_replica, v.die_replica), ("bandit", 3, 3))
+
+    def test_unknown_type_loads_as_like(self):
+        # Review Focus 1: a save with Voidsmen, loaded with their mod gone: they are bandits
+        k, store = self.kit()
+        m, c = self.voidsman(k, store)
+        v1, v2 = store.get_enemy(None, c), store.get_enemy(None, c)
+        room = types.SimpleNamespace(prepared_enemies=(v1, store.Enemy(enemy_type="bandit")))
+        store.game.level.nodes = [types.SimpleNamespace(rooms=[room])]
+        store.event_manager = types.SimpleNamespace(enemies={"a": v2}, enemies_list=[])
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual(v1.enemy_type, "voidsman")                       # still registered: stays
+        del k["SCMK_ENEMY_TYPES"]["voidsman"]                             # the mod gone
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual((v1.enemy_type, v2.enemy_type), ("bandit", "bandit"))
 
 
 class _GameStatus(object):
@@ -4213,8 +4627,19 @@ class _GameStatus(object):
     def __hash__(self):
         return hash(self.key)
 
+    def abbreviation(self, translation):
+        value = translation.get_value("ui.statuses.{}_abbreviation".format(self.key))
+        return "" if value == "Translation not found" else value
+
 
 class _GameStatusInterface(object):
+    def calculate_status_effects(self):
+        totals = {}
+        for s in self.statuses:
+            for stat, value in s.stats.items():
+                totals[stat] = totals.get(stat, 0) + value
+        self.status_effects = totals
+
     # the game's StatusInterface: apply keeps a status already on as it is, a tick counts down at its own time
     def remove_status(self, status):
         if status in self.statuses:
@@ -4387,6 +4812,85 @@ class Statuses(unittest.TestCase):
             cb()
         self.assertEqual(sorted(s.key for s in store.hero.statuses), ["calm", "stun"])
 
+    def test_a_save_from_a_mod_that_is_gone_rooms_too(self):
+        # 1.1.5: enemies waiting in an expedition's rooms carry statuses too
+        k, store = self.kit()
+        enemy = store.StatusInterface()
+        enemy.statuses = [_GameStatus("gone", "defence", {"_defence_modifier": 0.2}, 1, tags=["scmk:Gone"]),
+                          _GameStatus("stun", "stun", {}, 1)]
+        room = types.SimpleNamespace(prepared_enemies=(enemy,))
+        store.game = types.SimpleNamespace(level=types.SimpleNamespace(nodes=[types.SimpleNamespace(rooms=[room])]))
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual([s.key for s in enemy.statuses], ["stun"])
+
+    # ---- 1.1.5: a status's stat while it lasts, and a number on its icon ----
+    def test_set_stat_and_number(self):
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        armour = m.status("a_armour", icon="defence", duration=1, stats={"_defence_modifier": 0.2}, infinite=True)
+        on = k["scmk"].status.give("hero", armour)
+        store.hero.calculate_status_effects()
+        self.assertEqual(store.hero.status_effects["_defence_modifier"], 0.2)
+        self.assertTrue(k["scmk"].status.set_stat("hero", "a_armour", "_defence_modifier", 0.1, number=12))
+        self.assertEqual(store.hero.status_effects["_defence_modifier"], 0.1)
+        self.assertEqual(armour.stats["_defence_modifier"], 0.2)                # the status itself untouched
+        self.assertEqual(on.abbreviation(store.translation), "12")
+        self.assertTrue(k["scmk"].status.set_stat("hero", "a_armour", "_defence_modifier", 0.0, number=None))
+        self.assertEqual(on.abbreviation(store.translation), "")                 # no number: its own text (none)
+
+    def test_number_shown_after_a_load(self):
+        # minor M5: a saved status with a number shows it after a load, before any set_stat
+        k, store = self.kit()
+        m = k["scmk"].register("A")
+        m.status("a_armour", icon="defence", duration=1, infinite=True)
+        loaded = _GameStatus("a_armour", "defence", {}, 1, is_infinite=True)
+        loaded._scmk_number = 12
+        self.assertEqual(loaded.abbreviation(store.translation), "12")
+
+    def test_set_stat_missing_status(self):
+        k, store = self.kit()
+        k["scmk"].register("A").status("a_armour", icon="defence", duration=1, infinite=True)
+        self.assertFalse(k["scmk"].status.set_stat("hero", "a_armour", "_defence_modifier", 0.1))
+
+
+class SpriteStage(unittest.TestCase):
+    def kit(self):
+        k = load_kit()
+        store = k["store"]
+
+        class SpriteInterface(object):
+            def get_corruption_sprite_stage(self):
+                c = self.corruption
+                return 25 if c <= 25 else 50 if c <= 50 else 75 if c <= 70 else 100
+
+        store.SpriteInterface = SpriteInterface
+        store.hero = type("Hero", (SpriteInterface,), {})()
+        store.hero.corruption = 30
+        return k, store
+
+    def test_stage_from_mod(self):
+        k, store = self.kit()
+        self.assertEqual(store.hero.get_corruption_sprite_stage(), 50)
+        m = k["scmk"].register("A")
+        say = {"stage": None}
+        seen = []
+
+        def mine(stage):
+            seen.append(stage)
+            return say["stage"]
+
+        self.assertTrue(m.sprite_stage(mine))
+        self.assertEqual(store.hero.get_corruption_sprite_stage(), 50)          # None: no say
+        say["stage"] = 100
+        self.assertEqual(store.hero.get_corruption_sprite_stage(), 100)
+        self.assertEqual(seen[-1], 50)                                          # it is told the game's stage
+        say["stage"] = 33                                                       # not a stage: ignored
+        self.assertEqual(store.hero.get_corruption_sprite_stage(), 50)
+        say["stage"] = 100
+        m.enabled = False
+        self.assertEqual(store.hero.get_corruption_sprite_stage(), 50)
+
 
 class _GameSkill(object):
     # the game's Skill (models/skill.rpy), the parts the kit uses
@@ -4400,6 +4904,8 @@ class _GameSkill(object):
         self.target_type = kw.get("target_type", "none")
         self.condition = kw.get("condition", None)
         self.contexts = tuple(kw.get("contexts") or ())
+        self.attack = kw.get("attack")
+        self.include_arousal = kw.get("include_arousal", False)
 
     def __eq__(self, other):
         return isinstance(other, _GameSkill) and self.key == other.key
@@ -4453,6 +4959,78 @@ class Skills(unittest.TestCase):
         self.assertEqual(store.get_basic_stamina_skills(), [])
         jab = m.skill("a_jab", menu="stamina", cost=10, cost_type="stamina", target="enemy", run=lambda e: None)
         self.assertEqual(store.get_basic_stamina_skills(), [jab])
+
+    # ---- 1.1.5: skills that are attacks ----
+    def attack_kit(self):
+        k, store = self.kit()
+        store.ATTACK_KIND_LIGHT, store.ATTACK_KIND_HEAVY, store.ATTACK_KIND_MASS, store.ATTACK_KIND_COUNTER = \
+            "light", "heavy", "mass", "counter"
+        store.AttackSpec = lambda kind, message_key, traits=(), cruelty_weight=0.0, charge_momentum=True: \
+            types.SimpleNamespace(kind=kind, message_key=message_key, traits=tuple(traits))
+        store.asked = []
+
+        def heavy_attack(attack_damage_multiplier=1):
+            store.asked.append(attack_damage_multiplier)
+            return (100, 5, 50, 150)
+
+        store.hero.heavy_attack = heavy_attack
+        return k, store
+
+    def test_attack_skill_builds_spec(self):
+        k, store = self.attack_kit()
+        m = k["scmk"].register("A")
+        s = m.skill("a_sunder", menu="stamina", cost=110, cost_type="stamina", target="enemy", run=lambda e: None,
+                    attack={"kind": "heavy", "multiplier": 0.4, "traits": ("punishment",)})
+        self.assertEqual(s.label, "scmk_skill_attack")
+        self.assertEqual((s.attack.kind, s.attack.traits), ("heavy", ("punishment",)))
+        self.assertEqual(s.attack.message_key, "skill.a_sunder_text")
+        self.assertIn(s, store.get_basic_stamina_skills())
+
+    def test_attack_skill_values(self):
+        k, store = self.attack_kit()
+        m = k["scmk"].register("A")
+        got = []
+        s = m.skill("a_sunder", menu="stamina", cost=110, cost_type="stamina", target="enemy", run=got.append,
+                    attack={"kind": "heavy", "multiplier": 0.4, "accuracy": 0.1})
+        store.event_manager.skill = s
+        self.assertEqual(k["scmk_skill_attack_kind"](), "heavy")
+        self.assertEqual(k["scmk_skill_attack_values"](), (100, 5, 55, 150))     # accuracy 10% better
+        self.assertEqual(store.asked, [0.4])
+        res = types.SimpleNamespace(hit=True, damage=40)
+        k["scmk_skill_run_now"](res)
+        self.assertIs(got[0].resolution, res)
+        store.event_manager.skill = store.supress_desire_skill                  # not a mod's attack: nothing
+        self.assertIsNone(k["scmk_skill_attack_kind"]())
+
+    def test_attack_kind_checked(self):
+        k, store = self.attack_kit()
+        m = k["scmk"].register("A")
+        for kind in ("counter", "x"):
+            self.assertIsNone(m.skill("a_" + kind, menu="stamina", cost=1, cost_type="stamina", target="enemy",
+                                      run=lambda e: None, attack={"kind": kind, "multiplier": 1.0}))
+        self.assertEqual(len(m.warnings), 1)                     # the same warning once
+        self.assertIsNone(m.skill("a_y", menu="stamina", cost=1, cost_type="stamina", target="none",
+                                  run=lambda e: None, attack={"kind": "heavy", "multiplier": 1.0}))
+
+    def test_attack_skill_cost_follows_arousal(self):
+        # minor M2: an attack skill's cost follows her arousal as the game's own attacks do (include_arousal)
+        k, store = self.attack_kit()
+        m = k["scmk"].register("A")
+        s = m.skill("a_hit", menu="stamina", cost=110, cost_type="stamina", target="enemy", run=lambda e: None,
+                    attack={"kind": "heavy", "multiplier": 0.4})
+        self.assertTrue(s.include_arousal)
+        p = m.skill("a_word", menu="stamina", cost=10, cost_type="stamina", target="enemy", run=lambda e: None)
+        self.assertFalse(p.include_arousal)
+        q = m.skill("a_word2", menu="stamina", cost=10, cost_type="stamina", target="enemy", run=lambda e: None,
+                    include_arousal=True)
+        self.assertTrue(q.include_arousal)
+
+    def test_plain_skill_unchanged(self):
+        k, store = self.attack_kit()
+        m = k["scmk"].register("A")
+        s = m.skill("a_jab", menu="stamina", cost=10, cost_type="stamina", target="enemy", run=lambda e: None)
+        self.assertEqual(s.label, "scmk_skill_run")
+        self.assertIsNone(s.attack)
 
     def test_duplicate_key_is_a_warning_not_a_dead_game(self):
         k, store = self.kit()
@@ -4518,6 +5096,124 @@ class Skills(unittest.TestCase):
         self.assertEqual(store.translation.get_value("skill.a_calm_tooltip"), "Calms the enemy.")
         self.assertEqual(store.translation.get_value("skill.a_calm_tooltip_alt"), "Calms the enemy.")
         self.assertEqual(store.translation.get_value("skill.other_text"), "Translation not found")
+
+
+class _GamePerk(object):
+    # the game's Perk (models/perk.rpy), the parts the kit uses
+    def __init__(self, key, icon, stats, required=None, price=0, **kw):
+        self.key, self.icon, self.stats, self.required, self.price = key, icon, stats, list(required or []), price
+
+
+class _GameTree(object):
+    # the game's GeneratedPerkTree (gui/perk_upgrade.rpy)
+    def __init__(self, perks, min_size=(1600, 920), layout="vertical", small_perk_keys=None, template=None,
+                 rank_labels=None):
+        self.perks, self.layout, self.rank_labels = list(perks), layout, dict(rank_labels or {})
+
+
+class PerkSets(unittest.TestCase):
+    TITLE = {"en": "Armour Breaker", "de": "Rüstungsbrecher"}
+    HELP = {"en": "Strips more armour.\n\n• +25% armour stripping", "de": "Mehr.\n\n• +25%"}
+
+    def kit(self):
+        k = load_kit()
+        store = k["store"]
+        store.main_menu = False
+        store.Perk, store.GeneratedPerkTree = _GamePerk, _GameTree
+        store.upgrade_menu_perk_sets = {"ui.perk_upgrade.holy_set": "holy"}
+        store.Translate = type("Translate", (_GameTranslate,), {})
+        store.translation = store.Translate()
+        return k, store
+
+    def ranks(self, m):
+        p1 = m.perk("sca_breaker_1", "defence_stance", {"_sca_breaker": 1}, 300, self.TITLE, self.HELP)
+        p2 = m.perk("sca_breaker_2", "defence_stance_1", {"_sca_breaker": 1}, 450, self.TITLE, self.HELP,
+                    required=[p1])
+        return p1, p2
+
+    def test_perk_built(self):
+        k, store = self.kit()
+        m = k["scmk"].register("SCArmour")
+        p1, p2 = self.ranks(m)
+        self.assertEqual((p1.key, p1.icon, p1.stats, p1.price, p1.required),
+                         ("sca_breaker_1", "defence_stance", {"_sca_breaker": 1}, 300, []))
+        self.assertIsNone(m.perk("sca_breaker_1", "x", {}, 1, self.TITLE, self.HELP))      # the key is taken
+
+    def test_perk_texts(self):
+        k, store = self.kit()
+        m = k["scmk"].register("SCArmour")
+        self.ranks(m)
+        store.persistent.translation = "de"
+        tr = store.translation
+        self.assertEqual(tr.get_value("perks.sca_breaker_1_description"), "Rüstungsbrecher")    # its name
+        self.assertEqual(tr.get_value("perks.sca_breaker_1_text"), "Mehr.\n\n• +25%")            # its text
+        m.perk("sca_mend_1", "breathe", {}, 400, lambda: m.text("mend", "Mending"), lambda: "Help")   # a function:
+        self.assertEqual(tr.get_value("perks.sca_mend_1_description"), "Mending")               # asked each time
+        m.add_text({"de": {"mend": "Flicken"}})
+        self.assertEqual(tr.get_value("perks.sca_mend_1_description"), "Flicken")
+
+    def test_perk_set_tab(self):
+        k, store = self.kit()
+        m = k["scmk"].register("SCArmour")
+        p1, p2 = self.ranks(m)
+        tree = m.perk_set("sca_armour", "images/interface/church/perks/holy.png", {"en": "Armour"}, [p1, p2])
+        self.assertEqual(tree.perks, [p1, p2])
+        self.assertEqual(store.upgrade_menu_perk_sets, {"ui.perk_upgrade.holy_set": "holy"})       # untouched
+        a = [x for x in k["SCMK_ATTACH"] if x.game_screen == "perk_upgrade_menu"]
+        self.assertEqual(len(a), 1)
+        self.assertEqual(store.translation.get_value("ui.perk_upgrade.scmk_sca_armour"), "Armour")
+        menu = types.SimpleNamespace(scope={"selected_perk_set": [], "selected_perk_label": ""})
+        k["renpy"].get_screen = lambda name: menu if name == "perk_upgrade_menu" else None
+        k["scmk_perk_set_open"]("sca_armour")
+        self.assertIs(menu.scope["selected_perk_set"], tree)
+        self.assertEqual(menu.scope["selected_perk_label"], "ui.perk_upgrade.scmk_sca_armour")
+        self.assertEqual([d["key"] for d in k["scmk_perk_sets_on"]()], ["sca_armour"])
+        m.enabled = False
+        self.assertEqual(k["scmk_perk_sets_on"](), [])
+
+    def test_gone_mods_perks_come_off_at_load(self):
+        # minor M12: a removed mod's perks leave her perks at a load, and their stats with them
+        k, store = self.kit()
+        m = k["scmk"].register("SCArmour")
+        p1, p2 = self.ranks(m)
+
+        class Hero(object):
+            def __init__(self):
+                self.perks, self._sca_breaker = [], 0
+
+            def remove_perk(self, perk):
+                self.perks.remove(perk)
+                for key, value in perk.stats.items():
+                    setattr(self, key, getattr(self, key, 0) - value)
+
+        store.hero = Hero()
+        game_perk = _GamePerk("breathe_0", "breathe", {})
+        store.hero.perks = [game_perk, p1, p2]
+        store.hero._sca_breaker = 2
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual(len(store.hero.perks), 3)                     # its mod still there: kept
+        k["SCMK_PERKS"].clear()                                         # the mod gone
+        m.enabled = False                                               # only switched off: kept for later
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual(len(store.hero.perks), 3)
+        m.enabled = True
+        for cb in k["config"].after_load_callbacks:
+            cb()
+        self.assertEqual(store.hero.perks, [game_perk])
+        self.assertEqual(store.hero._sca_breaker, 0)
+
+    def test_ranks_chain(self):
+        k, store = self.kit()
+        m = k["scmk"].register("SCArmour")
+        p1, p2 = self.ranks(m)
+        p3 = m.perk("sca_breaker_3", "defence_stance_2", {"_sca_breaker": 1}, 600, self.TITLE, self.HELP, required=[p2])
+        solo = m.perk("sca_mend_1", "breathe", {"_sca_mending": 1}, 300, self.TITLE, self.HELP)
+        self.assertEqual(p2.required, ["sca_breaker_1"])              # the game keeps keys
+        tree = m.perk_set("sca_armour", "images/interface/church/perks/holy.png", {"en": "Armour"},
+                          [p1, p2, p3, solo])
+        self.assertEqual(tree.rank_labels, {"sca_breaker_1": "I", "sca_breaker_2": "II", "sca_breaker_3": "III"})
 
 
 class CalmingWord(unittest.TestCase):

@@ -30,7 +30,8 @@ init -900 python:
 
     SCMK_SWAPS = {}             # game path -> (mod, our path, when)
     SCMK_SWAP_PREFIXES = []     # (prefix, mod, our path, when), in the order registered
-    SCMK_SWAP_STATE = {"prev": None, "installed": False, "on": {}, "files": None}
+    SCMK_SWAP_STATE = {"prev": None, "installed": False, "on": {}, "files": None,
+                       "served": {}}      # a file read in another state than the watch last saw -> whether ours was served
     SCMKKit.BLANK = "assets/SCModKit/blank.png"
 
     def _scmk_swap_find(name):
@@ -43,6 +44,22 @@ init -900 python:
                 return (mod, ours, when)
         return None
 
+    def _scmk_swap_key(name):
+        # the watch's key for the swap that covers `name`: (game path, False) or (prefix, True)
+        if name in SCMK_SWAPS:
+            return (name, False)
+        for prefix, mod, ours, when in SCMK_SWAP_PREFIXES:
+            if name.startswith(prefix):
+                return (prefix, True)
+        return None
+
+    def _scmk_swap_note(name, served):
+        # only a read the watch can't see coming is kept: one in another state than its last check saw
+        name = name.replace("\\", "/")
+        seen = SCMK_SWAP_STATE["on"].get(_scmk_swap_key(name))
+        if bool(seen) != served:
+            SCMK_SWAP_STATE["served"][name] = served
+
     def _scmk_file_open(name):
         s = _scmk_swap_find(name)
         if s is not None:
@@ -54,9 +71,14 @@ init -900 python:
                 on = False
             if on:
                 try:
-                    return renpy.loader.load(ours)
+                    f = renpy.loader.load(ours)
+                    if when is not None:
+                        _scmk_swap_note(name, True)
+                    return f
                 except Exception as e:
                     mod.log("swap: could not open {} for {}: {}".format(ours, name, e))
+            if when is not None:
+                _scmk_swap_note(name, False)
         prev = SCMK_SWAP_STATE["prev"]
         if prev is not None:
             return prev(name)
@@ -146,6 +168,20 @@ init -900 python:
             if on.get(key, now) != now:
                 _scmk_swap_flush(_scmk_swap_files_under(path) if is_prefix else [path])
             on[key] = now
+        # a file read in the other state than now (the condition went there and back between two checks)
+        served = SCMK_SWAP_STATE["served"]
+        for name, was in list(served.items()):
+            s = _scmk_swap_find(name)
+            if s is None or s[2] is None:
+                del served[name]
+                continue
+            try:
+                now = bool(s[0].enabled and s[2]())
+            except Exception:
+                now = False
+            del served[name]                # checked now: from here on the watch sees any change
+            if was != now:
+                _scmk_swap_flush([name])
 
     def _scmk_swaps_undo(mod):
         gone = [p for p, s in SCMK_SWAPS.items() if s[0] is mod]
@@ -158,7 +194,7 @@ init -900 python:
         _scmk_swap_flush(flush)
 
     SCMK_UNDO.append(_scmk_swaps_undo)
-    _scmk_interact_add(_scmk_swap_watch)
+    _scmk_interact_add(_scmk_swap_watch, restarts=True)       # also on a restart: a change made in a screen action
 
     SCMKMod.swap_file = lambda self, game_path, our_path, when=None, prefix=False: _scmk_swap_file(self, game_path, our_path, when, prefix)
 

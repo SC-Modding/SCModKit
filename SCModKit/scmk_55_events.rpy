@@ -42,7 +42,7 @@
 
 ## api-section: Events and game helpers
 ## api: MOD.on(event, fn) -> listener
-## Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`), and a battle's `turn_start` / `turn_end` (`e.turn`), `lewd_shown` / `cum_shown` (`e.label`, `e.image`, `e.enemy`), `sex_start` (`e.scene`, `e.desire`, `e.enemy`) and `sex_end` (`e.scene`). Other mods' events look like `"SomeMod.something"`.
+## Calls `fn(e)` when `event` happens. Built in: `game_start`, `game_load`, `map`, `new_day` (`e.day`), `battle_start` (`e.encounter`), `battle_end` (`e.result`, `e.won`), `status_gained` (`e.who`, `e.status`, `e.hero`), `orgasm` (`e.hero`, `e.status`), `label` (`e.label`), and a battle's `turn_start` / `turn_end` (`e.turn`), `lewd_shown` / `cum_shown` (`e.label`, `e.image`, `e.enemy`), `sex_start` (`e.scene`, `e.desire`, `e.enemy`) and `sex_end` (`e.scene`), and the fight's `hero_hit` (`e.enemy`, `e.kind`, `e.skill`, `e.hit`, `e.critical`, `e.damage`, `e.raw`), `hero_skill` (`e.skill`, `e.target`), `enemy_hit` (`e.enemy`, `e.damage`, `e.raw`, `e.critical`, `e.down`, `e.lewd`), `enemy_lewd_attack` (`e.enemy`, `e.action`, `e.down`) and `enemies_made` (`e.enemies`, `e.room`, `e.location`, `e.encounter`, `e.config`). Other mods' events look like `"SomeMod.something"`.
 ## A function that raises is switched off with a warning; the others go on.
 ## api: MOD.off(event, fn=None) -> bool
 ## Stops listening (to `fn` only, or every function of yours for that event).

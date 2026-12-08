@@ -34,6 +34,11 @@ Your function gets one argument, the event `e`. Its data are attributes (`e.day`
 | `cum_shown` | a cum close-up is shown | `e.label` (`cum_event.<x>`), `e.image`, `e.enemy` |
 | `sex_start` | a sex event (an event scene) begins | `e.scene` (its folder name), `e.desire`, `e.enemy` (the main enemy) |
 | `sex_end` | it ended | `e.scene` |
+| `hero_hit` | her attack landed or missed (her skills, her counters, the game's second hits) | `e.enemy` (the one hit), `e.kind` (`"light"`, `"heavy"`, `"mass"`, `"counter"`, or `"secondary"` for a second hit like Rapture's), `e.skill` (the skill's key, or None), `e.hit`, `e.critical`, `e.damage` (after his defence), `e.raw` (before it; 0 on a miss) |
+| `hero_skill` | she used a skill in a fight, standing or down (after it, before the enemies act; a skill that leaves the fight, like a successful Flee, gives none) | `e.skill` (its key), `e.target` (the enemy she faces, or None) |
+| `enemy_hit` | an enemy's hit landed on her in a fight, standing or down (his misses give none) | `e.enemy`, `e.damage` (the stamina she lost), `e.raw` (about what it was before her defence: the game's other cuts, like an angry enemy's perk, aren't counted back), `e.critical`, `e.down` (True while she is down), `e.lewd` (True when it is the damage of his lewd attack, which came first as `enemy_lewd_attack`) |
+| `enemy_lewd_attack` | an enemy goes for a soft or hard lewd attack on her (not looks and words) | `e.enemy`, `e.action` (`"soft_lewd_attack"` or `"hard_lewd_attack"`), `e.down` (True while she is down) |
+| `enemies_made` | a new expedition's fights got their enemies (one event per room) | `e.enemies` (a list: change it in place to change the room's enemies), `e.room`, `e.location` (`"landingbay"`...), `e.encounter` (the room's event), `e.config` (its encounter settings) |
 
 The kit only touches the game's code for the events some mod listens to: with no mod listening to `new_day`, `Game.change_day` stays the game's own.
 

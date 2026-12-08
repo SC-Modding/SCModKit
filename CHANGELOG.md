@@ -1,10 +1,11 @@
 # Changelog
 
-## 1.1.0 (2026-12-08, release)
-For modders: SC Mod Studio 0.8.0's live link to the game. Also two fixes from players' reports.
+## 1.1.5 (2026-12-08, release)
+For modders: SC Mod Studio 0.8.0's live link to the game, and pieces for mods that change fights (new enemy types,
+attack skills, perks of your own, her outfit stage). Also two fixes from players' reports.
 
-**Downloads:** `SCModKit-1.1.0.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
-`SCModKit-1.1.0-modder.zip` for modders (this repo with SC Mod Studio 0.8.0 ready to run in `tools/SCModStudio/app`).
+**Downloads:** `SCModKit-1.1.5.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.1.5-modder.zip` for modders (this repo with SC Mod Studio 0.8.0 ready to run in `tools/SCModStudio/app`).
 The modder download is for making mods: unzip it into a folder of its own, never into the game.
 
 **Updating from 1.0.0 or 1.0.1:** unzip over it. Nothing needs deleting, and your settings and saves are kept.
@@ -20,6 +21,14 @@ The modder download is for making mods: unzip it into a folder of its own, never
   applied: ..." with the reason). `scmk.json` and `mod.json` with mistakes don't go until you fix them. Only the game
   Try it started listens: never a game started from its exe, nor a player's.
 - Try it while the linked game runs only saves: the game gets it from the link, no second game starts.
+- Fights, for code mods ([Fights](docs/code/API.md#fights-since-11)): your own enemy type made from one of the game's
+  (its cards, sex events and sounds, your name, numbers and lines), joining a new expedition's fights by chance;
+  skills that are real attacks (with a cut-in if you give one, costing more as her arousal grows as the game's attacks
+  do); perks of your own on a tab of your own on the skill page, bought the game's way (a save keeps them only while
+  their mod is there); her outfit stage; a status's stat changed while it lasts, with a number on its icon; five events (`hero_hit`,
+  `hero_skill`, `enemy_hit`, `enemy_lewd_attack`, `enemies_made`). A save with a mod's enemies or statuses loads without that mod.
+- `examples/CorruptedVoidsmen`: an enemy type of your own made from the bandit, joining the fights in the Landing Bay
+  and Sump City after a story beat (with SC Armour, a mod of its own). The idea is V.'s.
 
 **For players**
 - A mod that needs another one that is installed at the right version but switched itself off now says so ("needs SC
@@ -43,7 +52,14 @@ The modder download is for making mods: unzip it into a folder of its own, never
 - SC Mod Studio's test archives end in `.fixture` (`tools/SCModStudio/core/tests/fixtures`), and the kit's tests check
   that no file in the repo ends in `.rpa` or `.rpi`.
 - SC Mod Studio 0.8.0: `studio_core::live` (snapshots, changes, the push, the watch), Try it links the game.
-- Tests: 432 (kit); SC Mod Studio's core, sidecar, window (90) and `--selftest` ("live link").
+- The fight pieces: `scmk_56_battle.rpy` (the five events, set up only when a mod listens), `scmk_72_enemytype.rpy`
+  (`MOD.enemy_type`, `MOD.game_text`), `scmk_59_skill.rpy` (`attack=`, the label `scmk_skill_attack`),
+  `scmk_73_perks.rpy` (`MOD.perk`, `MOD.perk_set`: the tab sets the skill page's own `selected_perk_set`),
+  `scmk_74_sprite.rpy` (`MOD.sprite_stage`), `scmk.status.set_stat`. The game's names they use are in
+  `scmk_10_gamemap.rpy`. A save from a mod that is gone also loses its statuses on enemies waiting in an expedition's
+  rooms, and its perks (a mod only switched off keeps hers). `MOD.skill(..., include_arousal=)`. A swap with `when`
+  remembers only the reads its watch couldn't see coming, so a prefix swap's record stays small.
+- Tests: 466 (kit), 6 (`examples/CorruptedVoidsmen`); SC Mod Studio's core, sidecar, window (90) and `--selftest` ("live link").
 
 ## 1.0.1 (2026-12-08, release)
 Two fixes from the first players' reports.

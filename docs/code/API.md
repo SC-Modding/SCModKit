@@ -147,6 +147,44 @@ MYMOD.skill("mymod_calming_word", menu="willpower", cost=30, cost_type="willpowe
 
 The example `examples/CalmingWord` has a skill with a cut-in and a condition, a status with its own icon and `every_turn`, and `scmk.stats` and `scmk.status` around them.
 
+## Fights (since 1.1)
+
+Pieces for mods that change how fights go. Each one leaves the game as it is until a mod uses it.
+
+**Events.** `hero_hit` (her attack: `e.kind`, `e.skill`, `e.damage`, `e.raw` before his defence), `hero_skill` (a skill she used), `enemy_hit` (his hit on her: `e.damage`, `e.raw` before her defence), `enemy_lewd_attack` (an enemy going for a soft or hard lewd attack) and `enemies_made` (a new expedition's enemies, a list you may change). See [Events](EVENTS.md).
+
+**Your own enemy type**, made from one of the game's: the game's cards, sex events and sounds of the `like` type, your name, numbers and lines.
+
+```python
+VOID = MYMOD.enemy_type("mymod_voidsman", like="bandit", name={"en": "Voidsman", "ru": "..."},
+                        stats={ENDURANCE: 600}, config={"experience": 150},
+                        lines={"hit": {"en": ["Void take you!"], "ru": ["..."]}},
+                        appears={"landingbay": 0.25}, when=lambda: store.mymod_story_done)
+```
+
+- `appears`: in a new expedition at those places, each ordinary enemy (not an elite or a boss) is one of yours with that chance, while `when()` says yes. Or put `VOID` (the game's enemy config) in your own fights.
+- Lines you leave out are the like type's. A save with your enemies loads without your mod: they come back as the like type. `examples/CorruptedVoidsmen` has a whole one.
+
+**A skill that is an attack**: `MYMOD.skill(..., target="enemy", attack={"kind": "heavy", "multiplier": 0.4})`. The game makes her attack as for its own heavy (light, mass) attacks, with your multiplier on the damage, then calls `run(e)` with `e.resolution` (`.hit`, `.damage`). The hits fire `hero_hit` with your skill's key. Its cut-in shows first, and its cost grows with her arousal as the game's attacks do (`include_arousal=False` to stop that).
+
+**Perks and a tab of your own on the skill page.**
+
+```python
+B1 = MYMOD.perk("mymod_breaker_1", "defence_stance", {"_mymod_breaker": 1}, 300, title=TITLE, help=HELP)
+B2 = MYMOD.perk("mymod_breaker_2", "defence_stance_1", {"_mymod_breaker": 1}, 450, title=TITLE, help=HELP,
+                required=[B1])
+MYMOD.perk_set("mymod_armour", "images/interface/church/perks/holy.png", {"en": "Armour", ...}, [B1, B2])
+rank = hero.get_perk_value("_mymod_breaker")      # 0, 1 or 2
+```
+
+The perks are the game's own: bought on the skill page as the game's are, kept in the save, their stats added to her. Your tab is a diamond under the game's six and shows your set in the game's own panel. `title` is a perk's name, `help` its card's text (effect lines after `\n\n• `). Ranks (each perk requiring the one before) get I, II, III. The game raises every perk's price a little for each one she has, yours included.
+
+**Her outfit stage**: `MYMOD.sprite_stage(fn)`, `fn(stage)` returns 25, 50, 75, 100 or None (no say). It changes the stage everywhere the game reads it: her battle pictures, her suit, the stats menu, the scenes that follow it.
+
+**A status's stat while it lasts**: `scmk.status.set_stat(enemy, "mymod_armour", PERK_STAT_DEFENCE_MODIFIER, 0.1, number=12)` changes it on that enemy only and shows 12 on its icon.
+
+**Game texts for what you made**: `MYMOD.game_text("perks.mymod_x_text", {"en": ..., "ru": ...})` answers one of the game's text keys it has no text for.
+
 ## Scenes
 
 ```python
@@ -312,7 +350,7 @@ def mymod_after_orgasm(e):
 MYMOD.on("orgasm", mymod_after_orgasm)
 ```
 
-`game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `orgasm`, `label`, a battle's `turn_start`, `turn_end`, `lewd_shown`, `cum_shown`, `sex_start`, `sex_end`, and your own (`scmk.emit("MyMod.thing", ...)`). See [Events](EVENTS.md).
+`game_start`, `game_load`, `map`, `new_day`, `battle_start`, `battle_end`, `status_gained`, `orgasm`, `label`, a battle's `turn_start`, `turn_end`, `lewd_shown`, `cum_shown`, `sex_start`, `sex_end`, the fights' `hero_hit`, `hero_skill`, `enemy_hit`, `enemy_lewd_attack`, `enemies_made`, and your own (`scmk.emit("MyMod.thing", ...)`). See [Events](EVENTS.md).
 
 - Read your settings inside the handler (`MYMOD.get(...)`) each time, so a slider applies at once.
 - Your own events are how mods talk to each other: `scmk.emit("MyMod.boss_beaten", boss=enemy)` in yours, `OTHER.on("MyMod.boss_beaten", fn)` in theirs.

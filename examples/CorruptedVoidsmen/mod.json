@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "CorruptedVoidsmen",
+  "name": "Corrupted Voidsmen",
+  "version": "0.1.0",
+  "author": "SC Mod Kit example (the idea: V.)",
+  "game": ">=0.15",
+  "needs": {
+    "SCModKit": ">=1.1.5",
+    "SCArmour": ">=0.1.0"
+  }
+}

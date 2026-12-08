@@ -24,6 +24,8 @@ init -900 python:
             "modifications": "the SC Mod Kit button in Modifications",
             "lewd_animation": "the lewd_shown and cum_shown events (the game's close-up)",
             "battle_animation": "a mod skill's cut-in (MOD.skill cutin=)",
+            "perk_upgrade_menu": "MOD.perk_set: the tab on the skill page",
+            "diamond_button": "MOD.perk_set: the tab's diamond",
         },
         # the game's labels: renpy.has_label
         "label": {
@@ -33,6 +35,8 @@ init -900 python:
             "main_event.before_hero_action": "the turn_start event",
             "main_event.end_turn": "the turn_end event",
             "send_system_message": "a mod skill's lines in the battle chat (e.message)",
+            "battle_hero_turn.hit": "MOD.skill attack=: each hit",
+            "hero_walk": "MOD.skill attack=: back after the attack",
             "prepare_down_event": "MOD.scene: back to the fight at its end",
             "event_core.scene": "MOD.scene: shows the scene",
             "location_core.check_scene_availability": "MOD.scene",
@@ -58,6 +62,23 @@ init -900 python:
             "mod_support.description": "mod descriptions in the player's language in Modifications",
             "EventManager.configure_event_scene": "the sex_start event",
             "EventManager.clean_scene_setup": "the sex_end event",
+            "resolve_hero_attack": "the hero_hit event",
+            "resolve_secondary_damage": "the hero_hit event (kind secondary)",
+            "apply_enemy_attack_damage": "the enemy_hit event",
+            "EventManager.clean_action": "the hero_skill event",
+            "EventManager.clean": "the hero_skill event (none from a reset)",
+            "resolve_enemy_lewd_action": "the enemy_lewd_attack event",
+            "prepare_level_room_encounter": "the enemies_made event",
+            "Enemy.get_portrait_image": "MOD.enemy_type: the like type's cards",
+            "get_enemy": "MOD.enemy_type: its enemies (appears=, and a save without its mod)",
+            "get_fight_generation_values": "MOD.enemy_type appears=: the level's difficulty and heresy",
+            "AttackSpec": "MOD.skill attack=",
+            "Perk": "MOD.perk",
+            "GeneratedPerkTree": "MOD.perk_set",
+            "make_selected_diamond_image": "MOD.perk_set: the tab picked",
+            "SpriteInterface.get_corruption_sprite_stage": "MOD.sprite_stage",
+            "Status.abbreviation": "scmk.status.set_stat number=",
+            "begin_battle_action": "MOD.skill attack=",
             "Status": "MOD.status (mods' own statuses)",
             "StatusInterface.check_status": "a mod status's every_turn",
             "Translate.get_value": "mods' status and skill texts",
@@ -100,6 +121,9 @@ init -900 python:
             "REPLICA_SEX_REACTION_KEY": "MOD.scene: the chat",
             "REPLICA_HARASSMENT_REACTION_KEY": "MOD.scene: the chat",
             "TAGS_SEXUAL": "MOD.scene: the chat",
+            "PERK_STAT_DEFENCE_MODIFIER": "the hero_hit and enemy_hit events' raw damage",
+            "EVENT_SOURCE_BATTLE": "the hero_skill event (fights only)",
+            "EVENT_SOURCE_DOWN": "the hero_skill event (fights only)",
         },
         # values that only exist in a running game: listed, not checked at start
         "runtime": {
@@ -177,6 +201,37 @@ init -900 python:
 
     # scmk.stats: when the game renames one of the heroine's or the enemies' numbers, add
     # "the name mods use": ("the game's new name", ...) here, and mods keep working
+    SCMK_FIGHT_HIT = "resolve_hero_attack"             # (hero, enemy, values, intent, ...) -> HitResolution
+    SCMK_FIGHT_SECONDARY = "resolve_secondary_damage"  # (enemy, damage, ...) -> (enemy hit, damage after defence)
+    SCMK_FIGHT_ENEMY_HIT = "apply_enemy_attack_damage"  # (hero, enemy, difficulty, stamina_multiplier) -> (damage, crit)
+    SCMK_FIGHT_SKILL_DONE = "clean_action"             # EventManager: self.skill is the skill just used
+    SCMK_FIGHT_BEGIN = "begin_battle_action"           # (event_manager, skill=...): a skill's action begins
+    SCMK_FIGHT_RESET = "clean"                      # EventManager.clean(): a scene's or fight's reset (calls clean_action)
+    SCMK_FIGHT_SOURCES = ("EVENT_SOURCE_BATTLE", "EVENT_SOURCE_DOWN")   # event_manager.source in a fight
+    SCMK_FIGHT_LEWD = "resolve_enemy_lewd_action"      # -> (desire, action, label)
+    SCMK_FIGHT_LEWD_ACTIONS = ("soft_lewd_attack", "hard_lewd_attack")
+    SCMK_FIGHT_PREPARE = "prepare_level_room_encounter"   # (game, room, config, ...): fills room.prepared_enemies
+    SCMK_FIGHT_DEF_STAT = "PERK_STAT_DEFENCE_MODIFIER"
+    SCMK_ET_ENEMY_CLASS = "Enemy"                      # its get_portrait_image: images/interface/enemy_list/<type>_<card>/
+    SCMK_ET_MAKE = "get_enemy"                         # (location, config, difficulty_modifier, heresy_modifier) -> Enemy
+    SCMK_ET_CARDS = "/enemy_list/"
+    SCMK_ET_REGULAR = "regular"                        # ENEMY_RARITY_REGULAR: the enemies a mod's type may stand in for
+    SCMK_ET_TYPE_TEXT = "ui.enemies.type_{}"
+    SCMK_ET_TOOLTIP_TEXT = "ui.enemies.{}_tooltip"
+    SCMK_ET_TABLES = ("ENEMY_FAMILY_PRESSURE", "ENEMY_PASSIVES_BY_TYPE", "BATTLE_ENEMY_ATTACK_SFX_KEYS",
+                      "SPEECH_PERSONALITIES", "SPEECH_SIGNATURES")   # the game's dicts by enemy type
+    SCMK_ET_ENCOUNTERS_SUFFIX = "_LEVEL_ENCOUNTERS"    # LANDINGBAY_LEVEL_ENCOUNTERS...: wave_rules recipes by type
+    SCMK_SPRITE_CLASS = "SpriteInterface"              # the heroine's pictures (models/sprite.rpy)
+    SCMK_SPRITE_STAGE = "get_corruption_sprite_stage"  # her outfit stage from her corruption: 25, 50, 75, 100
+    SCMK_SPRITE_STAGE_VALUES = (25, 50, 75, 100)
+    SCMK_PERK_CLASS = "Perk"                        # Perk(key, icon, stats, required=[keys], price=n)
+    SCMK_PERK_TREE = "GeneratedPerkTree"               # (perks, layout=, rank_labels=): the skill page's panel shows it
+    SCMK_PERK_MENU = "perk_upgrade_menu"               # the skill page (zorder 10)
+    SCMK_PERK_MENU_VARS = ("selected_perk_set", "selected_perk_label")   # its screen variables: what its panel shows
+    SCMK_PERK_TITLE = "perks.{}_description"           # a perk's name (the game's key)
+    SCMK_PERK_HELP = "perks.{}_text"                   # its card's text, "\n\n• " before the effect lines
+    SCMK_PERK_SET_LABEL = "ui.perk_upgrade.scmk_{}"    # a mod set's title, over the panel
+    SCMK_PERK_TAB_POS = (20, 640)                      # the first mod tab, under the game's six diamonds
     SCMK_STAT_ALIASES = {}
 
     SCMK_GAME_MISSING = []          # [(kind, name, what stops working)], filled when the game starts
