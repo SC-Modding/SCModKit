@@ -160,7 +160,9 @@ init 9997 python:
 
 ## 6. Try it
 Copy `MyDownRig` into the game's `mods` folder. In Modifications tick SC Mod Kit, SC Motion, Battle Motion and My Down
-Rig, Apply and Restart.
+Rig, Apply and Restart. Or open `MyDownRig` in SC Mod Studio and use **Try it in the game**: the game then stays
+linked, and a rig file you save shows in it at once, in a fight or the gallery
+([The live link](../nocode/MOD_STUDIO.md#the-live-link-since-080-sc-mod-kit-11)).
 
 SC Motion's page (Modifications, SC Motion, Options) has a new switch under New motion, on at first:
 

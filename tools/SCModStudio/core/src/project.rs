@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::live::{self, Link};
 use crate::profiles::{inside_game, Profile};
 use crate::sidecar::{Sidecar, SidecarError};
 
@@ -117,6 +118,15 @@ pub fn save(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project) -> Result<V
     Ok(p.errors.clone())
 }
 
+/// The first mistake of the mod as saved in `folder` (the live link's check before scmk.json or mod.json go to the
+/// game): None when it has none; a file that can't be read at all (broken JSON) is a mistake too.
+pub fn first_mistake(sc: &mut Sidecar, folder: &Path) -> Option<String> {
+    match open(sc, folder) {
+        Ok(p) => p.errors.into_iter().next(),
+        Err(e) => Some(e.message),
+    }
+}
+
 /// Checks the mod as it is being edited, without saving it (its mistakes, also kept in the project).
 pub fn check(sc: &mut Sidecar, p: &mut Project) -> Result<Vec<String>, StudioError> {
     let r = sc.call("mod.check", json!({"folder": p.folder, "info": p.info, "data": p.data}), TIMEOUT)?;
@@ -146,7 +156,11 @@ pub fn edit(sc: &mut Sidecar, p: &mut Project, method: &str, mut params: Value, 
 /// Try it in the game: saves, refuses a mod with mistakes (the game would keep it off), copies it into the game's
 /// mods folder and switches it on (the Mod Maker's install: the only thing the Studio puts in a game folder, and
 /// never the game's own files), then starts the game with `start(exe, folder)`. What happened, in words.
-pub fn try_in_game(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project, profile_id: &str,
+///
+/// With a `link` (1.1, the live link): a game already running on that link gets nothing new from Try it (the link
+/// sends what was just saved): "applied to the running game", no second game. Otherwise `link.json` is written before
+/// the game starts, so the kit in it listens.
+pub fn try_in_game(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project, profile_id: &str, link: Option<&Link>,
                    start: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<String>, StudioError> {
     let game = profiles
         .iter()
@@ -159,7 +173,25 @@ pub fn try_in_game(sc: &mut Sidecar, profiles: &[Profile], p: &mut Project, prof
             message: format!("Saved, but it has mistakes: the game would keep it off. Fix them first:\n{}", errors.join("\n")),
         });
     }
+    if let Some(link) = link {
+        let now = live::now();
+        let state = live::read_state(&game.folder).filter(|s| s.token == link.token);
+        if state.as_ref().is_some_and(|s| live::alive(s, now)) {
+            return Ok(vec!["applied to the running game".into()]);
+        }
+        // the game of this link is still starting (its link.json written lately, no heartbeat ever): no second one
+        let starting = state.is_none()
+            && live::read_link(&game.folder)
+                .is_some_and(|l| l.token == link.token && now - (l.written as f64) < live::FIRST);
+        if starting {
+            return Ok(vec!["the game is starting: it gets what you saved".into()]);
+        }
+    }
     let r = sc.call("mod.install", json!({"folder": p.folder, "game": game.folder}), LONG_IDLE)?;
+    if let Some(link) = link {
+        live::write_link(&game.folder, link)
+            .map_err(|e| StudioError { message: format!("the game couldn't be linked: {}", e) })?;
+    }
     start(&game.exe, &game.folder).map_err(|e| StudioError { message: format!("the game couldn't start: {}", e) })?;
     Ok(strings(&r["said"]))
 }

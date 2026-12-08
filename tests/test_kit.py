@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 import textwrap
+import time
 import types
 import zipfile
 import unittest
@@ -101,7 +102,7 @@ def make_renpy(tmp, files=None):
         label_callbacks=[], label_overrides={}, basedir=tmp, gamedir=os.path.join(tmp, "game"),
         file_open_callback=None, version="0.15", developer=False, exception_handler=None, has_autosave=False,
         autosave_slots=10, image_cache_size_mb=400, predict_statements=32, save=True,
-        save_json_callbacks=[], screen_width=1920, screen_height=1080)
+        save_json_callbacks=[], screen_width=1920, screen_height=1080, python_exit_callbacks=[])
     store = types.SimpleNamespace(persistent=Persistent(), NOT_FOUND_TRANSLATE="Translation not found",
                                   main_menu=True, _in_replay=None)
 
@@ -122,6 +123,8 @@ def make_renpy(tmp, files=None):
                                    preferences=types.SimpleNamespace(gl_framerate=None, gl_powersave="auto")),
     )
     renpy.renpy = renpy
+    renpy.session = {}              # Ren'Py's: kept through a reload of the scripts
+    renpy._files = files            # the tests' file table (a test changes a file in it, as a modder saving one)
     renpy.display = types.SimpleNamespace(im=make_fake_im())
     return renpy, config, store
 
@@ -353,6 +356,20 @@ class Registration(unittest.TestCase):
             self.assertNotRegex(w, r"store\.|Traceback|\w+\.\w+\(")
         self.assertTrue(k["scmk"].has_mod("other mod"))
         self.assertFalse(k["scmk"].has_mod("Other Mod", ">=2"))
+
+    def test_need_on_a_mod_that_is_off(self):
+        # 1.1 (a player's report): Battle Motion said it needed SC Motion 0.3.1 when SC Motion 0.3.1 was there but had
+        # switched itself off (old Gallery Motion files): the warning says that, and points to the other's notice
+        k = load_kit()
+        b = k["scmk"].register("B", version="0.3.1")
+        b.enabled = False
+        a = k["scmk"].register("A", version="1.0", needs={"B": ">=0.2.4"})
+        self.assertEqual(a.warnings, [k["scmk_t"]("w_needs_off", other="B")])
+        self.assertIn("switched itself off", a.warnings[0])
+        c = k["scmk"].register("C", version="1.0", needs={"B": ">=0.4"})       # too old as well: the usual warning
+        self.assertEqual(c.warnings, [k["scmk_t"]("w_needs", other="B", spec=">=0.4")])
+        d = k["scmk"].register("D", version="1.0", needs={"Gone": ">=1.0"})    # not there: the usual warning
+        self.assertEqual(d.warnings, [k["scmk_t"]("w_needs", other="Gone", spec=">=1.0")])
 
     def test_bad_id(self):
         k = load_kit()
@@ -6403,6 +6420,61 @@ class RigScene(unittest.TestCase):
         self.assertEqual(fn("NoSuchMod", s.path, 0, "body.png", "game body"), "game body")
         self.assertEqual(fn(m.id, s.path, 99, "body.png", "game body"), "game body")
 
+    # ---- reloaded in place (1.1, the live link) ---------------------------------------------------------------------
+    def test_reload_swaps_in_place(self):
+        k, m, s = self.ready()
+        w = s.wrap(0, "game body", "body.png")
+        before, old_rig = w.fn(0, 0)[0], s.rig
+        self.assertIsInstance(before, k["SCMKRigLayer"])
+        self.assertEqual(s._gen, 0)
+        moved = dict(self.SKIN, skin={"root": [200, 100, 40], "hand": [350, 100, 30]})      # a circle changed
+        k["renpy"]._files["rig/skin.json"] = json.dumps(moved).encode("utf-8")
+        self.assertIsNone(s.reload())
+        self.assertEqual(s._gen, 1)
+        self.assertIsNot(s.rig, old_rig)
+        self.assertNotEqual(s.rig.skin, old_rig.skin)
+        self.assertIs(s, k["_SCMK_RS_SCENES"][(m.id, s.path)])            # the same object: what holds it keeps it
+        after = w.fn(0, 0)[0]
+        self.assertIsInstance(after, k["SCMKRigLayer"])
+        self.assertIsNot(after, before)                                    # the frame's kept layer made again
+        self.assertIs(w.fn(0, 0)[0], after)                                # and kept from then on
+
+    def test_reload_broken_keeps_the_last_good(self):
+        k, m, s = self.ready()
+        w = s.wrap(0, "game body", "body.png")
+        before = w.fn(0, 0)[0]
+        rig, layers = s.rig, s.layers
+        k["renpy"]._files["rig/skin.json"] = b"{not json"
+        why = s.reload()
+        self.assertIn("rig/skin.json", why)
+        self.assertIn("not valid JSON", why)
+        self.assertIs(s.rig, rig)
+        self.assertIs(s.layers, layers)
+        self.assertEqual(s._gen, 0)
+        self.assertIs(w.fn(0, 0)[0], before)                               # still drawn as before
+        self.assertIn("not reloaded", self.log(k))
+
+    def test_reload_with_other_layers_asks_for_the_scripts(self):
+        # review of 1.1, Important 7: the game's pictures are bound to the scene's layers by place: layers added,
+        # taken out or moved (or other "images"/"files") aren't swapped in, the scene says the scripts must reload
+        k, m, s = self.ready()
+        w = s.wrap(0, "game body", "body.png")
+        before = w.fn(0, 0)[0]
+        fewer = self.scene(lambda d: d["layers"].pop(1))
+        k["renpy"]._files["rig/scene.json"] = json.dumps(fewer).encode("utf-8")
+        self.assertEqual(s.reload(), k["SCMK_RS_LAYERS_CHANGED"])
+        self.assertEqual(s._gen, 0)
+        self.assertIs(w.fn(0, 0)[0], before)
+
+    def test_read_files_lists_what_the_scene_reads(self):
+        sc = self.scene(lambda d: d["pictures"].update({"f": {"frames": "img/x/f{:02d}.webp", "count": 3, "at": [0, 0]},
+                                                        "big": {"file": "img/X/Big.webp"}}))
+        k, m, s = self.load_scene(scene=sc, extra={"img/X/Big.webp": b""})
+        self.assertLessEqual({"rig/scene.json", "rig/skeleton.json", "rig/skin.json", "images/scenes/x/body.png",
+                              "img/x/his.webp", "img/x/clip.webp", "rig/fold.png", "img/x/static.webp",
+                              "img/x/f00.webp", "img/x/f02.webp", "img/x/big.webp"}, s.read_files())
+        self.assertTrue(all(p == p.lower() for p in s.read_files()))
+
     def test_layer_polls_while_ready(self):
         # 0.9.17's review, minor: a layer drawn while the scene's phase is off asked for no redraw and stayed the game's
         # picture for the whole interaction even when "shows" turned true a frame later; while the rig may draw here
@@ -7614,6 +7686,431 @@ class NewScene(unittest.TestCase):
         store.current_scene = types.SimpleNamespace()                  # a game scene: nothing
         after()
         self.assertEqual(len(requested), 1)
+
+
+class Live(unittest.TestCase):
+    """1.1: SC Mod Studio's live link. The game's folder is the test's temp folder (config.basedir)."""
+
+    def link(self, k, age, token="t1", mod="MyMod"):
+        d = os.path.join(k["_tmp"], "scmk_live")
+        os.makedirs(d, exist_ok=True)
+        _write(os.path.join(d, "link.json"), json.dumps(
+            {"token": token, "mod": mod, "written": time.time() - age, "studio_pid": 1}).encode("utf-8"))
+        return d
+
+    def note(self, d, n, token="t1", files=(), removed=(), mod="MyMod"):
+        _write(os.path.join(d, "push-{}.json".format(n)), json.dumps(
+            {"token": token, "n": n, "mod": mod, "files": list(files), "removed": list(removed)}).encode("utf-8"))
+
+    def answer(self, d, n):
+        p = os.path.join(d, "done-{}.json".format(n))
+        return json.loads(_read(p, "utf-8")) if os.path.isfile(p) else None
+
+    class Scene(object):
+        # a loaded rig scene, as the live link sees one
+        def __init__(self, calls, mod_folder="MyMod", folder="rigs/x/", files=(), why=None):
+            self.mod = types.SimpleNamespace(folder=mod_folder, id=mod_folder)
+            self.folder, self._files, self.why, self.calls = folder, set(files), why, calls
+
+        def read_files(self):
+            return set(self._files)
+
+        def reload(self):
+            self.calls.append("scene " + self.folder)
+            return self.why
+
+    def linked(self, scenes=()):
+        # a game linked to the Studio, Ren'Py's reload and image cache stood in
+        k = load_kit()
+        d = self.link(k, 5)
+        k["_scmk_live_start"]()
+        calls, renpy = [], k["renpy"]
+        renpy.reload_script = lambda: calls.append("reload")
+        renpy.flush_cache_file = lambda fn: calls.append("flush " + fn)
+        renpy.restart_interaction = lambda: calls.append("restart")
+        for s in scenes:
+            k["_SCMK_RS_SCENES"][(s.mod.id, s.folder + "scene.json")] = s
+        return k, d, calls
+
+    def reboot(self, k):
+        # what Ren'Py's reload does to the link: the kit starts again, renpy.session kept
+        k["SCMK_LIVE"]["on"] = False
+        k["SCMK_TICKS"][:] = [t for t in k["SCMK_TICKS"] if t[0] not in (k["_scmk_live_heartbeat"], k["_scmk_live_tick"])]
+        self.assertTrue(k["_scmk_live_start"]())
+
+    def test_live_rig_file_reloads_its_scene(self):
+        calls = []
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls)
+        self.assertIn(k["_scmk_live_tick"], [t[0] for t in k["SCMK_TICKS"]])
+        self.assertEqual([t[1] for t in k["SCMK_TICKS"] if t[0] is k["_scmk_live_tick"]], [0.5])
+        self.note(d, 1, files=["rigs/x/skin.json"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("scene rigs/x/"), 1)
+        self.assertNotIn("reload", calls)
+        a = self.answer(d, 1)
+        self.assertEqual((a["token"], a["n"], a["state"]), ("t1", 1, "applied"))
+        self.assertEqual(a["files"], {"rigs/x/skin.json": "rig"})
+        self.assertIn(k["scmk_t"]("live_applied_rig", file="rigs/x/skin.json"), a["said"])
+        self.assertEqual((k["SCMK_LIVE"]["seq"], k["renpy"].session["_scmk_live_seq"]), (1, 1))
+        k["_scmk_live_tick"]()                                             # read once
+        self.assertEqual(calls.count("scene rigs/x/"), 1)
+
+    def test_live_picture_is_flushed(self):
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls)
+        self.note(d, 1, files=["img/y/a.webp"])
+        k["_scmk_live_tick"]()
+        self.assertIn("flush img/y/a.webp", calls)
+        self.assertIn("restart", calls)
+        self.assertEqual(self.answer(d, 1)["files"], {"img/y/a.webp": "picture"})
+        self.assertEqual(self.answer(d, 1)["state"], "applied")
+        self.assertNotIn("scene rigs/x/", calls)
+
+    def test_live_picture_a_scene_reads_reloads_it(self):
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls, files=["img/x/his.webp"])
+        self.note(d, 1, files=["img/x/his.webp"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("scene rigs/x/"), 1)
+        self.assertIn("flush img/x/his.webp", calls)                       # its old picture not kept either
+        self.assertEqual(self.answer(d, 1)["files"], {"img/x/his.webp": "rig"})
+
+    def test_live_other_file_reloads_the_scripts(self):
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls)
+        self.note(d, 1, files=["scmk.json", "rigs/x/skin.json"])
+        k["store"].main_menu = False
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("reload"), 1)
+        self.assertLess(calls.index("scene rigs/x/"), calls.index("reload"))   # the rig first, then the reload
+        self.assertIsNone(self.answer(d, 1))                               # answered after the reload
+        self.assertIn("_scmk_live_pending", k["renpy"].session)
+        self.assertEqual(self.state(d)["where"], "reloading")              # the Studio waits longer meanwhile
+        self.assertEqual(self.state(d)["seq"], 1)
+        k["_scmk_live_tick"]()            # no reload happened: still owed, asked again; no answer before it
+        self.assertEqual(calls.count("reload"), 2)
+        self.assertIsNone(self.answer(d, 1))
+        self.reboot(k)
+        k["_scmk_live_tick"]()
+        a = self.answer(d, 1)
+        self.assertEqual(a["state"], "applied")
+        self.assertEqual(a["files"], {"scmk.json": "reload", "rigs/x/skin.json": "rig"})
+        self.assertIn(k["scmk_t"]("live_reloaded"), a["said"])
+        self.assertNotIn("_scmk_live_pending", k["renpy"].session)
+        self.assertEqual(calls.count("reload"), 2)                         # none after it
+
+    def test_live_reload_waits_in_a_replay(self):
+        k, d, calls = self.linked()
+        store = k["store"]
+        store.main_menu, store._in_replay = False, "gallery_replay"
+        self.note(d, 1, files=["scmk.json"])
+        k["_scmk_live_tick"]()
+        self.assertNotIn("reload", calls)
+        a = self.answer(d, 1)
+        self.assertEqual(a["state"], "waiting")
+        self.assertIn(k["scmk_t"]("live_waiting_gallery"), a["said"])
+        k["_scmk_live_tick"]()                                             # still in the gallery
+        self.assertNotIn("reload", calls)
+        store._in_replay = None                                            # left it
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("reload"), 1)
+        self.reboot(k)
+        k["_scmk_live_tick"]()
+        a = self.answer(d, 1)
+        self.assertEqual(a["state"], "applied")
+        self.assertIn(k["scmk_t"]("live_reloaded"), a["said"])
+        self.assertNotIn(k["scmk_t"]("live_waiting_gallery"), a["said"])
+
+    def test_live_new_rig_folder_reloads(self):
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls)
+        self.note(d, 1, files=["rigs/new/scene.json"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("reload"), 1)
+        self.assertNotIn("scene rigs/x/", calls)
+
+    def test_live_broken_rig_says_why(self):
+        k, d, calls = self.linked()
+        why = "rigs/x/skin.json is not valid JSON: Expecting value"
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls, why=why)
+        self.note(d, 1, files=["rigs/x/skin.json"])
+        k["_scmk_live_tick"]()
+        a = self.answer(d, 1)
+        self.assertEqual(a["state"], "failed")
+        self.assertEqual(a["files"], {"rigs/x/skin.json": "failed"})
+        self.assertTrue(any(why in line for line in a["said"]))
+        self.assertNotIn("reload", calls)
+
+    def test_live_match_ignores_case(self):
+        # Review Focus 3: the Studio's folder and the kit's names in another case, on Windows
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls, files=["img/x/his.webp"])
+        self.note(d, 1, files=["Rigs/X/Skin.json", "IMG/x/His.WEBP"], mod="mymod")
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("scene rigs/x/"), 1)
+        self.assertEqual(self.answer(d, 1)["files"], {"Rigs/X/Skin.json": "rig", "IMG/x/His.WEBP": "rig"})
+
+    def test_live_only_the_linked_mods_scenes(self):
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("Other", "rigs/x/scene.json")] = self.Scene(calls, mod_folder="Other")
+        self.note(d, 1, files=["rigs/x/skin.json"])
+        k["_scmk_live_tick"]()
+        self.assertNotIn("scene rigs/x/", calls)
+        self.assertEqual(calls.count("reload"), 1)                         # not a scene of the linked mod
+        self.assertEqual(k["renpy"].session["_scmk_live_pending"]["answers"][0]["files"],
+                         {"rigs/x/skin.json": "reload"})
+
+    def test_live_a_rig_another_mod_loads_from_the_linked_mods_files(self):
+        # tutorial 10: SC Motion loads the rig scene a mod adds (scm_rig_add), from that mod's own files (under
+        # assets/<its id>/): a file of it reloads that scene, though the scene is SC Motion's
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("SCMotion", "assets/MyMod/rigs/down/scene.json")] = self.Scene(
+            calls, mod_folder="SCMotion", folder="assets/MyMod/rigs/down/")
+        self.note(d, 1, files=["assets/MyMod/rigs/down/skin.json"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("scene assets/MyMod/rigs/down/"), 1)
+        self.assertEqual(self.answer(d, 1)["files"], {"assets/MyMod/rigs/down/skin.json": "rig"})
+
+    def test_live_notes_wait_for_the_reload(self):
+        # Review Focus 4: a note saved while a reload is on its way is applied after it, never skipped
+        k, d, calls = self.linked()
+        k["SCMK_LIVE"]["seq"] = k["renpy"].session["_scmk_live_seq"] = 2
+        k["store"].main_menu = False
+        self.note(d, 3, files=["scmk.json"])
+        self.note(d, 4, files=["img/y/a.webp"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("reload"), 1)
+        self.assertEqual(k["SCMK_LIVE"]["seq"], 3)
+        self.assertNotIn("flush img/y/a.webp", calls)
+        self.reboot(k)
+        self.assertEqual(k["SCMK_LIVE"]["seq"], 3)
+        k["_scmk_live_tick"]()
+        self.assertEqual(self.answer(d, 3)["state"], "applied")
+        self.assertEqual(self.answer(d, 4)["files"], {"img/y/a.webp": "picture"})
+        self.assertEqual(k["SCMK_LIVE"]["seq"], 4)
+        self.assertEqual(calls.count("reload"), 1)
+
+    # ---- a reload of the scripts, safe (Task 1's findings) --------------------------------------------------------
+    def test_reload_takes_off_the_hooks_of_the_boot_before(self):
+        # Ren'Py's reload keeps its own modules: the kit's hooks there would stack, the old ones on an emptied store
+        k = load_kit()
+        target = types.SimpleNamespace(f=lambda: "game")
+        mod = k["scmk"].register("HookMod")
+        mod.wrap(target, "f", lambda original: "hooked " + original())
+        self.assertEqual(target.f(), "hooked game")
+        self.assertTrue(k["renpy"].session["_scmk_installed"])
+        k["_scmk_reload_safe"]()                                           # the next boot, before any hook
+        self.assertEqual(target.f(), "game")
+        self.assertNotIn("_scmk_installed", k["renpy"].session)
+        other = types.SimpleNamespace(f=lambda: "theirs")                  # replaced by someone else since: left
+        mod.wrap(other, "f", lambda original: "hooked " + original())
+        mine = other.f
+        other.f = lambda: "replaced"
+        k["_scmk_reload_safe"]()
+        self.assertEqual(other.f(), "replaced")
+        self.assertIsNot(other.f, mine)
+
+    def test_reload_puts_back_the_rollback_control(self):
+        # the game's save patch (0.15 on Ren'Py 8.5.3) wraps itself after a reload: Ren'Py's own one goes back first
+        k = load_kit()
+
+        def native(self):
+            return "native"
+
+        class Rollback(object):
+            rollback_control = native
+        k["renpy"].rollback = types.SimpleNamespace(Rollback=Rollback)
+        k["renpy"].session.pop("_scmk_rollback_control", None)
+        k["_scmk_reload_safe"]()                                           # the first boot: kept
+        self.assertIs(k["renpy"].session["_scmk_rollback_control"], native)
+        Rollback.rollback_control = lambda self: "the game's patch"
+        k["_scmk_reload_safe"]()                                           # a reload's boot: put back
+        self.assertIs(Rollback.rollback_control, native)
+
+    def test_tick_lets_renpys_restart_through(self):
+        k = load_kit()
+
+        def restart():
+            raise k["renpy"].game.CONTROL_EXCEPTIONS[0]("restart")
+        k["_scmk_tick_add"](restart, every=0)
+        with self.assertRaises(k["renpy"].game.CONTROL_EXCEPTIONS[0]):
+            k["_scmk_periodic"]()
+
+    def state(self, d):
+        return json.loads(_read(os.path.join(d, "state.json"), "utf-8"))
+
+    def log(self, k):
+        p = os.path.join(k["_tmp"], "mod_logs", "SCModKit.txt")
+        return _read(p, "utf-8") if os.path.isfile(p) else ""
+
+    def test_live_off_without_link(self):
+        k = load_kit()
+        ticks = list(k["SCMK_TICKS"])
+        self.assertFalse(k["_scmk_live_start"]())
+        self.assertFalse(k["SCMK_LIVE"]["on"])
+        self.assertEqual(k["SCMK_TICKS"], ticks)                     # nothing listens
+        self.assertEqual(k["config"].python_exit_callbacks, [])
+        self.assertFalse(os.path.exists(os.path.join(k["_tmp"], "scmk_live")))
+        self.assertNotIn("_scmk_live_token", k["renpy"].session)
+
+    def test_live_on_with_fresh_link(self):
+        k = load_kit()
+        d = self.link(k, 5)
+        self.assertTrue(k["_scmk_live_start"]())
+        self.assertEqual(k["SCMK_LIVE"]["token"], "t1")
+        self.assertEqual(k["SCMK_LIVE"]["folder"], "MyMod")
+        self.assertEqual(k["renpy"].session["_scmk_live_token"], "t1")
+        self.assertIn(k["_scmk_live_heartbeat"], [t[0] for t in k["SCMK_TICKS"]])
+        # review of 1.1, Important 4: no heartbeat during the game's init on a first start (the rest of the start
+        # could outlast the Studio's 5 s), the first comes with the kit's ticks
+        self.assertFalse(os.path.exists(os.path.join(d, "state.json")))
+        k["_scmk_live_heartbeat"]()
+        st = self.state(d)
+        self.assertEqual((st["token"], st["mod"], st["where"], st["seq"]), ("t1", "MyMod", "menu", 0))
+        self.assertLess(abs(st["time"] - time.time()), 5)
+        store = k["store"]
+        store.main_menu, store._in_replay = False, "gallery_replay"
+        k["_scmk_live_heartbeat"]()
+        self.assertEqual(self.state(d)["where"], "replay")
+        store._in_replay = None
+        k["_scmk_live_heartbeat"]()
+        self.assertEqual(self.state(d)["where"], "play")
+        self.assertTrue(k["_scmk_live_start"]())                     # asked again: no second heartbeat
+        self.assertEqual([t[0] for t in k["SCMK_TICKS"]].count(k["_scmk_live_heartbeat"]), 1)
+
+    def test_live_old_link_is_ignored(self):
+        # Review Focus 1: a scmk_live folder left by a crash, the game later started from its exe
+        k = load_kit()
+        d = self.link(k, 300)
+        self.assertFalse(k["_scmk_live_start"]())
+        self.assertFalse(os.path.exists(os.path.join(d, "state.json")))
+        self.assertNotIn(k["_scmk_live_heartbeat"], [t[0] for t in k["SCMK_TICKS"]])
+
+    def test_live_after_reload_keeps_listening(self):
+        # Ren'Py's reload of the scripts keeps renpy.session: the same link goes on, however old its file
+        k = load_kit()
+        d = self.link(k, 300)
+        k["renpy"].session.update({"_scmk_live_token": "t1", "_scmk_live_seq": 4})
+        self.assertTrue(k["_scmk_live_start"]())
+        self.assertEqual(k["SCMK_LIVE"]["seq"], 4)
+        self.assertEqual(self.state(d)["seq"], 4)
+        self.assertEqual(self.state(d)["where"], "reloading")              # its save isn't loaded yet
+
+    def test_live_reloading_holds_until_the_game_is_back(self):
+        # review of 1.1, Important 4: "reloading" stays while Ren'Py saves, restarts and loads (its heartbeats in
+        # between said "play", and the Studio gave up after 5 s); the tick waits meanwhile
+        k, d, calls = self.linked()
+        k["store"].main_menu = False
+
+        def restart():
+            calls.append("reload")
+            raise k["renpy"].game.CONTROL_EXCEPTIONS[0]("restart")          # Ren'Py's restart, as in the game
+        k["renpy"].reload_script = restart
+        self.note(d, 1, files=["scmk.json"])
+        with self.assertRaises(k["renpy"].game.CONTROL_EXCEPTIONS[0]):
+            k["_scmk_live_tick"]()
+        k["_scmk_live_heartbeat"]()                                        # a heartbeat while Ren'Py saves
+        self.assertEqual(self.state(d)["where"], "reloading")
+        k["_scmk_live_tick"]()                                             # no second reload meanwhile
+        self.assertEqual(calls.count("reload"), 1)
+        session = k["renpy"].session
+        session["_reload_slot"] = "_reload-1"                              # the new boot, its save not loaded yet
+        self.reboot(k)
+        self.assertEqual(self.state(d)["where"], "reloading")
+        k["_scmk_live_tick"]()
+        k["_scmk_live_heartbeat"]()
+        self.assertIsNone(self.answer(d, 1))
+        self.assertEqual(self.state(d)["where"], "reloading")
+        del session["_reload_slot"]                                        # loaded (Ren'Py removes it)
+        k["_scmk_live_tick"]()
+        k["_scmk_live_heartbeat"]()
+        self.assertEqual(self.answer(d, 1)["state"], "applied")
+        self.assertEqual(self.state(d)["where"], "play")
+
+    def test_live_another_link_ends_this_one(self):
+        # review of 1.1, Important 3: a newer link.json (another Try it) isn't this game's: it stops listening, and
+        # closing it leaves the other game's link
+        k, d, calls = self.linked()
+        self.link(k, 1, token="t2")
+        self.assertEqual(k["_scmk_live_heartbeat"](), "done")
+        self.assertFalse(k["SCMK_LIVE"]["on"])
+        k["_scmk_live_quit"]()
+        self.assertTrue(os.path.isfile(os.path.join(d, "link.json")))
+
+    def test_live_flush_ignores_case(self):
+        # review of 1.1, Important 6: Ren'Py's cache keeps a picture by the name it was loaded by, which may differ in
+        # case from the Studio's on Windows
+        k, d, calls = self.linked()
+        ce = types.SimpleNamespace(what=types.SimpleNamespace(predict_files=lambda: ["img/x/his.webp"]))
+        k["renpy"].display.im.cache = types.SimpleNamespace(cache={1: ce})
+        self.note(d, 1, files=["IMG/X/His.WEBP"])
+        k["_scmk_live_tick"]()
+        self.assertIn("flush img/x/his.webp", calls)
+
+    def test_live_rig_layers_changed_reloads_the_scripts(self):
+        # review of 1.1, Important 7: a scene whose layers changed isn't swapped (the game's pictures are bound to
+        # its layers): Ren'Py's reload reads it
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "rigs/x/scene.json")] = self.Scene(calls, why=k["SCMK_RS_LAYERS_CHANGED"])
+        k["store"].main_menu = False
+        self.note(d, 1, files=["rigs/x/scene.json"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("reload"), 1)
+        a = k["renpy"].session["_scmk_live_pending"]["answers"][0]
+        self.assertEqual((a["state"], a["files"]), ("applied", {"rigs/x/scene.json": "reload"}))
+
+    def test_live_other_token_is_ignored(self):
+        k = load_kit()
+        d = self.link(k, 5)
+        k["_scmk_live_start"]()
+        self.note(d, 1, token="old")
+        self.note(d, 2, files=["scmk.json"])
+        self.assertEqual([n for n, _ in k["_scmk_live_read_notes"]()], [2])
+        self.assertEqual([n for n, _ in k["_scmk_live_read_notes"]()], [2])
+        self.assertEqual(k["SCMK_LIVE"]["seq"], 0)
+        self.assertEqual(self.log(k).count("push-1.json"), 1)          # logged once
+
+    def test_live_notes_read_in_the_games_store(self):
+        # Task 9's game run: in the game's store, dict is Ren'Py's revertable kind, which a note read from JSON isn't;
+        # every note was skipped as another link's
+        k = load_kit()
+        d = self.link(k, 5)
+        k["_scmk_live_start"]()
+
+        class RevertableDict(dict):
+            pass
+        k["dict"] = RevertableDict
+        self.note(d, 1, files=["scmk.json"])
+        self.assertEqual([n for n, _ in k["_scmk_live_read_notes"]()], [1])
+        self.assertNotIn("another link", self.log(k))
+
+    def test_live_notes_come_in_order(self):
+        k = load_kit()
+        d = self.link(k, 5)
+        k["_scmk_live_start"]()
+        for n in (10, 2, 3):
+            self.note(d, n)
+        _write(os.path.join(d, "push-4.json.tmp"), b"{")                 # the Studio's half-written note
+        k["SCMK_LIVE"]["seq"] = 2
+        self.assertEqual([n for n, _ in k["_scmk_live_read_notes"]()], [3, 10])
+
+    def test_live_quit_removes_the_folder(self):
+        k = load_kit()
+        d = self.link(k, 5)
+        k["_scmk_live_start"]()
+        self.assertEqual(k["config"].python_exit_callbacks, [k["_scmk_live_quit"]])
+        k["_scmk_live_quit"]()
+        self.assertFalse(os.path.exists(d))
+
+    def test_live_stops_when_the_link_is_removed(self):
+        # the Studio closed (it removes link.json): the game stops listening
+        k = load_kit()
+        d = self.link(k, 5)
+        k["_scmk_live_start"]()
+        os.remove(os.path.join(d, "link.json"))
+        self.assertEqual(k["_scmk_live_heartbeat"](), "done")
+        self.assertFalse(k["SCMK_LIVE"]["on"])
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 use std::fs;
 use std::path::PathBuf;
 
+use studio_core::live;
 use studio_core::profiles;
 use studio_core::project::{self, Project};
 use studio_core::sidecar::{Sidecar, SidecarCmd};
@@ -109,6 +110,115 @@ fn save_with_mistakes_saves() {
     assert!(fs::read_to_string(p.folder.join("scmk.json")).unwrap().contains("no_such_event"));
 }
 
+// ---- 1.1: Try it links the game ---------------------------------------------------------------------------------
+fn a_link() -> live::Link {
+    live::Link { token: "t1".into(), mod_folder: "SelfRules".into(), written: 1_800_000_000, studio_pid: 7 }
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()
+}
+
+fn heartbeat(game: &std::path::Path, time: f64) {
+    fs::create_dir_all(game.join("scmk_live")).unwrap();
+    fs::write(game.join("scmk_live").join("state.json"),
+              serde_json::to_vec(&serde_json::json!({"token": "t1", "time": time, "mod": "SelfRules", "where": "play",
+                                                     "seq": 0})).unwrap()).unwrap();
+}
+
+#[test]
+fn try_writes_the_link_before_starting() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    let game = ps[0].folder.clone();
+    let mut linked_at_start = Vec::new();
+    project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, Some(&a_link()), &mut |_, _| {
+        linked_at_start.push(live::read_link(&game));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(linked_at_start, vec![Some(a_link())]);                  // there before the game reads it
+    assert!(game.join("mods").join("SelfRules").join("scmk.json").is_file());
+}
+
+#[test]
+fn try_while_alive_starts_no_second_game() {
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    heartbeat(&ps[0].folder, now());
+    let mut started = 0;
+    let said = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, Some(&a_link()), &mut |_, _| {
+        started += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(started, 0);
+    assert_eq!(said, vec!["applied to the running game"]);
+    assert!(!ps[0].folder.join("mods").join("SelfRules").exists());     // the link sends the saved files, not Try it
+}
+
+#[test]
+fn the_first_mistake_of_a_saved_mod_and_broken_json() {
+    // review of 1.1, Critical 1: the live link's check before scmk.json goes; broken JSON (a comma missed in
+    // Notepad) made the sidecar's open fail, which read as "no mistake" and sent it
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = sidecar();
+    let p = made(&mut s, dir.path(), &[]);
+    assert_eq!(project::first_mistake(&mut s, &p.folder), None);
+    fs::write(p.folder.join("scmk.json"), b"{\"rules\": [").unwrap();
+    assert!(project::first_mistake(&mut s, &p.folder).is_some());
+}
+
+#[test]
+fn try_while_starting_starts_no_second_game() {
+    // review of 1.1, Important 3a: Try it again while the linked game is still starting (no heartbeat yet)
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    let link = live::Link { written: now() as u64, ..a_link() };
+    live::write_link(&ps[0].folder, &link).unwrap();
+    let mut started = 0;
+    let said = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, Some(&link), &mut |_, _| {
+        started += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(started, 0);
+    assert_eq!(said, vec!["the game is starting: it gets what you saved"]);
+    // a link written long ago with no heartbeat: that game never came; Try it starts one
+    let old = live::Link { written: now() as u64 - 300, ..a_link() };
+    live::write_link(&ps[0].folder, &old).unwrap();
+    project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, Some(&old), &mut |_, _| {
+        started += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(started, 1);
+}
+
+#[test]
+fn try_again_after_the_game_quit() {
+    // Review Focus 5: the game closed (its last heartbeat 10 s old): Try it starts it again
+    let dir = tempfile::tempdir().unwrap();
+    let ps = a_game(dir.path());
+    let mut s = sidecar();
+    let mut p = made(&mut s, dir.path(), &[]);
+    heartbeat(&ps[0].folder, now() - 10.0);
+    let mut started = 0;
+    project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, Some(&a_link()), &mut |_, _| {
+        started += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(started, 1);
+    assert_eq!(live::read_link(&ps[0].folder), Some(a_link()));
+}
+
 #[test]
 fn try_in_game_installs_and_starts() {
     let dir = tempfile::tempdir().unwrap();
@@ -116,7 +226,7 @@ fn try_in_game_installs_and_starts() {
     let mut s = sidecar();
     let mut p = made(&mut s, dir.path(), &[]);
     let mut started = Vec::new();
-    let said = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, &mut |exe, cwd| {
+    let said = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, None, &mut |exe, cwd| {
         started.push((exe.to_path_buf(), cwd.to_path_buf()));
         Ok(())
     })
@@ -134,7 +244,7 @@ fn try_in_game_with_mistakes_is_refused() {
     let mut p = made(&mut s, dir.path(), &[]);
     p.data["rules"] = serde_json::json!([{"on": "no_such_event"}]);
     let mut started = 0;
-    let e = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, &mut |_, _| {
+    let e = project::try_in_game(&mut s, &ps, &mut p, &ps[0].id, None, &mut |_, _| {
         started += 1;
         Ok(())
     })

@@ -31,6 +31,10 @@
 ## One of the scene's own rigs posed now: its animation at the scene's clock, `offset` strokes on, held as the scene is held (at its own deepest moment, or at rest); worked out once a frame. The `{"rig": name}` draw uses it; a draw of your own can too.
 ## api: RigScene.ready() -> bool
 ## True while the rig may draw here, whatever the scene's phase: `active()` and a renderer with shaders (`on()` adds the descriptor's `when`). For a mod that picks the game's picture itself and must know beforehand whether the rig will draw it.
+## api: RigScene.reload() -> None or str
+## The scene read again from its files into this same object (what holds it keeps working; its pictures drawn by the new layers from the next frame): None, or why not (the reason also in its mod's log), the scene then as it was. Layers added, taken out or moved (or another `"images"` or `"files"`) aren't swapped in: it gives `SCMK_RS_LAYERS_CHANGED`, and a reload of the scripts reads the scene. SC Mod Studio's live link calls it when one of its files is saved (1.1).
+## api: RigScene.read_files() -> set of str
+## Every file the scene reads: its descriptor, its rig's skeleton and skin, its own small rigs', its pictures and frames; lower case, with "/".
 
 init -870 python:
 
@@ -332,6 +336,10 @@ init -870 python:
         if not isinstance(clock, _SCMK_RS_DICT) or not _scmk_rs_num(clock.get("offset", 0.0)):
             raise ValueError('"clock" is {"offset": strokes}')
 
+    # RigScene.reload()'s answer when the descriptor's layers (or "images", "files") changed: not swapped in, a reload
+    # of the scripts reads it
+    SCMK_RS_LAYERS_CHANGED = "its layers changed: a reload of the scripts reads it"
+
     class SCMKRigScene(NoRollback):
         # one scene on its rig: the descriptor read, its layers, and the frames that draw them. Drawing state, not
         # the game's: no part in rollback (nor its kept layers, which only it reaches)
@@ -433,6 +441,40 @@ init -870 python:
                 if self.layer_for("image", name) is None and self.layer_for("file", name) is None:
                     raise ValueError('"shows" {}: no layer of the scene draws a picture by that name'.format(name))
             self._hooked = False
+            self._gen = 0                    # +1 each reload (the live link): a frame then makes its kept layers again
+            self._made = None                # (path, active, clock, amount): what reload() builds it again from
+
+        # ---- reloaded in place (SC Mod Studio's live link) -------------------------------------------------------
+        def reload(self):
+            # the scene read again from its files into this same object (whatever holds it keeps working): None,
+            # or why not, the scene then as it was
+            path, active, clock, amount = self._made or (self.path, self.active, self.clock, self.amount)
+            try:
+                new = _scmk_rs_build(path, self.mod, active, clock, amount)
+            except Exception as e:
+                self.mod.log("rig scene {} not reloaded, it stays as it was: {}".format(path, e))
+                return str(e)                   # the scene's path is the caller's to say (the live link's answer)
+            if ([l["for"] for l in new.layers] != [l["for"] for l in self.layers]
+                    or (new.images, new.files) != (self.images, self.files)):
+                # the game's pictures are bound to the layers by place, and hooked by "images" and "files" once
+                self.mod.log("rig scene {}: its layers changed, it is read again by a reload of the scripts".format(path))
+                return SCMK_RS_LAYERS_CHANGED
+            keep = dict((k, self.__dict__[k]) for k in ("_hooked", "_done", "mod", "_gen", "_made"))
+            self.__dict__.update(new.__dict__)
+            self.__dict__.update(keep)
+            self._gen += 1
+            self.mod.log("rig scene {} reloaded".format(path))
+            return None
+
+        def read_files(self):
+            # every file the scene reads (its descriptor, its rigs', its pictures), lower case with "/"
+            data = self.data
+            out = [self.path, self.folder + data["skeleton"], self.folder + data["skin"]]
+            for spec in (data.get("rigs") or {}).values():
+                out += [self.folder + spec["skeleton"], self.folder + spec["skin"]]
+            for spec in self.pictures.values():
+                out += spec["frames"] if "frames" in spec else [spec["file"]]
+            return set(p.replace("\\", "/").lower() for p in out)
 
         def deep_of(self, anim):
             # an animation's deepest moment (the skin's "deep" for the skeleton's first, worked out for the others)
@@ -724,10 +766,14 @@ init -870 python:
         def wrap(self, i, cur, name=None):
             # the game's picture cur (by that name), drawn by layer i while the rig draws, cur itself otherwise (and if
             # a frame ever fails: the reason once in the mod's log, never the game's crash window)
-            node, kept, scene = self.layers[i]["draw"], {}, self
+            kept, scene, gen = {}, self, [self._gen]
 
             def frame(st, at):
-                if scene.on() and scene.layer_on(i):
+                if gen[0] != scene._gen:
+                    # the scene was reloaded (the live link): its layers are new, what this frame kept goes
+                    kept.clear()
+                    gen[0] = scene._gen
+                if i < len(scene.layers) and scene.on() and scene.layer_on(i):
                     try:
                         mine = []
 
@@ -735,7 +781,7 @@ init -870 python:
                             if not mine:
                                 mine.append(_scmk_motion_plain(cur, st, at))
                             return mine[0]
-                        d = scene._draw(node, kept, me)
+                        d = scene._draw(scene.layers[i]["draw"], kept, me)
                         return (d if d is not None else Null()), scene.delay()
                     except Exception as e:
                         why = "{}: {}".format(type(e).__name__, e)
@@ -991,28 +1037,33 @@ init -870 python:
             # Transform(path, fit="contain")): the same rule
             mod.wrap(renpy.easy, "displayable_or_none", rig_scene_files)
 
+    def _scmk_rs_build(path, mod, active, clock, amount):
+        # a scene from its files, or an exception saying why not
+        if not mod.loadable(path):
+            raise ValueError("it is not there")
+        try:
+            data = _scmk_rs_json.loads(mod.read(path).decode("utf-8-sig"))
+        except ValueError as e:
+            raise ValueError("not valid JSON: {}".format(e))
+        if not isinstance(data, _SCMK_RS_DICT):
+            raise ValueError("not a JSON object")
+        if data.get("format") != 1:
+            raise ValueError('"format" is {!r}, this kit reads 1'.format(data.get("format")))
+        folder = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
+        for key in ("skeleton", "skin"):
+            if not _scmk_rs_str(data.get(key)):
+                raise ValueError('"{}" names no file'.format(key))
+        rig = _scmk_rig_load(folder + data["skeleton"], folder + data["skin"], mod)
+        return SCMKRigScene(path, data, rig, mod, active, clock, amount)
+
     def _scmk_motion_rig_scene(path, mod=None, active=None, clock=None, amount=None, apply=True):
         mod = mod or scmk.me
         try:
-            if not mod.loadable(path):
-                raise ValueError("it is not there")
-            try:
-                data = _scmk_rs_json.loads(mod.read(path).decode("utf-8-sig"))
-            except ValueError as e:
-                raise ValueError("not valid JSON: {}".format(e))
-            if not isinstance(data, _SCMK_RS_DICT):
-                raise ValueError("not a JSON object")
-            if data.get("format") != 1:
-                raise ValueError('"format" is {!r}, this kit reads 1'.format(data.get("format")))
-            folder = path.rsplit("/", 1)[0] + "/" if "/" in path else ""
-            for key in ("skeleton", "skin"):
-                if not _scmk_rs_str(data.get(key)):
-                    raise ValueError('"{}" names no file'.format(key))
-            rig = _scmk_rig_load(folder + data["skeleton"], folder + data["skin"], mod)
-            scene = SCMKRigScene(path, data, rig, mod, active, clock, amount)
+            scene = _scmk_rs_build(path, mod, active, clock, amount)
         except Exception as e:
             mod.log("rig scene not used ({}): {}; the pictures show without it".format(path, e))
             return None
+        scene._made = (path, active, clock, amount)
         _SCMK_RS_SCENES[(mod.id, path)] = scene
         if apply:
             scene.apply()

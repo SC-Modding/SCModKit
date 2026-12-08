@@ -2,18 +2,21 @@
 //! shows in its message bar. Long jobs (model downloads, translation) send their progress as "studio://progress"
 //! events while they run.
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
+use studio_core::live::{self, Link, Watch};
 use studio_core::pictures;
 use studio_core::rig;
 use studio_core::profiles::{self, Profile};
 use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_IDLE, TIMEOUT};
 use studio_core::sidecar::{Sidecar, SidecarCmd};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
-pub const VERSION: &str = "0.7.1";
+pub const VERSION: &str = "0.8.0";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
@@ -22,6 +25,18 @@ pub struct Studio {
     pub config: PathBuf,
     /// a long job running: steps that change the mod wait for it to end (they are refused meanwhile)
     pub busy: Busy,
+    /// the live link (1.1): the game Try it started and the mod linked to it, while the watch runs
+    pub live: Mutex<Option<LiveLink>>,
+    /// +1 for each watch started or link ended: an older watch sees it and stops
+    pub live_gen: AtomicU64,
+}
+
+/// The game Try it started and the mod linked to it.
+#[derive(Clone)]
+pub struct LiveLink {
+    pub game: PathBuf,
+    pub mod_dir: PathBuf,
+    pub link: Link,
 }
 
 /// The repo the app was built in, when it is still there (a development build runs the sidecar's script there).
@@ -52,6 +67,71 @@ impl Studio {
             project: Mutex::new(None),
             config,
             busy: Busy::default(),
+            live: Mutex::new(None),
+            live_gen: AtomicU64::new(0),
+        }
+    }
+
+    /// The link for Try it of `mod_dir` in `game`: the running one's token again (the same game goes on), or a new.
+    fn link_for(&self, game: &Path, mod_dir: &Path) -> Link {
+        let folder = mod_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let current = self.live.lock().unwrap().as_ref()
+            .filter(|l| l.game == game && l.mod_dir == mod_dir)
+            .map(|l| l.link.clone());
+        live::link_for(game, &folder, current.as_ref(), live::now())
+    }
+
+    /// The watch on a link, every 250 ms in its own thread, its events to the window as "studio://live"; one that
+    /// already watches this link goes on.
+    fn start_watch(&self, app: &tauri::AppHandle, game: PathBuf, mod_dir: PathBuf, link: Link) {
+        {
+            let mut slot = self.live.lock().unwrap();
+            if slot.as_ref().is_some_and(|l| l.game == game && l.mod_dir == mod_dir && l.link.token == link.token) {
+                return;
+            }
+            *slot = Some(LiveLink { game: game.clone(), mod_dir: mod_dir.clone(), link: link.clone() });
+        }
+        let generation = self.live_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut watch = Watch::new(&game, &mod_dir, link, live::now());
+            loop {
+                let studio = app.state::<Studio>();
+                if studio.live_gen.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let (events, go) = watch.step(live::now(), &mut || {
+                    // the mod as saved: its first mistake, broken JSON too (scmk.json or mod.json then wait)
+                    let mut sc = studio.sidecar.lock().unwrap();
+                    project::first_mistake(&mut sc, &mod_dir)
+                });
+                for e in events {
+                    let _ = app.emit("studio://live", e);
+                }
+                if !go {
+                    if studio.live_gen.load(Ordering::SeqCst) == generation {
+                        *studio.live.lock().unwrap() = None;
+                    }
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        });
+    }
+
+    /// The link ends (another mod opened, the Studio closing): the watch stops, the kit stops listening.
+    pub fn end_live(&self) {
+        self.live_gen.fetch_add(1, Ordering::SeqCst);
+        if let Some(l) = self.live.lock().unwrap().take() {
+            live::remove_link(&l.game);
+        }
+    }
+
+    /// Another mod than the linked one is opened: the link ends.
+    fn end_live_unless(&self, mod_dir: &Path) {
+        let other = self.live.lock().unwrap().as_ref().is_some_and(|l| l.mod_dir != mod_dir);
+        if other {
+            self.end_live();
         }
     }
 
@@ -124,6 +204,7 @@ pub fn mod_new(studio: tauri::State<Studio>, template: String, mod_id: String, n
     studio.busy.check()?;
     let games = studio.profiles.lock().unwrap().clone();
     let p = project::new_mod(&mut studio.sidecar.lock().unwrap(), &games, &template, &mod_id, &name, &author, &out)?;
+    studio.end_live_unless(&p.folder);
     *studio.project.lock().unwrap() = Some(p.clone());
     Ok(p)
 }
@@ -132,6 +213,7 @@ pub fn mod_new(studio: tauri::State<Studio>, template: String, mod_id: String, n
 pub fn mod_open(studio: tauri::State<Studio>, folder: PathBuf) -> Result<Project, StudioError> {
     studio.busy.check()?;
     let p = project::open(&mut studio.sidecar.lock().unwrap(), &folder)?;
+    studio.end_live_unless(&p.folder);
     *studio.project.lock().unwrap() = Some(p.clone());
     Ok(p)
 }
@@ -221,16 +303,22 @@ pub fn picture_take(studio: tauri::State<Studio>, src: PathBuf) -> Result<Value,
 }
 
 // ---- the game, the zip ------------------------------------------------------------------------------------------
-/// Try it in the game: save, no mistakes, copy into the game's mods folder, switch on, start the game.
+/// Try it in the game: save, no mistakes, copy into the game's mods folder, switch on, start the game linked to the
+/// Studio (1.1: what is saved from then on goes to it). A game already running on that link: nothing started.
 #[tauri::command(async)]
-pub fn mod_try(studio: tauri::State<Studio>, info: Value, data: Value, profile_id: String) -> Result<Value, StudioError> {
+pub fn mod_try(app: tauri::AppHandle, studio: tauri::State<Studio>, info: Value, data: Value, profile_id: String)
+               -> Result<Value, StudioError> {
     let games = studio.profiles.lock().unwrap().clone();
-    studio.on_mod(info, data, |sc, p| {
-        let said = project::try_in_game(sc, &games, p, &profile_id, &mut |exe, folder| {
+    let game = studio.game(&profile_id)?;
+    let (out, link, mod_dir) = studio.on_mod(info, data, |sc, p| {
+        let link = studio.link_for(&game.folder, &p.folder);
+        let said = project::try_in_game(sc, &games, p, &profile_id, Some(&link), &mut |exe, folder| {
             std::process::Command::new(exe).current_dir(folder).spawn().map(|_| ())
         })?;
-        Ok(json!({"said": said, "project": p.clone()}))
-    })
+        Ok((json!({"said": said, "project": p.clone()}), link, p.folder.clone()))
+    })?;
+    studio.start_watch(&app, game.folder.clone(), mod_dir, link);
+    Ok(out)
 }
 
 /// Make the zip to share: <id>-<version>.zip in `out` (refused while scmk.json has mistakes).

@@ -21,6 +21,7 @@
   import { createState, type Project } from "./lib/state";
   import Toasts from "./lib/Toasts.svelte";
   import Toolbar from "./lib/Toolbar.svelte";
+  import { liveText, type LiveEvent, type LiveState } from "./lib/live";
   import JsonSection from "./sections/JsonSection.svelte";
   import Later from "./sections/Later.svelte";
   import ListSection from "./sections/ListSection.svelte";
@@ -50,6 +51,25 @@
   let tBar = $state({ value: 0, max: 1 });
   let tLine = $state("");
   const gameNames = new Map<string, string[]>();                 // the game's picture names, per game
+
+  // the live link (1.1): the game Try it started, linked; what the core's watch says about it
+  let liveState = $state<LiveState>("not linked");
+  let liveLine = $state("");
+  let liveDir = $state<string | null>(null);                    // the linked mod's folder
+  let toldLinked = false;
+  listen<LiveEvent>("studio://live", (e) => {
+    const v = liveText(e.payload);
+    liveState = v.state;
+    liveLine = v.line;
+    if (v.state === "linked" && !toldLinked) {
+      toldLinked = true;
+      studio.push("ok", "Linked to the game: what you save now shows in it");
+    }
+    if (v.state === "not linked") {
+      liveDir = null;
+      toldLinked = false;
+    }
+  });
 
   // a long job's progress lines (model downloads, translation) move the Translate bar
   listen<Progress>("studio://progress", (e) => {
@@ -102,6 +122,12 @@
 
   // ---- the mod ------------------------------------------------------------------------------------------------
   function opened(p: Project, verb: string) {
+    if (liveDir && liveDir !== p.folder) {                         // another mod: the core ended the link
+      liveDir = null;
+      liveState = "not linked";
+      liveLine = "";
+      toldLinked = false;
+    }
     project.set(p);
     dirty.set(false);
     studio.addRecent(p.folder);
@@ -315,8 +341,10 @@
   async function tryIt() {
     const p = $project;
     if (!p || !gameProfile) return;
-    if (!(await ask(`Copy ${p.id} into\n${gameProfile.folder}\\mods,\nswitch it on and start the game?`,
-                    { title: "Try it in the game", kind: "info" }))) return;
+    const running = liveState !== "not linked" && liveDir === p.folder;
+    if (!running && !(await ask(`Copy ${p.id} into\n${gameProfile.folder}\\mods,\nswitch it on and start the game?\n\n` +
+                                "The game stays linked: what you save then shows in it.",
+                                { title: "Try it in the game", kind: "info" }))) return;
     const r = await api.modTry(p.info, p.data, game);
     if (!r) {
       refreshRows();
@@ -324,6 +352,16 @@
     }
     project.set(r.project);
     dirty.set(false);
+    liveDir = r.project.folder;
+    if (r.said.includes("applied to the running game")) {
+      studio.push("ok", "Saved: the game running on the link gets it.");
+      return;
+    }
+    if (r.said.includes("the game is starting: it gets what you saved")) {
+      studio.push("ok", "Saved: the game is still starting, and gets it once it has started.");
+      return;
+    }
+    if (liveState === "not linked") liveState = "waiting";
     studio.push("ok", `Done: ${r.said.join("; ") || "it was already there"}. The game starts. Your mod's page: Modifications > your mod > Options.`);
   }
 
@@ -438,7 +476,7 @@
 </script>
 
 <div class="app" class:wide={current.id === "rigs"}>
-  <Toolbar dirty={$dirty} hasMod={!!$project} {games} bind:game tryWhy={tools.tryWhy} zipWhy={tools.zipWhy}
+  <Toolbar dirty={$dirty} hasMod={!!$project} {games} bind:game tryWhy={tools.tryWhy} zipWhy={tools.zipWhy} {liveState} {liveLine}
            onnew={() => show("mod")} onopen={openPicked} onsave={save} oncheck={check} onaddgame={addGame}
            ontry={tryIt} onzip={makeZip} />
   <Sidebar current={$section} theme={$theme} counts={partCounts} onselect={show} ontheme={studio.setTheme} />
@@ -469,7 +507,7 @@
       {:else if current.id === "convert"}
         <ConvertSection onrun={convert} ontry={tryCopy} ondoc={openDoc} gameName={gameProfile?.name ?? null} />
       {:else if current.id === "rigs"}
-        <RigSection {api} {game} push={studio.push} />
+        <RigSection {api} {game} {liveDir} push={studio.push} />
       {:else}
         <Later section={current} />
       {/if}

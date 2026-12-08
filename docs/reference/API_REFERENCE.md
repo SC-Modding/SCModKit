@@ -830,6 +830,14 @@ One of the scene's own rigs posed now: its animation at the scene's clock, `offs
 
 True while the rig may draw here, whatever the scene's phase: `active()` and a renderer with shaders (`on()` adds the descriptor's `when`). For a mod that picks the game's picture itself and must know beforehand whether the rig will draw it.
 
+### `RigScene.reload() -> None or str`
+
+The scene read again from its files into this same object (what holds it keeps working; its pictures drawn by the new layers from the next frame): None, or why not (the reason also in its mod's log), the scene then as it was. Layers added, taken out or moved (or another `"images"` or `"files"`) aren't swapped in: it gives `SCMK_RS_LAYERS_CHANGED`, and a reload of the scripts reads the scene. SC Mod Studio's live link calls it when one of its files is saved (1.1).
+
+### `RigScene.read_files() -> set of str`
+
+Every file the scene reads: its descriptor, its rig's skeleton and skin, its own small rigs', its pictures and frames; lower case, with "/".
+
 ## New scenes
 
 _From `SCModKit/scmk_69_newscene.rpy`._

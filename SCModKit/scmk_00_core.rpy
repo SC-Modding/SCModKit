@@ -98,7 +98,7 @@ init -900 python:
     import time as _scmk_time
     import traceback as _scmk_traceback
 
-    SCMK_VERSION = "1.0.1"
+    SCMK_VERSION = "1.1.0"
     SCMK_LOG_DIR = "mod_logs"            # under the game folder
     SCMK_LOG_MAX = 1000000               # a log over this size is cut to its last part at the next start
 
@@ -334,6 +334,8 @@ init -900 python:
         try:
             if fn() == "done":
                 where.remove(entry)
+        except renpy.game.CONTROL_EXCEPTIONS:
+            raise                       # Ren'Py's own jumps and restarts (the live link's reload of the scripts)
         except Exception as e:
             name = getattr(fn, "__name__", "?")
             if name not in SCMK_TICK_FAILED:
@@ -414,7 +416,7 @@ init -900 python:
                         if any(self._same_mod(other, w) for w in getattr(m, "_needs_warned", ())):
                             continue
                         if not self.has_mod(other, spec):
-                            m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
+                            m.warn(self._need_text(other, spec))
                     return m
                 m.warn(scmk_t("w_twice"))
                 return m
@@ -434,7 +436,7 @@ init -900 python:
             m._needs_warned = []
             for other, spec in m.needs.items():
                 if not self.has_mod(other, spec):
-                    m.warn(scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " "))
+                    m.warn(self._need_text(other, spec))
                     m._needs_warned.append(other)
             if kit and not _scmk_version_ok(self.version, kit):
                 m.enabled = False
@@ -578,7 +580,7 @@ init -900 python:
                             self._notice("{}: {}".format(name, scmk_t("w_kit_plain", spec=spec, have=self.version)))
                         continue
                     if not self.has_mod(other, spec):
-                        self._notice("{}: {}".format(name, scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " ")))
+                        self._notice("{}: {}".format(name, self._need_text(other, spec)))
 
         # ---- the game's mods (built on the kit or not) -------------------
         def active_mods(self):
@@ -616,6 +618,17 @@ init -900 python:
                 if key in (folder.casefold(), meta.get("name", "").casefold(), self._mod_json_id(folder)):
                     return _scmk_version_ok(meta.get("version", "0"), spec)
             return False
+
+        def _need_text(self, other, spec):
+            # the warning for a need not met; a mod that is there at a version that would do but switched itself off
+            # says so (its own notice says why), not "install or update it"
+            key = str(other).casefold()
+            for m in self.mods.values():
+                if key in (m.id.casefold(), m.name.casefold()) or (m.folder and key in (m.folder.casefold(), self._mod_json_id(m.folder))):
+                    if not m.enabled and _scmk_version_ok(m.version, spec):
+                        return scmk_t("w_needs_off", other=other)
+                    break
+            return scmk_t("w_needs", other=other, spec=spec or "").replace("  ", " ")
 
         def mod_version(self, name):
             key = str(name).casefold()

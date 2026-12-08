@@ -42,6 +42,28 @@ The **scmk.json** section shows the whole file as it will be saved:
 
 Your mod's `README.txt` (what it does, shown to players in Modifications) is a plain text file in your mod's folder: write it in Notepad.
 
+### The live link (since 0.8.0, SC Mod Kit 1.1)
+The game **Try it in the game** starts stays linked to the Studio: any file you save in your mod's folder after that
+(from the Studio, or from another program such as an image editor) shows in that game, half a second after the last
+save, without restarting it. Next to **Save** the toolbar says whether the game is linked (**Linked**, **Waiting for
+the game**, **Not linked**) and what the game did with your last save:
+- **A rig** (any file of a rig scene the game has loaded: its `skeleton.json`, `skin.json`, `scene.json` or one of its
+  pictures): the scene is read again at once, anywhere, the gallery too. "In the game: the rig changed". A rig file
+  with a mistake isn't used: the scene stays as it was and the line says why ("Not applied: ...").
+- **A picture**: the game drops its old copy and shows the new one. "In the game: the picture changed".
+- **Anything else** (`scmk.json`, a `.rpy` file, a text): the game reloads its scripts (it saves, restarts its scripts
+  and loads that save, so it comes back where it was, in a fight at the same turn). "In the game: reloaded". In a
+  gallery replay the game can't do that: "Waiting: leave the gallery and it reloads", and it does when you leave. A
+  script error shows the game's own error screen, as a restart would.
+- `scmk.json` and `mod.json` with mistakes don't go ("Not sent: scmk.json has mistakes"): the game keeps the last good
+  ones, and they go once you fix them.
+- Only the game Try it started listens, and only to the mod you tried: a game started from its own exe, or one you
+  played before, never does. Opening another mod or closing the Studio ends the link. When the game closes, the toolbar
+  says **Not linked** (or "The game didn't answer"); **Try it in the game** starts it again. Try it while the linked game
+  runs just saves: the game gets it from the link.
+- A rig you open from a folder outside the linked mod doesn't go to the game (the Rigs section says so when you save
+  it). The Convert section's **Try it** doesn't link: try your converted copy, then open it to work on it.
+
 ### mod.json
 **Save** writes two files: `scmk.json` (everything above) and `mod.json`, the file SC Mod Kit and SCModStore both read
 to know your mod:

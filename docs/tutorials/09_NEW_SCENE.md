@@ -111,6 +111,9 @@ Try it saves the mod first. A mod with scenes needs SC Mod Kit 0.9.21, so the St
 (`"SCModKit": ">=0.9.21"`): SCModStore and the kit read your mod's needs there, and the `"kit"` line in scmk.json is
 the same range for kits older than 0.9.20 (see [Versioning](../code/VERSIONING.md)).
 
+The game stays linked to the Studio while it runs: what you save from now on shows in it, a rig at once, the rest
+after the game reloads its scripts ([The live link](../nocode/MOD_STUDIO.md#the-live-link-since-080-sc-mod-kit-11)).
+
 Start a game and fight bandits at the landing bay. When one gets her down, he picks one of his events at random,
 among those her desires reach: Slow Grind is one of them now. It may take a few fights. To see it sooner while you
 test, lower `"limit"` to 0 (put it back after).

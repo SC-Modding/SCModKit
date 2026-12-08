@@ -148,6 +148,13 @@ init -900 python:
                     new = hooked
             setattr(self.owner, self.attr, new)
             self.installed = new
+            # kept through a reload of the scripts, which keeps Ren'Py's own modules as they are: the next boot takes
+            # this off before it hooks again (scmk_71_live.rpy), or the hooks would stack
+            try:
+                renpy.session.setdefault("_scmk_installed", []).append(
+                    (self.owner, self.attr, self.raw, new, self.own))
+            except Exception:
+                pass
 
         def restore(self):
             if self.own:

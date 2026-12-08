@@ -15,15 +15,18 @@
   import Curves from "../lib/Curves.svelte";
   import MaskPanel from "../lib/MaskPanel.svelte";
   import type { MaskDraw } from "../lib/masks";
+  import { outsideLink } from "../lib/live";
   import { addKey, bakedKeys, keyRows, removeKey, setKey } from "../lib/motion";
   import { previewClock as clock, previewLook, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
            moveBone, SIDES, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
-  let { api, game, push }: {
+  let { api, game, liveDir = null, push }: {
     api: Api;
     game: string;
+    /** the mod linked to a running game (the live link), if any */
+    liveDir?: string | null;
     push: (kind: "info" | "ok" | "error", text: string) => void;
   } = $props();
 
@@ -329,6 +332,7 @@
     const again = await api.rigOpen(folder);
     if (again.ok) took(again.value, folder, true);
     push(errors.length ? "error" : "ok", errors.length ? `Saved the rig. The kit says: ${errors[0]}` : "Saved the rig");
+    if (outsideLink(folder, liveDir)) push("info", "This rig isn't in the linked mod: it doesn't go to the game");
   }
 
   async function check() {

@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
+use studio_core::live;
 use studio_core::profiles;
 use studio_core::project::{self, TIMEOUT};
 use studio_core::sidecar::Sidecar;
@@ -62,6 +63,35 @@ pub fn run() -> i32 {
         }
     });
     step(&mut lines, "a mod inside a game folder is refused", refused);
+
+    // the live link (1.1): Try it writes the link before the game starts, and a file saved after it goes to the game
+    let linked = a_game(&root).map_err(|e| e.to_string()).and_then(|g| {
+        let games = vec![profiles::detect(&g).ok_or("the test game isn't seen as a game")?];
+        let mut p = project::open(&mut sc, &root.join("SelfRules")).map_err(|e| e.message)?;
+        let link = live::Link { token: "selftest".into(), mod_folder: "SelfRules".into(), written: live::now() as u64,
+                                studio_pid: std::process::id() };
+        let mut linked_at_start = false;
+        project::try_in_game(&mut sc, &games, &mut p, &games[0].id, Some(&link), &mut |_, _| {
+            linked_at_start = live::read_link(&g).as_ref() == Some(&link);
+            Ok(())
+        })
+        .map_err(|e| e.message)?;
+        if !linked_at_start {
+            return Err("no link.json when the game started".into());
+        }
+        let mut watch = live::Watch::new(&g, &root.join("SelfRules"), link, 1000.0);
+        watch.step(1000.0, &mut || None);
+        fs::write(root.join("SelfRules").join("selftest_saved.txt"), b"saved").map_err(|e| e.to_string())?;
+        watch.step(1000.25, &mut || None);
+        let (events, _) = watch.step(1000.8, &mut || None);
+        let note = g.join("scmk_live").join("push-1.json");
+        if note.is_file() && g.join("mods").join("SelfRules").join("selftest_saved.txt").is_file() {
+            Ok(())
+        } else {
+            Err(format!("nothing went to the game: {:?}", events))
+        }
+    });
+    step(&mut lines, "live link", linked);
 
     // the Mod Maker's own lines: the translation libraries are there, and Convert makes a copy of an old mod
     let translate = sc.call("translate.status", json!({}), TIMEOUT).map_err(|e| e.to_string()).and_then(|r| {

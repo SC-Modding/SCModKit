@@ -1,14 +1,18 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import type { Profile } from "./api";
+  import type { LiveState } from "./live";
 
-  let { dirty, hasMod, games, game = $bindable(""), tryWhy, zipWhy, onnew, onopen, onsave, oncheck, onaddgame, ontry, onzip }: {
+  let { dirty, hasMod, games, game = $bindable(""), tryWhy, zipWhy, liveState = "not linked", liveLine = "", onnew, onopen,
+        onsave, oncheck, onaddgame, ontry, onzip }: {
     dirty: boolean;
     hasMod: boolean;
     games: Profile[];
     game?: string;
     tryWhy: string;
     zipWhy: string;
+    liveState?: LiveState;
+    liveLine?: string;
     ontry: () => void;
     onzip: () => void;
     onnew: () => void;
@@ -56,6 +60,14 @@
       {/if}
     </label>
     <button class="add" onclick={onaddgame} title="Add a game folder"><Icon name="plus" size={14} /></button>
+    {#if hasMod}
+      <span class="live {liveState === 'not linked' ? 'off' : liveState}"
+            title={liveLine || "Try it in the game links the game it starts: what you save then shows in it"}>
+        <span class="dot"></span>
+        <span class="what">{liveState === "linked" ? "Linked" : liveState === "waiting" ? "Waiting for the game" : "Not linked"}</span>
+        {#if liveLine}<span class="line">{liveLine}</span>{/if}
+      </span>
+    {/if}
     <button class="primary" onclick={onsave} disabled={!dirty}>Save</button>
   </div>
 </header>
@@ -139,5 +151,36 @@
   .add {
     padding: 7px;
     background: var(--sunken);
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 380px;
+    font-size: var(--size-small);
+    color: var(--muted);
+    min-width: 0;
+  }
+  .live .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex: none;
+    background: var(--faint);
+  }
+  .live.linked .dot {
+    background: var(--ok);
+  }
+  .live.waiting .dot {
+    background: var(--warn);
+  }
+  .live .what {
+    white-space: nowrap;
+  }
+  .live .line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
   }
 </style>

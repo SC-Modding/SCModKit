@@ -2,6 +2,7 @@
 //! sidecar (the Mod Maker's core behind JSON over stdio) and the mod being worked on. The Tauri app (src-tauri)
 //! puts commands over it; the tests run it on its own.
 pub mod pickle;
+pub mod live;
 pub mod masks;
 pub mod pictures;
 pub mod profiles;

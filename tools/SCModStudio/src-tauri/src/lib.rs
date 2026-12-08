@@ -52,6 +52,12 @@ pub fn run() {
             commands::rig_export,
             commands::rig_mask_write,
         ])
-        .run(tauri::generate_context!())
-        .expect("SC Mod Studio couldn't start");
+        .build(tauri::generate_context!())
+        .expect("SC Mod Studio couldn't start")
+        .run(|app, event| {
+            // the Studio closes: the live link ends (the game stops listening; a game no longer running leaves nothing)
+            if let tauri::RunEvent::Exit = event {
+                app.state::<commands::Studio>().end_live();
+            }
+        });
 }

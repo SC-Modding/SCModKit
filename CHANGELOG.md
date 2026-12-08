@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.1.0 (2026-12-08, release)
+For modders: SC Mod Studio 0.8.0's live link to the game. Also two fixes from players' reports.
+
+**Downloads:** `SCModKit-1.1.0.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.1.0-modder.zip` for modders (this repo with SC Mod Studio 0.8.0 ready to run in `tools/SCModStudio/app`).
+The modder download is for making mods: unzip it into a folder of its own, never into the game.
+
+**Updating from 1.0.0 or 1.0.1:** unzip over it. Nothing needs deleting, and your settings and saves are kept.
+
+**For modders**
+- The live link ([The live link](docs/nocode/MOD_STUDIO.md#the-live-link-since-080-sc-mod-kit-11)): the game SC Mod
+  Studio's **Try it in the game** starts stays linked, and any file you save in your mod's folder then shows in it,
+  half a second after the last save, without a restart. A rig file (of a scene the game has loaded) is read again at
+  once, anywhere, the gallery too; a picture is shown anew; anything else (`scmk.json`, a script, a text) through Ren'Py's
+  reload of the scripts, which comes back where the game was (in a fight, the same turn), and in a gallery replay waits
+  until you leave the gallery. Next to **Save** the Studio says whether the game is linked and what it did with your
+  last save ("In the game: the rig changed", "In the game: reloaded", "Waiting: leave the gallery and it reloads", "Not
+  applied: ..." with the reason). `scmk.json` and `mod.json` with mistakes don't go until you fix them. Only the game
+  Try it started listens: never a game started from its exe, nor a player's.
+- Try it while the linked game runs only saves: the game gets it from the link, no second game starts.
+
+**For players**
+- A mod that needs another one that is installed at the right version but switched itself off now says so ("needs SC
+  Motion, which is installed but switched itself off: see SC Motion's own notice"), instead of asking to install or
+  update it.
+- The game could stop at start with "zlib.error: Error -3 while decompressing data: incorrect header check" when the
+  modder download (1.0.0 or 1.0.1) had been unzipped into the game: SC Mod Studio's tests carried a broken old-style
+  archive (`.rpa`), and the game reads every one it finds at start, before any mod runs. The modder download has none
+  now. If it happened to you: delete the `SCModKit-...-modder` folder from the game.
+
+**For programmers**
+- `scmk_71_live.rpy`: the link's files in `<game>\scmk_live\` (`link.json` from the Studio, the kit's heartbeat
+  `state.json`, the Studio's notes `push-<n>.json`, the kit's answers `done-<n>.json`); nothing runs without a fresh
+  `link.json`.
+- `RigScene.reload()` reads a rig scene again into the same object (None, or why not, the scene then as it was);
+  `RigScene.read_files()` lists every file it reads.
+- A reload of the scripts (the link's, or Shift+R in developer mode) is safe: the game's own save patch (0.15 on
+  Ren'Py 8.5.3) called itself after any reload, and the kit's hooks on Ren'Py's own functions stacked. The kit puts
+  Ren'Py's rollback back first and takes the hooks of the boot before off. The kit's checks let Ren'Py's own jumps and
+  restarts through.
+- SC Mod Studio's test archives end in `.fixture` (`tools/SCModStudio/core/tests/fixtures`), and the kit's tests check
+  that no file in the repo ends in `.rpa` or `.rpi`.
+- SC Mod Studio 0.8.0: `studio_core::live` (snapshots, changes, the push, the watch), Try it links the game.
+- Tests: 432 (kit); SC Mod Studio's core, sidecar, window (90) and `--selftest` ("live link").
+
 ## 1.0.1 (2026-12-08, release)
 Two fixes from the first players' reports.
 
