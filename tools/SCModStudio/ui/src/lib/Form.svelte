@@ -1,21 +1,41 @@
 <script lang="ts">
   // A form as the Mod Maker asks it, drawn from the sidecar's description: text, numbers, a check, a list you can
   // also type in, a picture (with Choose...), and a change row (how, what, by). OK or Enter sends; Cancel or Escape
-  // closes and changes nothing.
+  // closes and changes nothing. A Link or Edit form also shows the pictures named in it (see Preview).
   import { choiceList, unique, type Field, type Spec, type Values } from "./lists";
+  import { editFromValues, type FormPreview } from "./preview";
+  import Preview from "./Preview.svelte";
 
-  let { spec, values, problem, onok, oncancel, onpick }: {
+  let { spec, values, problem, onok, oncancel, onpick, preview = null }: {
     spec: Spec;
     values: Values;
     problem: string;
     onok: (values: Values) => void;
     oncancel: () => void;
     onpick: () => Promise<string | null>;
+    preview?: FormPreview | null;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   let v = $state<Values>({ ...values });
   const uid = Math.random().toString(36).slice(2, 8);
+
+  // the names the preview shows follow what is typed, a moment after typing stops (not a load per key)
+  const nameKey = $derived(preview?.kind === "edit" ? "layer" : "mine");
+  // svelte-ignore state_referenced_locally
+  let shownGame = $state(String(values.game ?? ""));
+  // svelte-ignore state_referenced_locally
+  let shownMine = $state(String(values[preview?.kind === "edit" ? "layer" : "mine"] ?? ""));
+  $effect(() => {
+    const g = String(v.game ?? "").trim();
+    const m = String(v[nameKey] ?? "").trim();
+    const t = setTimeout(() => {
+      shownGame = g;
+      shownMine = m;
+    }, 300);
+    return () => clearTimeout(t);
+  });
+  const shownEdit = $derived(preview?.kind === "edit" ? { ...editFromValues(v), layer: shownMine } : null);
 
   function list(f: Field, i = 0): string[] {
     return choiceList(f, i);
@@ -73,6 +93,12 @@
         </div>
       {/each}
     </div>
+    {#if preview}
+      <div class="shown">
+        <Preview kind={preview.kind} game={shownGame} mine={shownMine} edit={shownEdit} hasGame={preview.hasGame}
+                 loadGame={preview.loadGame} loadMine={preview.loadMine} small />
+      </div>
+    {/if}
     {#if problem}<p class="problem">{problem}</p>{/if}
     <div class="actions">
       <button type="button" onclick={oncancel}>Cancel</button>
@@ -133,6 +159,9 @@
   }
   .pic input {
     flex: 1;
+  }
+  .shown {
+    margin-top: var(--space-4);
   }
   .problem {
     margin: var(--space-3) 0 0;

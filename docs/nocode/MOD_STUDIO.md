@@ -22,7 +22,7 @@ right (its name, version, the game versions, its check, what it has, its files),
   **Choose...** copies your picture into `assets/<your mod>/`. It refuses any file in the game's folder, other mods' pictures there too (some are made from the game's art): the game's art can't go in a mod.
 - **Numbers**: the game's numbers and their new values (**Number** adds one). **Load a game index...** offers the game's names in a list and shows the game's own value.
 - **Texts**: a tab per language, each key and its new text (**Text** adds one).
-- **Pictures**: switch the pack on, pick the switch that turns it on and off, and **Link** / **Edit** the game's pictures (the same links and edits as the in-game finder, crop included), with a preview of each: the game's picture is read where it is (choose the game in the toolbar), never copied.
+- **Pictures**: switch the pack on, pick the switch that turns it on and off, and **Link** / **Edit** the game's pictures (the same links and edits as the in-game finder, crop included), with a preview of each: the game's picture is read where it is (choose the game in the toolbar), never copied. The Link and Edit forms show it too, as you type or choose the names, so you see which picture you are linking (and the edit on it) before **OK**.
 - **scmk.json**: the file as it will be saved. You can edit it there too and press **Use this text**.
 - **Translate** and **Convert** (under Tools): below.
 - **Rigs** (under Scenes): a picture bent by bones, with reach circles, motion, a live preview, masks, and import and

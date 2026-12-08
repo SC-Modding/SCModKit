@@ -147,8 +147,10 @@ init -880 python:
     config.after_load_callbacks.append(_scmk_perk_after_load)
 
     def scmk_perk_sets_on():
-        # the tabs to show: sets of mods that are on (kit screen)
-        return [d for d in SCMK_PERK_SETS if d["mod"].enabled]
+        # the tabs to show, sets of mods that are on (kit screen): (key, picture, label) only. The screen's loop
+        # variables are saved with the skill page while it is shown, so no mod or tree goes in them (a mod can't be
+        # saved: a save with the skill page up failed on it)
+        return [(d["key"], d["picture"], d["label"]) for d in SCMK_PERK_SETS if d["mod"].enabled]
 
     def scmk_perk_set_open(key):
         # shows the set in the game's own panel: the skill page's own two screen variables (kit screen)
@@ -173,13 +175,13 @@ init -880 python:
 # the mods' tabs, under the game's six (attached to its skill page, over it: the page is zorder 10)
 screen scmk_perk_tabs():
     zorder 20
-    for _i, _d in enumerate(scmk_perk_sets_on()):
+    for _i, (_key, _picture, _label) in enumerate(scmk_perk_sets_on()):
         fixed:
             xysize (150, 150)
             pos (SCMK_PERK_TAB_POS[0] + _i * 160, SCMK_PERK_TAB_POS[1])
-            use diamond_button(obj_idle=(make_selected_diamond_image(_d["picture"]) if scmk_perk_set_selected(_d["key"]) else Transform(_d["picture"], alpha=0.8)), obj_hover=_d["picture"], obj_action=Function(scmk_perk_set_open, _d["key"]), int_cell_size=150, str_id="scmk_perk_tab_" + _d["key"])
+            use diamond_button(obj_idle=(make_selected_diamond_image(_picture) if scmk_perk_set_selected(_key) else Transform(_picture, alpha=0.8)), obj_hover=_picture, obj_action=Function(scmk_perk_set_open, _key), int_cell_size=150, str_id="scmk_perk_tab_" + _key)
             # its name at the diamond's foot, as the game writes its six
-            text translation.get_value(_d["label"]):
+            text translation.get_value(_label):
                 style translation.button_style
                 pos (75, 132)
                 anchor (0.5, 1.0)

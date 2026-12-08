@@ -3,7 +3,7 @@
   // mod's own (a link), or with the edit laid on it with CSS (close to the game's result, not exact).
   import { editAsCss, type Edit } from "./preview";
 
-  let { kind, game, mine, edit, hasGame, loadGame, loadMine }: {
+  let { kind, game, mine, edit, hasGame, loadGame, loadMine, small = false }: {
     kind: "link" | "edit";
     game: string;
     mine: string;
@@ -11,16 +11,20 @@
     hasGame: boolean;
     loadGame: (name: string) => Promise<string | null>;
     loadMine: (name: string) => Promise<string | null>;
+    small?: boolean;     // in a form's dialog: shorter pictures
   } = $props();
 
   let gameUrl = $state<string | null>(null);
   let mineUrl = $state<string | null>(null);
   let size = $state<{ w: number; h: number } | undefined>(undefined);
   let loading = $state(false);
+  // the pictures load again only when a name changes, not when an edit's numbers do
+  const gameName = $derived(game);
+  const mineName = $derived(kind === "link" ? mine : (edit?.layer ?? ""));
 
   $effect(() => {
-    const g = game;
-    const m = kind === "link" ? mine : (edit?.layer ?? "");
+    const g = gameName;
+    const m = mineName;
     let live = true;
     loading = true;
     size = undefined;
@@ -48,16 +52,16 @@
   }
 </script>
 
-<div class="preview">
+<div class="preview" class:small>
   {#if kind === "link"}
     <div class="pair">
       <figure>
         <figcaption>The game's</figcaption>
-        {#if gameUrl}<img src={gameUrl} alt={game} />{:else}<div class="none">{hasGame ? (loading ? "…" : "not in the game") : "Choose a game in the toolbar to see it"}</div>{/if}
+        {#if gameUrl}<img src={gameUrl} alt={game} />{:else}<div class="none">{!game ? "Type or choose its name" : hasGame ? (loading ? "…" : "not in the game") : "Choose a game in the toolbar to see it"}</div>{/if}
       </figure>
       <figure>
         <figcaption>Yours</figcaption>
-        {#if mineUrl}<img src={mineUrl} alt={mine} />{:else}<div class="none">{loading ? "…" : `not in assets yet: ${mine}`}</div>{/if}
+        {#if mineUrl}<img src={mineUrl} alt={mine} />{:else}<div class="none">{!mine ? "Type its name" : loading ? "…" : `not in assets yet: ${mine}`}</div>{/if}
       </figure>
     </div>
   {:else}
@@ -72,7 +76,7 @@
         </div>
         <p class="note">Close to what the game shows, not exact: the game works the colours out its own way.</p>
       {:else}
-        <div class="none">{hasGame ? (loading ? "…" : "not in the game") : "Choose a game in the toolbar to see it"}</div>
+        <div class="none">{!game ? "Type or choose its name" : hasGame ? (loading ? "…" : "not in the game") : "Choose a game in the toolbar to see it"}</div>
       {/if}
     </figure>
   {/if}
@@ -106,6 +110,18 @@
     max-width: 100%;
     max-height: 340px;
     background: repeating-conic-gradient(var(--sunken) 0 25%, var(--surface-2) 0 50%) 0 0 / 16px 16px;
+  }
+  .small {
+    padding: var(--space-3);
+    box-shadow: none;
+    background: var(--sunken);
+  }
+  .small img {
+    max-height: 200px;
+    margin: 0 auto;
+  }
+  .small .none {
+    min-height: 80px;
   }
   .frame {
     position: relative;

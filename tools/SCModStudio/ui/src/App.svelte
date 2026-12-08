@@ -44,7 +44,8 @@
   let jsonText = $state("");
   let index = $state<Record<string, unknown> | null>(null);
   let indexInfo = $state("");
-  let asking = $state<{ spec: Spec; values: Values; problem: string; resolve: (v: Values | null) => void; n: number } | null>(null);
+  let asking = $state<{ spec: Spec; values: Values; problem: string; resolve: (v: Values | null) => void; n: number;
+                        kind: string } | null>(null);
   let asked = 0;
   let tStatus = $state<TranslateStatus | null>(null);
   let tBusy = $state(false);
@@ -231,8 +232,8 @@
     if (id === "translate") api.translateStatus().then((s) => s && (tStatus = s));
   }
 
-  function askForm(spec: Spec, values: Values, problem: string): Promise<Values | null> {
-    return new Promise((resolve) => (asking = { spec, values, problem, resolve, n: ++asked }));
+  function askForm(spec: Spec, values: Values, problem: string, kind = ""): Promise<Values | null> {
+    return new Promise((resolve) => (asking = { spec, values, problem, resolve, n: ++asked, kind }));
   }
 
   function answer(v: Values | null) {
@@ -259,7 +260,7 @@
         f.kind = "combo";
       }
     }
-    await runForm(spec, askForm, async (values) => {
+    await runForm(spec, (s, v, problem) => askForm(s, v, problem, kind), async (values) => {
       const cur = $project!;
       const r = await api.formApply(cur.info, cur.data, kind, at, lang, index, values);
       if (!r.ok) return r.error;
@@ -522,7 +523,9 @@
 {#if asking}
   {#key asking.n}
     <Form spec={asking.spec} values={asking.values} problem={asking.problem} onok={(v) => answer(v)}
-          oncancel={() => answer(null)} onpick={pickPicture} />
+          oncancel={() => answer(null)} onpick={pickPicture}
+          preview={asking.kind === "link" || asking.kind === "edit"
+            ? { kind: asking.kind, hasGame: !!game, loadGame, loadMine } : null} />
   {/key}
 {/if}
 

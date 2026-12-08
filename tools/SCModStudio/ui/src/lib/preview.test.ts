@@ -3,9 +3,20 @@
 import { describe, expect, it } from "vitest";
 
 import { progressView, toolState } from "./actions";
-import { editAsCss } from "./preview";
+import { editAsCss, editFromValues } from "./preview";
 
 describe("preview", () => {
+  it("edit_from_values", () => {
+    // what the Edit form has typed so far, as the preview's edit: numbers that don't read yet are left out
+    expect(editFromValues({ game: "images/a.png", brightness: "0.2", saturation: "1", contrast: "x", tint: "#a8c8ff",
+                            flip: "both", crop: "10, 20, 30, 40", layer: "top.png", layer_opacity: "0.5", opacity: "" }))
+      .toEqual({ brightness: 0.2, saturation: 1, tint: "#a8c8ff", flip: "both", crop: [10, 20, 30, 40], layer: "top.png",
+                 layer_opacity: 0.5 });
+    expect(editFromValues({ crop: "1, 2, 3" }).crop).toBeUndefined();
+    expect(editFromValues({ crop: "1, 2, x, 4" }).crop).toBeUndefined();
+    expect(editFromValues({ layer: "  ", tint: "" })).toEqual({});
+  });
+
   it("edit_as_css", () => {
     const css = editAsCss({ brightness: 0.2, saturation: 0, contrast: 1.5, flip: "both", opacity: 0.5,
                             crop: [10, 20, 30, 40], tint: "#a8c8ff" }, { w: 100, h: 200 });

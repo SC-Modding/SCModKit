@@ -16,7 +16,7 @@ use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_I
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::{Emitter, Manager};
 
-pub const VERSION: &str = "0.8.0";
+pub const VERSION: &str = "0.8.1";
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,

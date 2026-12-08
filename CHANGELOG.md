@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.6 (2026-12-09, release)
+A fix from a player's report: saving with SC Armour after the chapel's skill page. For modders, SC Mod Studio 0.8.1.
+
+**Downloads:** `SCModKit-1.1.6.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.1.6-modder.zip` for modders (this repo with SC Mod Studio 0.8.1 ready to run in `tools/SCModStudio/app`).
+The modder download is for making mods: unzip it into a folder of its own, never into the game.
+
+**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting, and your settings and saves are kept.
+
+**Fixed**
+- Saving could stop the game with "Can't get local object '_scmk_game_page.<locals>.<lambda>'" once the chapel's
+  skill page had been open with a mod's tab on it (SC Armour's Armour tab): the tab kept the mod itself in what the
+  game saves. It keeps only the tab's name and picture now. Your saves are fine: only saving failed, and it works
+  again after the update.
+
+**For modders**
+- SC Mod Studio 0.8.1: the **Link** and **Edit** forms on the Pictures page show the pictures they name while you type or
+  choose them (the game's, read where it is, and yours from `assets/<id>/`; an edit's colour, tint, flip and crop on
+  it), so you see which picture you are linking before **OK**.
+
 ## 1.1.5 (2026-12-08, release)
 For modders: SC Mod Studio 0.8.0's live link to the game, and pieces for mods that change fights (new enemy types,
 attack skills, perks of your own, her outfit stage). Also two fixes from players' reports.

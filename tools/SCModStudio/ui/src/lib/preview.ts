@@ -27,6 +27,36 @@ function num(v: unknown, neutral: number): number | null {
   return typeof v === "number" && v !== neutral ? v : null;
 }
 
+/** A Link or Edit form's preview: which form, and how the pictures are read (the game's by reference). */
+export interface FormPreview {
+  kind: "link" | "edit";
+  hasGame: boolean;
+  loadGame: (name: string) => Promise<string | null>;
+  loadMine: (name: string) => Promise<string | null>;
+}
+
+function typedNumber(v: unknown): number | undefined {
+  const s = String(v ?? "").trim();
+  const n = Number(s);
+  return s && Number.isFinite(n) ? n : undefined;
+}
+
+/** What the Edit form has typed so far, as an edit for the preview: numbers that don't read (yet) are left out. */
+export function editFromValues(v: Record<string, unknown>): Edit {
+  const e: Edit = {};
+  for (const k of ["brightness", "saturation", "contrast", "layer_opacity", "opacity"] as const) {
+    const n = typedNumber(v[k]);
+    if (n !== undefined) e[k] = n;
+  }
+  for (const k of ["tint", "flip", "layer"] as const) {
+    const s = String(v[k] ?? "").trim();
+    if (s) e[k] = s;
+  }
+  const crop = String(v.crop ?? "").split(",").map(typedNumber);
+  if (crop.length === 4 && crop.every((n) => n !== undefined)) e.crop = crop as number[];
+  return e;
+}
+
 export function editAsCss(e: Edit, size?: { w: number; h: number }): EditCss {
   const filter: string[] = [];
   const b = num(e.brightness, 0);

@@ -5167,7 +5167,11 @@ class PerkSets(unittest.TestCase):
         k["scmk_perk_set_open"]("sca_armour")
         self.assertIs(menu.scope["selected_perk_set"], tree)
         self.assertEqual(menu.scope["selected_perk_label"], "ui.perk_upgrade.scmk_sca_armour")
-        self.assertEqual([d["key"] for d in k["scmk_perk_sets_on"]()], ["sca_armour"])
+        # the tab screen's loop goes into a save while the skill page is shown: plain values only, no mod (a player's
+        # save failed on "Can't get local object '_scmk_game_page.<locals>.<lambda>'", 2026-12-09)
+        tabs = k["scmk_perk_sets_on"]()
+        self.assertEqual(tabs, [("sca_armour", "images/interface/church/perks/holy.png", "ui.perk_upgrade.scmk_sca_armour")])
+        pickle.dumps(tabs)
         m.enabled = False
         self.assertEqual(k["scmk_perk_sets_on"](), [])
 
