@@ -39,6 +39,7 @@ For how to use these together, see the guides in `docs/code/`.
 - [Pauses](#pauses)
 - [Motion](#motion)
 - [New scenes](#new-scenes)
+- [Sound](#sound)
 - [Data mods (scmk.json)](#data-mods-scmkjson)
 - [Enemy types](#enemy-types)
 - [Perks](#perks)
@@ -743,6 +744,18 @@ One clock for a scene's moving parts. `period`: seconds for a whole stroke (in a
 
 From now on the clock runs `speed` times as fast (1 = as made, 2 = twice), with no jump: every part on it stays in step. `clock.speed` is the speed now; `clock.t()` the clock's own seconds.
 
+### `clock.follow(fn, speed=(0.7, 1.6), force=(0.85, 1.15), every=0.25, glide=0.15)`
+
+From now on the clock's speed and force follow `fn()`, a value from 0 to 1 (her arousal, say; None: as made). The speed goes from `speed[0]` at 0 to `speed[1]` at 1, the force from `force[0]` to `force[1]`, both along `value ** 1.5` (slow to start, so the middle doesn't race). `fn` is asked at most every `every` seconds, and each answer moves them by at most `glide`, so a sudden drop slows the clock down over a moment, never at once. After a rest (nothing read the clock for a second, or a new follow), it starts at its target: nothing was moving. The speed is `set_speed`'s times this times an ease's (below); every change keeps the clock going from where it is, with no jump. `clock.follow(None)` stops following at once.
+
+### `clock.amount() -> float`
+
+The force now (1 = as made): how much of its made motion a part moves. The kit's `slide` and rigs scale by it themselves; scale your own layers' moves by it.
+
+### `clock.ease(to, seconds)`
+
+Eases one more factor on the speed from where it is to `to` over `seconds` (smoothly), and keeps it there: `clock.ease(0.3, 1.0)` slows to 0.3 times in a second, `clock.ease(1.0, 1.0)` goes back. For a climax's slow-down.
+
 ### `clock.phase(t=None) -> float`
 
 Where in the stroke it is, 0 to 1 (`t`: seconds since the clock started; now if not given).
@@ -766,6 +779,14 @@ True when a "once" player has reached its last frame.
 ### `scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable`
 
 A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
+
+### `scmk.motion.breathe(rise=2.0, fall=1.5, amount=0.01, paused=None, height=None, pivot=1.0) -> transform`
+
+A slight rise and fall, as the game's own `breath` but settable: the zoom grows by `amount` over `rise` seconds (easing in) and comes back over `fall` (easing out), again and again. Use it where the game uses its breath (`at`): it places the picture as that does (truecenter). `rise`, `fall`, `amount` and `height` may be functions, asked each frame. `paused()` True brings it back to rest within half a second and holds it there; it starts again from rest. `height` (the picture's height in pixels) and `pivot` (0 its top, 1 its bottom edge) keep that point still under the game's centred zoom: a body whose head is a layer of its own breathes about its neck (0.2). In a save it goes as None (the game's screen sets its breath again on its next redraw), so a save never needs the kit or your mod to load.
+
+### `scmk_breath_at(t, rise, fall, amount, height, pivot=1.0) -> (zoom, yoffset)`
+
+The breath's zoom and offset at `t` seconds, for your own drawing.
 
 ### `scmk.motion.quality() -> str`
 
@@ -858,6 +879,30 @@ Adds a whole new sex event made of the game's pictures (or yours) by reference. 
 ### `scmk_scene_check(key, spec, mod_id, known=None) -> list`
 
 The mistakes in a scene's spec, as `(field, message)` pairs; empty when it's right. With `known` (the game's names) it checks them too. `scmk.json`'s `"scenes"` and SC Mod Studio use it.
+
+## Sound
+
+_From `SCModKit/scmk_69_sound.rpy`._
+
+### `scmk.sound`
+
+Sound in step with a clock: `Loop` below.
+
+### `scmk.sound.Loop(clock, resolve, at=0.5) -> loop`
+
+A scene's sounds in step with a clock's strokes. `resolve(key)` gives a sound's file for a key, or None (SC mods give the game's `sfx_manager.resolve`). `at`: where in the first half of a stroke its sound starts (0 the start, 1 the deepest point). Only one loop plays at a time: `play` on one stops any other.
+
+### `loop.play(plan)`
+
+Starts the loop, or changes what it plays. `"quiet"`: the game's own channels each part waits for while they play (`{"stroke": ("sfx_action",), "breath": ("sfx_breath",), "moan": ("sfx_reaction",)}`), so the game's one-off sounds aren't doubled. `plan`: `"stroke"` (a key, once a stroke, two channels taking turns so one doesn't cut the last off), `"around"` (a key, quieter, once a stroke: other members), `"breath"` (a key, one after another, `"breath_gap"` seconds apart, at `"breath_volume"`), `"moan"` (a function giving a key) every `"moan_every"` strokes when the last moan is over. Leave out what it shouldn't play.
+
+### `loop.stop(fade=0.15)`
+
+Stops every sound of the loop, fading out over `fade` seconds.
+
+### `loop.playing`
+
+True while the loop plays.
 
 ## Data mods (scmk.json)
 

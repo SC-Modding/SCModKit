@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0 (2026-12-09, release)
+For players: with SC Motion 0.4.0, Battle Motion 0.5.0 and Gallery Motion 1.7.0, motion that follows her arousal,
+sounds in step in fights and the gallery, her breathing in fights and on the map, and the gallery's photo mode,
+camera and slideshow. The kit gives the general pieces; the mods tie them to the game.
+
+**Downloads:** `SCModKit-1.2.0.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.2.0-modder.zip` for modders (this repo with SC Mod Studio 0.8.1 ready to run in `tools/SCModStudio/app`).
+The modder download is for making mods: unzip it into a folder of its own, never into the game.
+
+**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting, and your settings and saves are kept. SC
+Motion 0.4.0, Battle Motion 0.5.0 and Gallery Motion 1.7.0 need this kit; older versions of them keep working with it.
+
+**For modders**
+- `clock.follow(fn, speed, force, every, glide)`: a clock's speed and force follow a value from 0 to 1 (her arousal),
+  0.7 to 1.6 times the speed and 85% to 115% of the force at first, along `value ** 1.5`, gliding, never jumping;
+  `clock.amount()` is the force now (the kit's slides and rigs scale by it); `clock.ease(to, seconds)` eases one more
+  factor on the speed (a climax's slow-down). The player's `set_speed` multiplies on top. The force moves a little
+  on every frame, never in a step; after a rest the follow starts at its target. Clocks are `NoRollback`: they
+  change while playing and stay out of rollback.
+- `scmk.sound.Loop(clock, resolve, at)`: a scene's sounds in step with a clock's strokes (the stroke on two channels
+  taking turns, a quieter "around", breaths with a gap and a volume, a moan every n strokes), the game's sounds by
+  their keys through the mod's `resolve`; `"quiet"` waits for the game's own channels. One loop plays at a time.
+  Five kit channels on the sfx mixer.
+- `scmk.motion.breathe(rise, fall, amount, paused, height)`: the game's own breath made settable (every number may be a
+  function), placed as the game's (truecenter), pausing to rest and starting again from rest, the bottom edge kept
+  or `pivot` point still; in a save it goes as None, so saves never need the kit or the mod; `scmk_breath_at(...)`.
+- API.md's Motion section: following, sound in step, breathing.
+
 ## 1.1.6 (2026-12-09, release)
 A fix from a player's report: saving with SC Armour after the chapel's skill page. For modders, SC Mod Studio 0.8.1.
 

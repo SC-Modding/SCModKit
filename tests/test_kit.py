@@ -126,7 +126,28 @@ def make_renpy(tmp, files=None):
     renpy.session = {}              # Ren'Py's: kept through a reload of the scripts
     renpy._files = files            # the tests' file table (a test changes a file in it, as a modder saving one)
     renpy.display = types.SimpleNamespace(im=make_fake_im())
+    renpy.music = FakeMusic()
     return renpy, config, store
+
+
+class FakeMusic(object):
+    # renpy.music, recording: what was played on which channel, what stopped; `playing` is what each channel plays now
+    def __init__(self):
+        self.channels, self.plays, self.stops, self.playing = {}, [], [], {}
+
+    def register_channel(self, name, mixer=None, loop=None, **kw):
+        self.channels[name] = mixer
+
+    def play(self, path, channel=None, loop=None, relative_volume=1.0, **kw):
+        self.plays.append((channel, path, relative_volume))
+        self.playing[channel] = path
+
+    def stop(self, channel=None, fadeout=None, **kw):
+        self.stops.append((channel, fadeout))
+        self.playing.pop(channel, None)
+
+    def get_playing(self, channel=None):
+        return self.playing.get(channel)
 
 
 class FakeSurface(object):
@@ -5849,6 +5870,411 @@ def spike_spring(lagged, stroke=0.8, k=180.0, c=11.0):
     return lambda t: out[int((t % 1.0) * n) % n]
 
 
+class MotionFollow(unittest.TestCase):
+    # 1.2: a clock whose speed and force follow a value (her arousal), with a timed ease (her climax)
+    def kit(self):
+        k = load_kit()
+        fake_display(k)
+        k["Fixed"] = lambda *children, **kw: types.SimpleNamespace(children=children, **kw)
+        k["AlphaMask"] = lambda child, mask: types.SimpleNamespace(child=child, mask=mask)
+        now = [100.0]
+        return k, k["scmk"].motion, now
+
+    def glide(self, c, now, n=20):
+        # enough updates for the follow to reach its target (an update every 0.25 s of real time)
+        for _ in range(n):
+            now[0] += 0.3
+            c.t()
+
+    def test_follow_maps_value(self):
+        k, motion, now = self.kit()
+        v = [0.0]
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: v[0])
+        self.glide(c, now)
+        self.assertAlmostEqual(c.speed, 0.7)
+        self.assertAlmostEqual(c.amount(), 0.85)
+        v[0] = 1.0
+        self.glide(c, now)
+        self.assertAlmostEqual(c.speed, 1.6)
+        self.assertAlmostEqual(c.amount(), 1.15)
+        v[0] = 0.5
+        self.glide(c, now)
+        self.assertAlmostEqual(c.speed, 0.7 + 0.9 * 0.5 ** 1.5, places=9)
+        self.assertAlmostEqual(c.amount(), 0.85 + 0.3 * 0.5 ** 1.5, places=9)
+        c.follow(None)                                                   # stops: as made
+        c.t()
+        self.assertAlmostEqual(c.speed, 1.0)
+        self.assertEqual(c.amount(), 1.0)
+        v[0] = None                                                      # a value of None follows nothing
+        c.follow(lambda: v[0])
+        self.glide(c, now)
+        self.assertAlmostEqual(c.speed, 1.0)
+
+    def test_follow_glides(self):
+        # the value falls from 1 to 0 at once (her climax, a load): the speed comes down step by step, no jump
+        k, motion, now = self.kit()
+        v = [1.0]
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: v[0])
+        self.glide(c, now)
+        v[0] = 0.0
+        last_speed, last_t = c.speed, c.t()
+        for _ in range(20):
+            now[0] += 0.3
+            t = c.t()
+            self.assertLessEqual(abs(c.speed - last_speed), 0.15 + 1e-9)
+            self.assertGreaterEqual(t, last_t)
+            last_speed, last_t = c.speed, t
+        self.assertAlmostEqual(c.speed, 0.7)
+
+    def test_snaps_after_a_rest(self):
+        # Task 11's game run: between close-ups nothing reads the clock; when one is drawn again after a rest (over a
+        # second), it starts at the speed of now (nothing moved meanwhile, so nothing jumps on screen)
+        k, motion, now = self.kit()
+        v = [0.0]
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: v[0])
+        c.t()
+        self.assertAlmostEqual(c.speed, 0.7)                             # the first read: at once
+        v[0] = 1.0
+        now[0] += 5.0                                                    # a rest: nobody drew
+        c.t()
+        self.assertAlmostEqual(c.speed, 1.6)
+        self.assertAlmostEqual(c.amount(), 1.15)
+        v[0] = 0.0
+        now[0] += 0.3                                                    # drawn: it glides
+        c.t()
+        self.assertAlmostEqual(c.speed, 1.45)
+
+    def test_force_glides_every_frame(self):
+        # review 5: the force multiplies the stroke now drawn, so it may never step: at most 0.3 a second, every frame
+        k, motion, now = self.kit()
+        v = [1.0]
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: v[0])
+        c.t()
+        self.assertAlmostEqual(c.amount(), 1.15)
+        v[0] = 0.0
+        last = c.amount()
+        for _ in range(150):                                             # 3 s at 50 frames a second
+            now[0] += 0.02
+            a = c.amount()
+            self.assertLessEqual(abs(a - last), 0.3 * 0.02 + 1e-9)
+            last = a
+        self.assertAlmostEqual(c.amount(), 0.85)
+
+    def test_speed_is_the_product(self):
+        k, motion, now = self.kit()
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.set_speed(2.0)                                                 # the player's speed slider
+        c.follow(lambda: 1.0)
+        self.glide(c, now)
+        c.ease(0.3, 1.0)
+        now[0] += 1.5
+        c.t()
+        self.assertAlmostEqual(c.speed, 2.0 * 1.6 * 0.3)
+
+    def test_ease_returns_to_current_target(self):
+        k, motion, now = self.kit()
+        v = [1.0]
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: v[0])
+        self.glide(c, now)
+        c.ease(0.3, 1.0)
+        now[0] += 1.5
+        c.t()
+        v[0] = 0.0                                                       # the game drops her arousal
+        c.ease(1.0, 1.0)
+        self.glide(c, now)
+        self.assertAlmostEqual(c.speed, 0.7)
+
+    def test_ease_is_smooth(self):
+        k, motion, now = self.kit()
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.ease(0.3, 1.0)
+        now[0] += 0.5
+        c.t()
+        self.assertAlmostEqual(c.speed, 0.65)                            # smoothstep halfway
+        now[0] += 0.6
+        c.t()
+        self.assertAlmostEqual(c.speed, 0.3)
+
+    def test_no_jump(self):
+        # every change rebases the clock: its time runs on from where it was, never back, never skipping ahead
+        k, motion, now = self.kit()
+        v = [0.0]
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: v[0])
+        last = c.t()
+        for step in range(60):
+            if step == 10:
+                v[0] = 1.0
+            if step == 30:
+                c.ease(0.3, 1.0)
+            if step == 40:
+                c.ease(1.0, 1.0)
+            now[0] += 0.05
+            t = c.t()
+            self.assertGreater(t, last)
+            self.assertLessEqual(t - last, 0.05 * 1.6 + 1e-9)
+            last = t
+
+    def test_follow_stays_out_of_saves(self):
+        k, motion, now = self.kit()
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: 0.5)
+        self.assertIsInstance(c, FakeNoRollback)
+
+    def test_slide_scales_by_amount(self):
+        k, motion, now = self.kit()
+        c = motion.Clock(1.0, time=lambda: now[0])
+        c.follow(lambda: 1.0)
+        self.glide(c, now)
+        d = motion.slide("moving", "static", dx=100, clock=c, dy=(10, 4), hold=lambda: 1.0)
+        trans = types.SimpleNamespace(xoffset=0, yoffset=0)
+        d.children[0].function(trans, 0, 0)
+        self.assertAlmostEqual(trans.xoffset, -115.0)
+        self.assertAlmostEqual(trans.yoffset, 10 + (4 - 10) * 1.15)
+
+
+class Breathing(unittest.TestCase):
+    # 1.2: a slight rise and fall for a sprite, the game's own breath made settable (her sprite in fights, the map)
+    def kit(self):
+        k = load_kit()
+        fake_display(k)
+        return k, k["scmk"].motion
+
+    def frame(self, t, st):
+        trans = types.SimpleNamespace(zoom=1.0, yoffset=0)
+        t.function(trans, st, st)
+        return trans
+
+    def test_breath_shape(self):
+        k, motion = self.kit()
+        at = k["scmk_breath_at"]
+        z, y = at(2.0, 2.0, 1.5, 0.01, 1000)
+        self.assertAlmostEqual(z, 1.01)
+        self.assertAlmostEqual(y, -5.0)                                  # the bottom edge stays put
+        for t in (0.0, 3.5, 7.0):
+            z, y = at(t, 2.0, 1.5, 0.01, 1000)
+            self.assertAlmostEqual(z, 1.0)
+            self.assertAlmostEqual(y, 0.0)
+        z1, _ = at(1.0, 2.0, 1.5, 0.01, 1000)
+        self.assertTrue(1.0 < z1 < 1.01)
+        self.assertEqual(at(2.0, 2.0, 1.5, 0.01, None)[1], 0.0)          # no height: no correction
+
+    def test_paused_eases_to_rest(self):
+        k, motion = self.kit()
+        p = [False]
+        t = motion.breathe(amount=0.01, paused=lambda: p[0])
+        st = 0.0
+        while st < 2.0:
+            st += 0.05
+            tr = self.frame(t, st)
+        self.assertGreater(tr.zoom, 1.009)
+        p[0] = True
+        zooms = []
+        for _ in range(12):                                              # 0.6 s
+            st += 0.05
+            zooms.append(self.frame(t, st).zoom)
+        self.assertEqual(zooms, sorted(zooms, reverse=True))             # down, never up
+        self.assertAlmostEqual(zooms[-1], 1.0)
+        p[0] = False
+        st += 0.05
+        self.assertAlmostEqual(self.frame(t, st).zoom, 1.0, places=3)    # starts again from rest: no jump
+
+    def test_breath_can_be_saved(self):
+        # Task 11's game run: the game keeps its breath transform in hero_sprite's screen variables, which a save
+        # takes: the breathing must be an object of a class of the kit's, never a function inside a function
+        k, motion = self.kit()
+        t = motion.breathe(amount=0.01)
+        self.assertNotIn("<locals>", type(t.function).__qualname__)
+        self.assertNotIn("<locals>", getattr(t.function, "__qualname__", ""))
+        self.assertEqual(type(t.function).__name__, "SCMKBreath")
+        self.assertIsInstance(t.function, FakeNoRollback)
+
+    def test_breath_saves_as_nothing(self):
+        # review 7: a save holds the game's screen variables; the breathing goes in as None (the screen sets its breath
+        # again on its next redraw), so a save loads without the kit or the mod that made it
+        k, motion = self.kit()
+        t = motion.breathe(rise=lambda: 2.0, amount=lambda: 0.01)
+        self.assertIsNone(pickle.loads(pickle.dumps(t.function)))
+
+    def test_breath_pivot(self):
+        # review 8: the point that stays still: 1 the bottom edge (as before), 0.2 near her neck (her head is its own
+        # layer, so her body mustn't slide against it)
+        k, motion = self.kit()
+        at = k["scmk_breath_at"]
+        self.assertAlmostEqual(at(2.0, 2.0, 1.5, 0.01, 1000, 1.0)[1], -5.0)
+        self.assertAlmostEqual(at(2.0, 2.0, 1.5, 0.01, 1000, 0.2)[1], 3.0)
+        self.assertAlmostEqual(at(2.0, 2.0, 1.5, 0.01, 1000, 0.5)[1], 0.0)
+
+    def test_placed_as_the_games(self):
+        # the game's breath is truecenter: in its place, the picture stays where the game puts it
+        k, motion = self.kit()
+        tr = types.SimpleNamespace(zoom=1.0, yoffset=0)
+        motion.breathe().function(tr, 0.1, 0.1)
+        self.assertEqual((tr.xpos, tr.ypos, tr.xanchor, tr.yanchor), (0.5, 0.5, 0.5, 0.5))
+
+    def test_functions_asked_each_frame(self):
+        k, motion = self.kit()
+        asked = []
+        t = motion.breathe(rise=lambda: asked.append("r") or 2.0, amount=lambda: asked.append("a") or 0.01)
+        for st in (0.1, 0.2, 0.3):
+            self.frame(t, st)
+        self.assertEqual(asked.count("r"), 3)
+        self.assertEqual(asked.count("a"), 3)
+
+
+class SoundLoop(unittest.TestCase):
+    # 1.2: one sound loop on a clock (the gallery viewer's, made general): strokes, around, breath, moans
+    def kit(self):
+        k = load_kit()
+        now = [100.0]
+        clock = k["scmk"].motion.Clock(1.0, time=lambda: now[0])
+        files = {"stroke": "s.ogg", "jerk": "j.ogg", "breath": "b.ogg", "moan_low": "m.ogg"}
+        return k, clock, now, files
+
+    def go(self, k, now, seconds, step=0.05):
+        for _ in range(int(round(seconds / step))):
+            now[0] += step
+            k["_scmk_sound_ticks"]()
+
+    def plan(self, **kw):
+        p = {"stroke": "stroke", "around": None, "breath": None, "breath_gap": 0.0, "breath_volume": 1.0,
+             "moan": None, "moan_every": 3}
+        p.update(kw)
+        return p
+
+    def test_stroke_on_time_alternating(self):
+        k, clock, now, files = self.kit()
+        music = k["renpy"].music
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan(around="jerk"))
+        self.go(k, now, 0.2)
+        self.assertEqual(music.plays, [])                                # not yet a quarter of the stroke
+        self.go(k, now, 2.85)
+        strokes = [p for p in music.plays if p[1] == "s.ogg"]
+        self.assertEqual([p[0] for p in strokes], ["scmk_sfx_a", "scmk_sfx_b", "scmk_sfx_a"])
+        self.assertEqual({p[2] for p in strokes}, {0.85})
+        self.assertEqual([p for p in music.plays if p[1] == "j.ogg"], [("scmk_sfx_c", "j.ogg", 0.45)] * 3)
+        self.assertEqual(set(music.channels), {"scmk_sfx_a", "scmk_sfx_b", "scmk_sfx_c", "scmk_sfx_d", "scmk_sfx_e"})
+        self.assertEqual(set(music.channels.values()), {"sfx"})
+
+    def test_moan_every_and_not_over_itself(self):
+        k, clock, now, files = self.kit()
+        music = k["renpy"].music
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan(moan=lambda: "moan_low", moan_every=2))
+        self.go(k, now, 4.0)                                            # 4 strokes, the moan still playing
+        self.assertEqual([p for p in music.plays if p[0] == "scmk_sfx_e"], [("scmk_sfx_e", "m.ogg", 1.0)])
+        music.playing.pop("scmk_sfx_e")                                  # it ended
+        self.go(k, now, 2.0)
+        self.assertEqual(len([p for p in music.plays if p[0] == "scmk_sfx_e"]), 2)
+
+    def test_breath_gap_and_volume(self):
+        k, clock, now, files = self.kit()
+        music = k["renpy"].music
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan(stroke=None, breath="breath", breath_gap=1.0, breath_volume=0.6))
+        self.go(k, now, 0.1)
+        self.assertEqual(music.plays, [("scmk_sfx_d", "b.ogg", 0.6)])   # the first at once
+        music.playing.pop("scmk_sfx_d")                                  # it ended
+        self.go(k, now, 0.9)
+        self.assertEqual(len(music.plays), 1)                            # the gap
+        self.go(k, now, 0.2)
+        self.assertEqual(len(music.plays), 2)
+
+    def test_play_again_updates_without_restarting(self):
+        # a plan sent again (her arousal rising, every tick): the same loop goes on, its screen shown once
+        k, clock, now, files = self.kit()
+        shown, screens = [], set()
+        k["renpy"].show_screen = lambda name, *a, **kw: (shown.append(name), screens.add(name))
+        k["renpy"].get_screen = lambda name: name if name in screens else None
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan())
+        self.go(k, now, 1.0)
+        cycle = loop._cycle
+        loop.play(self.plan(moan_every=1))
+        self.assertEqual(shown, ["scmk_sound_tick"])
+        self.assertEqual(loop._cycle, cycle)
+        self.assertEqual(loop.plan["moan_every"], 1)
+
+    def test_play_again_after_its_screen_went(self):
+        # Task 11's game run: a gallery replay ended with the loop playing; its tick screen went with the replay. The
+        # next viewer's play must show it again, or the loop stays silent
+        k, clock, now, files = self.kit()
+        shown, screens = [], set()
+        k["renpy"].show_screen = lambda name, *a, **kw: (shown.append(name), screens.add(name))
+        k["renpy"].get_screen = lambda name: name if name in screens else None
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan())
+        screens.clear()                                                  # the replay ended
+        loop.play(self.plan())
+        self.assertEqual(shown, ["scmk_sound_tick", "scmk_sound_tick"])
+        self.go(k, now, 1.0)
+        self.assertTrue(k["renpy"].music.plays)
+
+    def test_quiet_channels_wait(self):
+        # review 2: the game's own one-off sounds on its channels: the loop's parts wait while those play
+        k, clock, now, files = self.kit()
+        music = k["renpy"].music
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        music.playing.update({"sfx_action": "x", "sfx_breath": "y", "sfx_reaction": "z"})
+        loop.play(self.plan(breath="breath", moan=lambda: "moan_low", moan_every=1,
+                            quiet={"stroke": ("sfx_action",), "breath": ("sfx_breath",), "moan": ("sfx_reaction",)}))
+        self.go(k, now, 1.5)
+        self.assertEqual(music.plays, [])
+        for ch in ("sfx_action", "sfx_breath", "sfx_reaction"):
+            music.playing.pop(ch)
+        self.go(k, now, 3.0)
+        self.assertEqual({p[0] for p in music.plays}, {"scmk_sfx_a", "scmk_sfx_b", "scmk_sfx_d", "scmk_sfx_e"})
+
+    def test_one_loop_at_a_time(self):
+        k, clock, now, files = self.kit()
+        music = k["renpy"].music
+        a = k["scmk"].sound.Loop(clock, files.get)
+        b = k["scmk"].sound.Loop(clock, files.get)
+        a.play(self.plan())
+        b.play(self.plan())
+        self.assertFalse(a.playing)
+        self.assertTrue(b.playing)
+        self.go(k, now, 1.0)
+        self.assertEqual(len([p for p in music.plays if p[1] == "s.ogg"]), 1)   # one stroke, not two
+
+    def test_stop_fades_all_five(self):
+        k, clock, now, files = self.kit()
+        music = k["renpy"].music
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan())
+        loop.stop()
+        self.assertEqual(sorted(music.stops), [("scmk_sfx_" + c, 0.15) for c in "abcde"])
+        self.assertFalse(loop.playing)
+        self.go(k, now, 2.0)
+        self.assertEqual(music.plays, [])
+
+    def test_unknown_key_logged_once(self):
+        k, clock, now, files = self.kit()
+        logs = []
+        k["scmk"].log = logs.append
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        loop.play(self.plan(stroke="nothing"))
+        self.go(k, now, 3.0)
+        self.assertEqual(k["renpy"].music.plays, [])
+        self.assertEqual(len([l for l in logs if "nothing" in l]), 1)
+
+    def test_loop_stays_out_of_saves(self):
+        k, clock, now, files = self.kit()
+        loop = k["scmk"].sound.Loop(clock, files.get)
+        self.assertIsInstance(loop, FakeNoRollback)
+        self.assertIsInstance(k["SCMK_SOUND"], FakeNoRollback)
+        text = _read(os.path.join(KIT, "scmk_69_sound.rpy"), "utf-8")
+        screen = text[text.index("screen scmk_sound_tick():"):]
+        body = [l.strip() for l in screen.splitlines()[1:] if l.strip() and not l.strip().startswith("#")]
+        self.assertEqual(body, ["timer 0.05 repeat True action Function(_scmk_sound_ticks, _update_screens=False)"])   # no variables, no redraw
+
+
 class Rig(unittest.TestCase):
     # scmk.motion.rig: a Spine-style skeleton and its skin, bent on the graphics card (synthetic rigs only)
     # three bones in a 400 x 200 picture, origin at its centre, y up as in Spine: root at (200, 100) in the
@@ -6449,6 +6875,22 @@ class Rig(unittest.TestCase):
         self.assertEqual(d.fn(0, 0)[0].children[0].u["u_t0"], (10.0, 0.0))
         held[0] = False
         self.assertNotEqual(d.fn(0, 0)[0].children[0].u["u_t0"], (10.0, 0.0))
+
+    def test_rig_scales_by_the_clocks_amount(self):
+        # 1.2: a following clock's force scales the rig's moves (its amount), the setup pose untouched
+        k, rig = self.rig()
+        now = [50.0]
+        c = k["scmk"].motion.Clock(2.0, time=lambda: now[0])
+        c.follow(lambda: 1.0)
+        for _ in range(20):
+            now[0] += 0.3
+            c.t()
+        seen = []
+        orig = rig.pose
+        rig.pose = lambda t, anim=None, amount=1.0, **kw: (seen.append(amount), orig(t, anim, amount, **kw))[1]
+        d = rig.displayable("body.png", clock=c, amount=0.5)
+        d.fn(0, 0)
+        self.assertAlmostEqual(seen[-1], 0.5 * 1.15)
 
     def test_bad_files_give_none(self):
         bad_skin = dict(self.SKIN, skin={"root": [200, 100, 30], "tail": [10, 10, 5]})

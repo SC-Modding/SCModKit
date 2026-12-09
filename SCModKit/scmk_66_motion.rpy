@@ -20,6 +20,12 @@
 ## One clock for a scene's moving parts. `period`: seconds for a whole stroke (in and out). `mode`: "smooth" (eased) or "step" (snaps). It counts real time from when it's made, so a screen the game rebuilds doesn't restart it. `time`: where it reads the time (for tests).
 ## api: clock.set_speed(speed)
 ## From now on the clock runs `speed` times as fast (1 = as made, 2 = twice), with no jump: every part on it stays in step. `clock.speed` is the speed now; `clock.t()` the clock's own seconds.
+## api: clock.follow(fn, speed=(0.7, 1.6), force=(0.85, 1.15), every=0.25, glide=0.15)
+## From now on the clock's speed and force follow `fn()`, a value from 0 to 1 (her arousal, say; None: as made). The speed goes from `speed[0]` at 0 to `speed[1]` at 1, the force from `force[0]` to `force[1]`, both along `value ** 1.5` (slow to start, so the middle doesn't race). `fn` is asked at most every `every` seconds, and each answer moves them by at most `glide`, so a sudden drop slows the clock down over a moment, never at once. After a rest (nothing read the clock for a second, or a new follow), it starts at its target: nothing was moving. The speed is `set_speed`'s times this times an ease's (below); every change keeps the clock going from where it is, with no jump. `clock.follow(None)` stops following at once.
+## api: clock.amount() -> float
+## The force now (1 = as made): how much of its made motion a part moves. The kit's `slide` and rigs scale by it themselves; scale your own layers' moves by it.
+## api: clock.ease(to, seconds)
+## Eases one more factor on the speed from where it is to `to` over `seconds` (smoothly), and keeps it there: `clock.ease(0.3, 1.0)` slows to 0.3 times in a second, `clock.ease(1.0, 1.0)` goes back. For a climax's slow-down.
 ## api: clock.phase(t=None) -> float
 ## Where in the stroke it is, 0 to 1 (`t`: seconds since the clock started; now if not given).
 ## api: clock.stroke(t=None) -> int
@@ -32,6 +38,10 @@
 ## True when a "once" player has reached its last frame.
 ## api: scmk.motion.slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None) -> displayable
 ## A layer that slides with the clock's depth: `moving` goes `dx` pixels left at the deepest point (and from `dy[0]` to `dy[1]` down), `static` stays on top. `mask`: a picture whose clear parts hide `moving`. `hold`: a function giving a depth to stay at (0 to 1), or None to follow the clock. `size`: the layers' size, the game's screen if not given.
+## api: scmk.motion.breathe(rise=2.0, fall=1.5, amount=0.01, paused=None, height=None, pivot=1.0) -> transform
+## A slight rise and fall, as the game's own `breath` but settable: the zoom grows by `amount` over `rise` seconds (easing in) and comes back over `fall` (easing out), again and again. Use it where the game uses its breath (`at`): it places the picture as that does (truecenter). `rise`, `fall`, `amount` and `height` may be functions, asked each frame. `paused()` True brings it back to rest within half a second and holds it there; it starts again from rest. `height` (the picture's height in pixels) and `pivot` (0 its top, 1 its bottom edge) keep that point still under the game's centred zoom: a body whose head is a layer of its own breathes about its neck (0.2). In a save it goes as None (the game's screen sets its breath again on its next redraw), so a save never needs the kit or your mod to load.
+## api: scmk_breath_at(t, rise, fall, amount, height, pivot=1.0) -> (zoom, yoffset)
+## The breath's zoom and offset at `t` seconds, for your own drawing.
 ## api: scmk.motion.quality() -> str
 ## How finely rigs are drawn now: "light", "medium", "high", "ultra" or "extreme" (`SCMK_TIERS`). The player's choice on the Game page (Performance), or Auto's pick for this PC, or "high" until Auto has measured. Auto measures while a rig is drawn (a small probe times the screen's frames while a rig is on it): 1 s to warm up, 3 s on Light (the game's own pace on this PC), then 3 s a tier from Medium up, while the frames keep at 95% of that pace and 95% of them come within 1.25 times Light's. The pace is 95% of Light's frame rate, no more than the screen's rate (or the frame cap) and no less than 60 fps, so a fast screen the game itself can't fill doesn't push every tier down. A tier that doesn't pass is measured once more, and failing twice settles one below. The pick is kept with its pace, per graphics card, screen size and rate (a pick from before 1.0.1 is measured once more); if the game then runs under 80% of that pace for 5 s, one tier lower for the rest of the session.
 ## api: scmk.motion.knobs(tier=None) -> dict
@@ -44,7 +54,9 @@ init -880 python:
     import time as _scmk_motion_time
     import math as _scmk_motion_math
 
-    class SCMKClock(object):
+    class SCMKClock(NoRollback):
+        # NoRollback: a clock changes while playing (its speed follows her arousal): it stays out of rollback, and
+        # nothing of the game's state holds one (so no save does)
         def __init__(self, period=0.8, mode="smooth", time=None):
             if not period or period <= 0:
                 raise ValueError("a clock's period is a number of seconds above 0")
@@ -55,15 +67,99 @@ init -880 python:
             self.t0 = self._time()
             # time runs at `speed` since `_base_now`, when the clock read `_base_t`
             self.speed, self._base_now, self._base_t = 1.0, self.t0, 0.0
+            # speed = the base (set_speed) x the follow factor x the ease factor
+            self._base = 1.0
+            self._follow, self._next = None, 0.0
+            self._fspeed, self._fforce, self._every, self._glide = (0.7, 1.6), (0.85, 1.15), 0.25, 0.15
+            self._ff, self._fa, self._ta = 1.0, 1.0, 1.0    # speed factor; force now and its target
+            self._frate = 0.3                                # the force moves at most this much a second
+            self._ease, self._ef = None, 1.0             # (from, to, start, seconds) while easing
+            self._last_read = None                       # when something last read the clock (real time)
+
+        def _raw_t(self, now):
+            return self._base_t + (now - self._base_now) * self.speed
+
+        def _apply(self, now):
+            # a new speed from `now` on, the clock's time going on from where it is (no jump)
+            speed = self._base * self._ff * self._ef
+            if speed != self.speed:
+                self._base_t, self._base_now = self._raw_t(now), now
+                self.speed = speed
+
+        def _update(self, now):
+            # after a rest (nobody drew from the clock for a second, or never), the follow starts at its target: nothing
+            # was moving, so nothing jumps on screen
+            rested = self._last_read is None or now - self._last_read > 1.0
+            dt = 0.0 if self._last_read is None else max(0.0, now - self._last_read)
+            self._last_read = now
+            if self._follow is not None and (now >= self._next or rested):
+                self._next = now + self._every
+                try:
+                    v = self._follow()
+                except Exception:
+                    v = None
+                if v is None:
+                    ts, ta = 1.0, 1.0
+                else:
+                    w = max(0.0, min(1.0, float(v))) ** 1.5
+                    ts = self._fspeed[0] + (self._fspeed[1] - self._fspeed[0]) * w
+                    ta = self._fforce[0] + (self._fforce[1] - self._fforce[0]) * w
+                self._ta = ta
+                if rested:
+                    self._ff, self._fa = ts, ta
+                else:
+                    g = self._glide
+                    self._ff += max(-g, min(g, ts - self._ff))
+            if not rested and self._fa != self._ta:
+                # the force multiplies the stroke now drawn: it moves on every read, never in a step
+                step = self._frate * dt
+                self._fa += max(-step, min(step, self._ta - self._fa))
+            if self._ease is not None:
+                a, b, start, seconds = self._ease
+                f = 1.0 if seconds <= 0 else max(0.0, min(1.0, (now - start) / seconds))
+                self._ef = a + (b - a) * f * f * (3.0 - 2.0 * f)
+                if f >= 1.0:
+                    self._ef, self._ease = b, None
+            self._apply(now)
 
         def t(self):
-            return self._base_t + (self._time() - self._base_now) * self.speed
+            now = self._time()
+            self._update(now)
+            return self._raw_t(now)
 
         def set_speed(self, speed):
             if isinstance(speed, bool) or not isinstance(speed, (int, float)) or speed <= 0:
                 raise ValueError("a clock's speed is a number above 0 (1 = as made)")
-            self._base_t, self._base_now = self.t(), self._time()
-            self.speed = float(speed)
+            now = self._time()
+            self._update(now)
+            self._base = float(speed)
+            self._apply(now)
+
+        def follow(self, fn, speed=(0.7, 1.6), force=(0.85, 1.15), every=0.25, glide=0.15):
+            # the speed and force follow fn() (0 to 1, or None: as made), asked at most every `every` seconds,
+            # moving toward it by at most `glide` an update; follow(None) stops at once
+            now = self._time()
+            self._update(now)
+            if self._follow is None:
+                self._last_read = None                   # a new follow starts at its target on the first read
+            self._follow, self._next = fn, 0.0
+            self._fspeed, self._fforce = (float(speed[0]), float(speed[1])), (float(force[0]), float(force[1]))
+            self._every, self._glide = float(every), float(glide)
+            if fn is None:
+                self._ff, self._fa, self._ta = 1.0, 1.0, 1.0
+            self._apply(now)
+
+        def amount(self):
+            # the force now: how much of a part's made motion it moves (1 = as made)
+            self._update(self._time())
+            return self._fa
+
+        def ease(self, to, seconds):
+            # an extra factor on the speed, eased from where it is to `to` over `seconds` (1 = none)
+            now = self._time()
+            self._update(now)
+            self._ease = (self._ef, float(to), now, float(seconds))
+            self._update(now)
 
         def phase(self, t=None):
             t = self.t() if t is None else t
@@ -124,6 +220,66 @@ init -880 python:
     def _scmk_motion_player(d):
         return getattr(d, "scmk_frames", None)
 
+    # ---- breathing: a slight rise and fall, the game's own breath made settable --------------------------------
+    def _scmk_breath_call(x):
+        return x() if callable(x) else x
+
+    def scmk_breath_at(t, rise, fall, amount, height, pivot=1.0):
+        # (zoom, yoffset) at `t` seconds: up `amount` over `rise` (Ren'Py's easein), down over `fall` (easeout); the
+        # yoffset keeps the point `pivot` of the height (0 top, 1 bottom) still under a centred zoom (no height: none)
+        rise, fall = max(0.01, float(rise)), max(0.01, float(fall))
+        tp = float(t) % (rise + fall)
+        if tp < rise:
+            s = _scmk_motion_math.cos((1.0 - tp / rise) * _scmk_motion_math.pi / 2.0)
+        else:
+            s = 1.0 - (1.0 - _scmk_motion_math.cos((tp - rise) / fall * _scmk_motion_math.pi / 2.0))
+        zoom = 1.0 + float(amount) * s
+        return zoom, (-(zoom - 1.0) * float(height) * (float(pivot) - 0.5) if height else 0.0)
+
+    class SCMKBreath(NoRollback):
+        # the breathing's own function: an object of the kit's class (the game keeps its breath in a screen's
+        # variables, which a save takes: a function inside a function couldn't be saved). Its settings are numbers or
+        # the mod's own functions, saved by name.
+        def __init__(self, rise, fall, amount, paused, height, pivot=1.0):
+            self.rise, self.fall, self.amount, self.paused, self.height = rise, fall, amount, paused, height
+            self.pivot = pivot
+            self.tb, self.last, self.z = 0.0, None, 1.0
+
+        def __reduce__(self):
+            # in a save (the game keeps its breath in a screen's variables) it goes as None: the screen sets its
+            # breath again on its next redraw, so a save loads without the kit or the mod that made this
+            return (type(None), ())
+
+        def __call__(self, trans, st, at):
+            last = self.last
+            dt = 0.0 if last is None or st < last else st - last          # a rebuilt screen: st back at 0
+            self.last = st
+            r, fa, a, h = (_scmk_breath_call(self.rise), _scmk_breath_call(self.fall),
+                           _scmk_breath_call(self.amount), _scmk_breath_call(self.height))
+            pv = float(_scmk_breath_call(self.pivot))
+            held = False
+            if self.paused is not None:
+                try:
+                    held = bool(self.paused())
+                except Exception:
+                    held = False
+            if held or (self.z > 1.0 and self.tb == 0.0):
+                # back to rest within half a second, and start again from rest (no jump)
+                self.z = max(1.0, self.z - max(0.0, float(a)) * dt / 0.5)
+                self.tb = 0.0
+                z = self.z
+                y = -(z - 1.0) * float(h) * (pv - 0.5) if h else 0.0
+            else:
+                self.tb += dt
+                z, y = scmk_breath_at(self.tb, r, fa, a, h, pv)
+                self.z = z
+            trans.zoom, trans.yoffset = z, y
+            trans.xpos, trans.ypos, trans.xanchor, trans.yanchor = 0.5, 0.5, 0.5, 0.5     # as the game's: truecenter
+            return 0
+
+    def _scmk_motion_breathe(rise=2.0, fall=1.5, amount=0.01, paused=None, height=None, pivot=1.0):
+        return Transform(function=SCMKBreath(rise, fall, amount, paused, height, pivot))
+
     def _scmk_motion_slide(moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None):
         dy0, dy1 = dy
         if size is None:
@@ -134,6 +290,7 @@ init -880 python:
             depth = hold() if hold is not None else None
             if depth is None:
                 depth = clock.depth()
+            depth *= clock.amount() if hasattr(clock, "amount") else 1.0      # the force: the stroke's length
             trans.xoffset = -dx * depth
             trans.yoffset = dy0 + (dy1 - dy0) * depth
             return 0
@@ -493,6 +650,9 @@ init -880 python:
 
         def slide(self, moving, static, dx, clock, mask=None, dy=(0, 0), hold=None, size=None):
             return _scmk_motion_slide(moving, static, dx, clock, mask, dy, hold, size)
+
+        def breathe(self, rise=2.0, fall=1.5, amount=0.01, paused=None, height=None, pivot=1.0):
+            return _scmk_motion_breathe(rise, fall, amount, paused, height, pivot)
 
     SCMKKit.motion = SCMKMotion()
 

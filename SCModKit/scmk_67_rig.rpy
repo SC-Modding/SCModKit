@@ -576,7 +576,8 @@ init -880 python:
                 else:
                     t = st
                 row = _scmk_motion_knobs_now()
-                pose = rig.pose(t, anim, _scmk_rig_call(amount), samples=row["samples"])
+                force = clock.amount() if clock is not None and hasattr(clock, "amount") else 1.0
+                pose = rig.pose(t, anim, _scmk_rig_call(amount) * force, samples=row["samples"])
                 shown = [bent("picture", _scmk_rig_call(picture), pose)]
                 for bone, p in parts.items():
                     d = _scmk_rig_call(p)

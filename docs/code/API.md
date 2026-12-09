@@ -260,6 +260,7 @@ scmk.motion.once_done(cum)                         # True once it's on its last 
 
 - One clock per scene, and every moving part of the scene on it: they stay in step, and the clock runs on real time, so a screen the game rebuilds between turns doesn't make the loop start again.
 - `CLOCK.set_speed(1.5)` for a speed option: from now on everything on the clock runs half as fast again, with no jump. Your own timing reads `CLOCK.t()` (the clock's seconds), not the wall clock, so it follows too.
+- `CLOCK.follow(lambda: hero.arousal / 100.0)` (since 1.2): the speed and the force follow a value from 0 to 1, slow and gentle at 0, fast and hard at 1 (0.7 to 1.6 times the speed, 85% to 115% of the made motion, both settable). The value is asked a few times a second and the speed glides to it, so a sudden drop never jumps. After a rest (nothing drew from the clock for a second) it starts at the speed of now. `CLOCK.amount()` is the force now: the kit's slides and rigs scale by it themselves, scale your own layers' moves by it. `CLOCK.ease(0.3, 1.0)` slows everything to 0.3 times over a second (a climax), `CLOCK.ease(1.0, 1.0)` goes back. The player's speed option (`set_speed`) multiplies on top. `CLOCK.follow(None)` stops following.
 - `CLOCK.phase()` is where in the stroke it is (0 to 1), `CLOCK.stroke()` how many whole strokes have gone by, and `CLOCK.depth()` how far in (0 out, 1 deepest; eased in "smooth" mode, 0 at a quarter of the stroke and 1 at three quarters). Each takes `t`, the clock's seconds, or reads now.
 - `frames` without a clock counts from when it's shown (`fps`). A `"once"` counts each frame from when it's first drawn: a pause in the game delays a frame, it never skips one.
 - These are displayables: show them, or put them in for one of the game's pictures with `MOD.replace_image`. The frames are your mod's own pictures, never copies of the game's.
@@ -341,6 +342,22 @@ SCENE = scmk.motion.rig_scene("rigs/myscene/scene.json", mod=MYMOD, active=lambd
 - Every key of `scene.json`, in tables: [RIG_FORMAT.md](RIG_FORMAT.md#scenejson).
 
 **Making a rig's files with a script.** `tools/SCRig` (package `scrig_core`, see its README) has the kit's own rig maths in plain Python (`kitmath`, generated from the kit, the same numbers as the game), motion generators that bake into a skeleton's keys (`gen`: eases, pushes with a lag, a damped spring, keys by hand), the files made from pivots and centres and written the same way every time (`rigfile`), and shapes taken from a picture's alpha only, written in one colour (`masks`). SC Motion's bandit rig is made with it (that script isn't published); `tools/SCRig/tests/test_scrig.py` builds the same stroke and fold as examples. For a preview or a script at Extreme, `kitmath.frame_clock(rig, 60)` makes the springs move one frame per pose instead of by the PC's clock, and `rigfile.check(skeleton, skin)` runs the kit's own checks on a rig before you ship it.
+
+**Breathing (since 1.2).** `scmk.motion.breathe(rise=2.0, fall=1.5, amount=0.01, paused=..., height=...)` is a transform like the game's own `breath` (a 0.2% zoom, 2.5 s up, 1.5 s down), with every number settable or a function asked each frame. `paused()` True brings it to rest within half a second; it starts again from rest, so nothing jumps. `height` with `pivot` (0 the top, 1 the bottom edge, as at first) keeps that point still: a body whose head is a layer of its own breathes about its neck (0.2). In a save it goes as None (the game's screen sets its breath again when it redraws), so saves never need the kit or your mod to load. `scmk_breath_at(t, rise, fall, amount, height)` gives the zoom and offset at a moment, for your own drawing.
+
+**Sound in step (since 1.2).** A scene's sounds with its strokes, the game's own sounds by reference:
+
+```python
+LOOP = scmk.sound.Loop(CLOCK, sfx_manager.resolve)            # resolve(key) -> the game's file, or None
+LOOP.play({"stroke": "sex.jerk", "breath": "sex.breath", "breath_gap": 0.5, "breath_volume": 0.8,
+           "moan": lambda: get_arousal_moan_sfx_key(hero), "moan_every": 3})
+LOOP.stop()
+```
+
+- The stroke sound plays once a stroke, at `at` of its first half (0.5 by default), on two channels taking turns, so a sound longer than a stroke isn't cut off. `"around"` is a quieter one for other members. Breaths play one after another, `"breath_gap"` seconds apart; a moan every `"moan_every"` strokes, only when the last one is over. `"quiet"` names the game's channels each part waits for while they play (`{"stroke": ("sfx_action",), "breath": ("sfx_breath",), "moan": ("sfx_reaction",)}`), so the game's own one-off sounds aren't doubled. Leave out what shouldn't play; `play` again changes the plan on the fly (her arousal rising).
+- **One loop at a time:** `play` on a loop stops any other kit loop first, so a fight's loop and the gallery's never sound together.
+- The kit's own five channels, on the game's sfx mixer: the player's sound volume applies. A key with no file is written once to your log and skipped.
+- Loops stay out of saves; keep yours in a variable set at init, never in a screen's variables.
 
 ## Events
 
