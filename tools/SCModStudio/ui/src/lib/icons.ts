@@ -20,6 +20,8 @@ export const ICONS: Record<string, IconShape> = {
   "file-plus": { d: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M12 12v6M9 15h6" },
   "folder-open": { d: "M3 18V7a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v2M3 18l3-7h16l-3 7z" },
   folder: { d: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" },
+  undo: { d: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" },
+  redo: { d: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3" },
   save: { d: "M5 3h11l3 3v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 3v5h7V3M8 21v-7h8v7" },
   "check-circle": { d: "M8 12l3 3 5-6", c: [[12, 12, 9]] },
   play: { d: "M7 4l13 8-13 8z" },
@@ -37,5 +39,5 @@ export const ICONS: Record<string, IconShape> = {
 };
 
 // the toolbar's and the panels' icons (the sections' come from sections.ts)
-export const TOOLBAR_ICONS = ["file-plus", "folder-open", "save", "check-circle", "play", "package", "search",
+export const TOOLBAR_ICONS = ["file-plus", "folder-open", "undo", "redo", "save", "check-circle", "play", "package", "search",
   "chevron-down", "chevron-right", "x", "info", "alert", "check", "gamepad", "plus", "clock", "folder"];

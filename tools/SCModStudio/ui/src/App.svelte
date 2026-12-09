@@ -8,6 +8,7 @@
   import ConvertSection from "./sections/ConvertSection.svelte";
   import PicturesSection from "./sections/PicturesSection.svelte";
   import RigSection from "./sections/RigSection.svelte";
+  import { History } from "./lib/history";
   import { rigDirty } from "./lib/rigstate";
   import TranslateSection from "./sections/TranslateSection.svelte";
   import { counts as countParts } from "./lib/counts";
@@ -53,6 +54,65 @@
   let tLine = $state("");
   const gameNames = new Map<string, string[]>();                 // the game's picture names, per game
 
+  // ---- undo and redo (1.2.1): of the mod (its settings, lists, forms, fields); the Rigs page has the rig's -----
+  type Snap = { info: Record<string, unknown>; data: Record<string, unknown> };
+  const modHistory = new History<Snap>();
+  let savedSnap = "";                                            // the mod as opened or last saved (JSON)
+  let modCan = $state({ undo: false, redo: false });
+  let rigCan = $state({ undo: false, redo: false });
+  let rigView = $state<ReturnType<typeof RigSection> | undefined>();
+
+  function snapOf(p: Project): Snap {
+    return { info: p.info, data: p.data };
+  }
+
+  function noteMod() {
+    modCan = { undo: modHistory.canUndo, redo: modHistory.canRedo };
+  }
+
+  // the mod is as on disk now (opened, saved, written by Try it or a translation)
+  function onDisk(p: Project, fresh: boolean) {
+    if (fresh) modHistory.clear();
+    savedSnap = JSON.stringify(snapOf(p));
+    noteMod();
+  }
+
+  async function stepMod(back: boolean) {
+    const p = $project;
+    if (!p) return;
+    const s = back ? modHistory.undo(snapOf(p)) : modHistory.redo(snapOf(p));
+    noteMod();
+    if (!s) return;
+    project.set({ ...p, info: s.info, data: s.data });
+    dirty.set(JSON.stringify(s) !== savedSnap);
+    const c = await api.modCheck(s.info, s.data);                // its mistakes, as they are now
+    if (c && $project && $project.data === s.data) project.set({ ...$project, errors: c.errors });
+    refreshRows();
+  }
+
+  function undo() {
+    if (current.id === "rigs") rigView?.undo();
+    else stepMod(true);
+  }
+
+  function redo() {
+    if (current.id === "rigs") rigView?.redo();
+    else stepMod(false);
+  }
+
+  // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z; in a text box they stay the box's own (its typing)
+  function keys(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || asking) return;
+    const k = e.key.toLowerCase();
+    const back = k === "z" && !e.shiftKey;
+    if (!back && k !== "y" && !(k === "z" && e.shiftKey)) return;
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    if (back) undo();
+    else redo();
+  }
+
   // the live link (1.1): the game Try it started, linked; what the core's watch says about it
   let liveState = $state<LiveState>("not linked");
   let liveLine = $state("");
@@ -92,6 +152,7 @@
       if (p) {
         project.set(p);
         dirty.set(p.dirty);
+        onDisk(p, true);
         refreshRows();
       }
     });
@@ -131,6 +192,7 @@
     }
     project.set(p);
     dirty.set(false);
+    onDisk(p, true);
     studio.addRecent(p.folder);
     studio.push(p.errors.length ? "error" : "ok",
       p.errors.length ? `${verb} ${p.id}: ${p.errors.length} mistake(s)` : `${verb} ${p.id}`);
@@ -159,10 +221,12 @@
   function edit(part: "info" | "data", key: string, value: string) {
     if (!$project) return;
     const old = $project[part][key];
+    modHistory.record(snapOf($project), part + "." + key);   // typing in one field: one step
     // the page title keeps its other languages while its English is changed (the Mod Maker does the same)
     const v = part === "data" && key === "title" && old && typeof old === "object" ? { ...old, en: value } : value;
     project.set({ ...$project, [part]: { ...$project[part], [key]: v } });
     dirty.set(true);
+    noteMod();
   }
 
   async function save() {
@@ -171,6 +235,7 @@
     if (p) {
       project.set(p);
       dirty.set(false);
+      onDisk(p, false);
       if (p.errors.length) studio.push("error", `Saved ${p.id}. It has ${p.errors.length} mistake(s): the game keeps it off until they are fixed`);
       else studio.push("ok", `Saved ${p.id}`);
     }
@@ -219,6 +284,10 @@
 
   function edited(r: Edited) {
     if (!$project) return;
+    if (r.changed !== false && r.moved !== false) {
+      modHistory.record(snapOf($project));
+      noteMod();
+    }
     project.set({ ...$project, data: r.data, errors: r.errors });
     rows = r.rows;
     if (r.changed !== false && r.moved !== false) dirty.set(true);
@@ -333,6 +402,13 @@
     return r.ok ? blobUrl(r.value, name) : null;
   }
 
+  // the Browse window's pictures (1.2.1): the chosen game's, by reference, its names read once per game
+  async function gamePictureNames(): Promise<string[]> {
+    if (!game) return [];
+    if (!gameNames.has(game)) gameNames.set(game, (await api.gamePictures(game)) ?? []);
+    return gameNames.get(game)!;
+  }
+
   async function loadMine(name: string): Promise<string | null> {
     const r = await api.modPicture(name);
     return r.ok ? blobUrl(r.value, name) : null;
@@ -353,6 +429,7 @@
     }
     project.set(r.project);
     dirty.set(false);
+    onDisk(r.project, false);
     liveDir = r.project.folder;
     if (r.said.includes("applied to the running game")) {
       studio.push("ok", "Saved: the game running on the link gets it.");
@@ -372,6 +449,7 @@
     if (!p) return;
     project.set(p);
     dirty.set(false);
+    onDisk(p, false);
     if (p.errors.length) {
       studio.push("error", `Saved ${p.id}, but it has ${p.errors.length} mistake(s): fix them first, then make the zip`);
       return;
@@ -410,6 +488,7 @@
       if (p) {
         project.set(p);
         dirty.set(false);
+        onDisk(p, true);
         refreshRows();
       }
       return;
@@ -417,6 +496,7 @@
     tBar = { value: tBar.max, max: tBar.max };
     project.set(r.value.project);                                  // scmk.json may have new languages
     dirty.set(false);
+    onDisk(r.value.project, true);                                 // written outside the undo
     refreshRows();
     const names = r.value.written;
     tLine = names.length ? `Done. Written: ${names.join(", ")}` : "Nothing to do: every language already has its texts.";
@@ -479,7 +559,10 @@
 <div class="app" class:wide={current.id === "rigs"}>
   <Toolbar dirty={$dirty} hasMod={!!$project} {games} bind:game tryWhy={tools.tryWhy} zipWhy={tools.zipWhy} {liveState} {liveLine}
            onnew={() => show("mod")} onopen={openPicked} onsave={save} oncheck={check} onaddgame={addGame}
-           ontry={tryIt} onzip={makeZip} />
+           ontry={tryIt} onzip={makeZip} onundo={undo} onredo={redo}
+           canUndo={current.id === "rigs" ? rigCan.undo : modCan.undo}
+           canRedo={current.id === "rigs" ? rigCan.redo : modCan.redo}
+           undoWhat={current.id === "rigs" ? "the rig" : "the mod"} />
   <Sidebar current={$section} theme={$theme} counts={partCounts} onselect={show} ontheme={studio.setTheme} />
   <main>
     <div class="crumbs">
@@ -508,7 +591,8 @@
       {:else if current.id === "convert"}
         <ConvertSection onrun={convert} ontry={tryCopy} ondoc={openDoc} gameName={gameProfile?.name ?? null} />
       {:else if current.id === "rigs"}
-        <RigSection {api} {game} {liveDir} push={studio.push} />
+        <RigSection bind:this={rigView} {api} {game} {liveDir} push={studio.push}
+                    onhistory={(u, r) => (rigCan = { undo: u, redo: r })} />
       {:else}
         <Later section={current} />
       {/if}
@@ -520,12 +604,15 @@
   {/if}
 </div>
 
+<svelte:window onkeydown={keys} />
+
 {#if asking}
   {#key asking.n}
     <Form spec={asking.spec} values={asking.values} problem={asking.problem} onok={(v) => answer(v)}
           oncancel={() => answer(null)} onpick={pickPicture}
           preview={asking.kind === "link" || asking.kind === "edit"
-            ? { kind: asking.kind, hasGame: !!game, loadGame, loadMine } : null} />
+            ? { kind: asking.kind, hasGame: !!game, loadGame, loadMine } : null}
+          browse={game ? { names: gamePictureNames, load: loadGame } : null} />
   {/key}
 {/if}
 

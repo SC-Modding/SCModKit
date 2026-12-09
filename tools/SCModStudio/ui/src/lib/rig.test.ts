@@ -2,7 +2,7 @@
 // have, whole pixels, what a click hits, the picture's fit, and what the canvas says without its picture.
 import { describe, expect, it } from "vitest";
 
-import { addBone, fit, hit, moveBone, nameProblem, pictureNote, removeBone, setCircle, setParent,
+import { addBone, fit, hit, keptSelection, moveBone, nameProblem, pictureNote, removeBone, setCircle, setParent,
          type RigModel } from "./rig";
 
 function model(): RigModel {
@@ -160,5 +160,17 @@ describe("rotations review fix", () => {
     expect(() => removeBone(m, "turn")).toThrow('"turn" can\'t go: it has a rotation, and tip moves under it (its moves would turn).');
     expect(() => setParent(m, "chest", "other")).toThrow('"chest" can\'t go under "other": tip moves in its turned frame (30 degrees, not 0).');
     expect(setParent(m, "other", "turn").bones.find((b) => b.name === "other")!.parent).toBe("turn");   // nothing under it moves
+  });
+});
+
+describe("keptSelection", () => {
+  // 1.2.1: an undo that takes a bone away leaves nothing selected (it said "There is no bone" again and again)
+  it("keeps a bone that is still there, and lets go of one that isn't", () => {
+    const m = model();
+    const name = m.bones[0].name;
+    expect(keptSelection(m, name)).toBe(name);
+    expect(keptSelection(m, "bone2")).toBe(null);
+    expect(keptSelection(null, name)).toBe(null);
+    expect(keptSelection(m, null)).toBe(null);
   });
 });

@@ -8,6 +8,7 @@
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import { toBytes, type Api } from "../lib/api";
   import Card from "../lib/Card.svelte";
+  import GamePictureField from "../lib/GamePictureField.svelte";
   import RigCanvas from "../lib/RigCanvas.svelte";
   import RigPreview from "../lib/RigPreview.svelte";
   import MotionPanel from "../lib/MotionPanel.svelte";
@@ -17,13 +18,15 @@
   import type { MaskDraw } from "../lib/masks";
   import { outsideLink } from "../lib/live";
   import { addKey, bakedKeys, keyRows, removeKey, setKey } from "../lib/motion";
-  import { previewClock as clock, previewLook, rigState } from "../lib/rigstate";
+  import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
-           moveBone, SIDES, type Picture, type PreviewData, type RigModel } from "../lib/rig";
+           keptSelection, moveBone, SIDES, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
-  let { api, game, liveDir = null, push }: {
+  let { api, game, liveDir = null, push, onhistory = () => {} }: {
     api: Api;
+    /** the rig's undo and redo can go back or forward (1.2.1): for the toolbar */
+    onhistory?: (canUndo: boolean, canRedo: boolean) => void;
     game: string;
     /** the mod linked to a running game (the live link), if any */
     liveDir?: string | null;
@@ -140,6 +143,7 @@
       // no storage here: the rig isn't remembered
     }
     folder = at;
+    rigHistory.clear();                  // another rig: its own undo
     model = o.model;
     saved = JSON.stringify(o.model);
     picture = o.picture;
@@ -147,7 +151,7 @@
     errors = o.errors;
     sceneFiles = o.scene_files;
     if (again) {
-      if (selected && !o.model.bones.some((b) => b.name === selected)) selected = null;
+      selected = keptSelection(o.model, selected);
       return;
     }
     selected = null;
@@ -204,6 +208,16 @@
 
   async function loadNames() {
     if (game && !names.length) names = (await api.gamePictures(game)) ?? [];
+  }
+
+  // one of the game's pictures, by reference, for a preview or a thumbnail (1.2.1)
+  async function loadPic(name: string): Promise<string | null> {
+    if (!game) return null;
+    const r = await api.gamePicture(game, name);
+    if (!r.ok) return null;
+    const ext = name.split(".").pop()?.toLowerCase();
+    const type = ext === "webp" ? "image/webp" : ext === "png" ? "image/png" : "image/jpeg";
+    return URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type }));
   }
 
   async function startNew() {
@@ -298,7 +312,9 @@
   }
 
   async function usePicture(p: Picture) {
+    rigHistory.record({ model, picture });
     picture = p;
+    told();
     choosing = false;
     await showPicture();
   }
@@ -314,10 +330,41 @@
   function change(f: () => RigModel) {
     if (!model) return;
     try {
-      model = f();
+      setModel(f());
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
     }
+  }
+
+  // ---- undo and redo (1.2.1): each change keeps what the rig was; a drag is one step -------------------------
+  function told() {
+    onhistory(rigHistory.canUndo, rigHistory.canRedo);
+  }
+  told();
+
+  function setModel(m: RigModel, key?: string) {
+    rigHistory.record({ model, picture }, key);
+    model = m;
+    told();
+  }
+
+  async function restore(s: { model: RigModel | null; picture: Picture | null }) {
+    const again = JSON.stringify(s.picture) !== JSON.stringify(picture);
+    model = s.model;
+    picture = s.picture;
+    selected = keptSelection(s.model, selected);   // a bone the undo took away: nothing selected
+    told();
+    if (again) await showPicture();
+  }
+
+  export function undo() {
+    const s = rigHistory.undo({ model, picture });
+    if (s) restore(s);
+  }
+
+  export function redo() {
+    const s = rigHistory.redo({ model, picture });
+    if (s) restore(s);
   }
 
   function nextName(): string {
@@ -437,8 +484,7 @@
       <div class="row"><input bind:value={importing.folder} /><button onclick={chooseImportFolder}>Choose…</button></div>
       {#if importing.spine}
         <span class="name">The game's picture it bends</span>
-        <div class="row"><input list="rig-import-pics" bind:value={typed} placeholder="images/scenes/.../body.png" /></div>
-        <datalist id="rig-import-pics">{#each names as n, i (i)}<option value={n}></option>{/each}</datalist>
+        <GamePictureField bind:value={typed} {names} load={loadPic} />
       {/if}
     </div>
     <div class="actions">
@@ -454,8 +500,7 @@
       <span class="name">Its folder</span>
       <div class="row"><input bind:value={newFolder} /><button onclick={chooseNewFolder}>Choose…</button></div>
       <span class="name">The game's picture</span>
-      <div class="row"><input list="rig-new-pics" bind:value={typed} placeholder="images/scenes/.../body.png" /></div>
-      <datalist id="rig-new-pics">{#each names as n, i (i)}<option value={n}></option>{/each}</datalist>
+      <GamePictureField bind:value={typed} {names} load={loadPic} />
     </div>
     <div class="actions">
       <button onclick={() => (making = false)}>Cancel</button>
@@ -485,7 +530,7 @@
         {:else if playing}
           <p class="loading">Getting the preview…</p>
         {:else}
-          <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => (model = m)}
+          <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => setModel(m, "canvas")}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
                      onmask={(d) => (maskDraw = d)} />
@@ -522,7 +567,7 @@
     <aside class="side">
     {#if look.view === "motion"}
       <MotionPanel model={model} anim={manim} bone={selected} baked={shownFor === model ? baked : {}} error={motionError}
-                   onchange={(m) => (model = m)} onanim={(n) => (look.anim = n)} onbone={(n) => (selected = n)}
+                   onchange={(m) => setModel(m, "motion")} onanim={(n) => (look.anim = n)} onbone={(n) => (selected = n)}
                    onerror={(t) => push("error", t)} />
     {:else if look.view === "preview"}
       <section>
@@ -553,7 +598,7 @@
       </section>
     {:else if tool === "mask"}
       <MaskPanel {api} {model} {folder} {game} {picture} draw={maskDraw} ondraw={(d) => (maskDraw = d)}
-                 onchange={(m) => (model = m)} onoverlay={showMask} {push} />
+                 onchange={(m) => setModel(m, "mask")} onoverlay={showMask} {push} />
     {:else}
       <section>
         <h3 class="label">Bones</h3>
@@ -616,13 +661,13 @@
         <div class="grid">
           <span class="name">Floor (the first bone's least pull)</span>
           <input type="number" step="0.01" value={model.root_floor ?? ""} placeholder="0.02"
-                 onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; model = { ...model!, root_floor: v === "" ? null : Number(v) }; }} />
+                 onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; setModel({ ...model!, root_floor: v === "" ? null : Number(v) }); }} />
           {#each SIDES as side (side)}
             <span class="name">Pinned {side} (px)</span>
             <input type="number" min="0" value={model.pin[side] ?? ""} placeholder="0"
                    onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; const pin = { ...model!.pin };
                                       if (v === "" || Number(v) <= 0) delete pin[side]; else pin[side] = Math.round(Number(v));
-                                      model = { ...model!, pin }; }} />
+                                      setModel({ ...model!, pin }); }} />
           {/each}
         </div>
       </section>
@@ -630,8 +675,7 @@
         <h3 class="label">Its picture</h3>
         <p class="muted">{picture ? ("game" in picture ? `the game's ${picture.game}` : `the rig folder's ${picture.file}`) : "none yet"}</p>
         {#if choosing}
-          <input list="rig-pics" bind:value={typed} placeholder="images/scenes/.../body.png" />
-          <datalist id="rig-pics">{#each offered as n, i (i)}<option value={n}></option>{/each}</datalist>
+          <GamePictureField bind:value={typed} names={offered} load={loadPic} />
           <div class="row">
             <button class="small" disabled={!typed.trim()} onclick={() => usePicture({ game: typed.trim() })}>Use the game's</button>
             <button class="small" onclick={pickFile}>A file in the rig folder…</button>
@@ -831,7 +875,7 @@
   .form {
     grid-template-columns: 150px minmax(0, 1fr);
   }
-  .grid input, .grid select, .side > section > input {
+  .grid input, .grid select {
     width: 100%;
     min-width: 0;
   }

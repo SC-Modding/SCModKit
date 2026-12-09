@@ -8,6 +8,8 @@ export interface Field {
   label: string;
   kind: FieldKind;
   choices: unknown;
+  hint?: string;                        // what it does, shown when the mouse is over its name (1.2.1)
+  browse?: "game" | "status_icon";      // names one of the game's pictures: a Browse button (1.2.1)
 }
 
 export interface Spec {

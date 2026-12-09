@@ -173,6 +173,33 @@ class Forms(unittest.TestCase):
         with self.assertRaises(KeyError):
             self.forms.spec("nope", m, None, None, "en")
 
+    def test_picture_fields_can_browse(self):
+        # 1.2.1: a field that names one of the game's pictures gets a Browse button (the game's pictures, or the
+        # game's status icons); no other field does
+        m = core.Mod(self.folder)
+        index = {"numbers": {}, "pictures": ["images/a.png"]}
+        got = {}
+        for kind in ("link", "edit", "status", "skill", "rule", "toggle"):
+            for f in self.forms.spec(kind, m, None, index, "en")["fields"]:
+                if f.get("browse"):
+                    got[(kind, f["key"])] = f["browse"]
+        self.assertEqual(got, {("link", "game"): "game", ("edit", "game"): "game", ("status", "icon"): "status_icon"})
+
+    def test_every_field_says_what_it_does(self):
+        # 1.2.1 (the user's round with the Studio): each field has a hint, shown when the mouse is over its name
+        m = core.Mod(self.folder)
+        index = {"numbers": {"MAX_X": 1}, "pictures": ["images/a.png"]}
+        for kind in self.forms.SETTING_KINDS + ("rule", "status", "skill", "number", "text", "link", "edit",
+                                                 "pictures"):
+            sp = self.forms.spec(kind, m, None, index, "en")
+            for f in sp["fields"]:
+                with self.subTest(form=kind, field=f["key"]):
+                    hint = f.get("hint", "")
+                    self.assertTrue(hint.strip(), "no hint")
+                    self.assertNotIn("—", hint)
+                    self.assertNotIn("\n", hint)
+                    self.assertNotEqual(hint.strip().rstrip("."), f["label"].strip())   # says more than the name
+
 
 class ModJsonSchema1(unittest.TestCase):
     # issue #1: the Studio writes mod.json schema 1 (id, game, needs with SCModKit); scmk.json keeps only "kit",

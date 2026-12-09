@@ -4,9 +4,18 @@
   // closes and changes nothing. A Link or Edit form also shows the pictures named in it (see Preview).
   import { choiceList, unique, type Field, type Spec, type Values } from "./lists";
   import { editFromValues, type FormPreview } from "./preview";
+  import { iconName, STATUS_ICONS } from "./pictures";
+  import Combo from "./Combo.svelte";
+  import PictureBrowser from "./PictureBrowser.svelte";
   import Preview from "./Preview.svelte";
 
-  let { spec, values, problem, onok, oncancel, onpick, preview = null }: {
+  /** The game's pictures for the Browse window (1.2.1): their names, and one read by reference for a thumbnail. */
+  export interface Browse {
+    names: () => Promise<string[]>;
+    load: (name: string) => Promise<string | null>;
+  }
+
+  let { spec, values, problem, onok, oncancel, onpick, preview = null, browse = null }: {
     spec: Spec;
     values: Values;
     problem: string;
@@ -14,11 +23,32 @@
     oncancel: () => void;
     onpick: () => Promise<string | null>;
     preview?: FormPreview | null;
+    browse?: Browse | null;
   } = $props();
+
+  // the Browse window: which field it fills, and the pictures it offers
+  let browsing = $state<{ field: Field; names: string[] } | null>(null);
+
+  async function openBrowse(f: Field) {
+    if (!browse) return;
+    let names = await browse.names();
+    if (f.browse === "status_icon") names = names.filter((n) => iconName(n) !== null);
+    browsing = { field: f, names };
+  }
+
+  function browsed(name: string) {
+    const f = browsing!.field;
+    v[f.key] = f.browse === "status_icon" ? (iconName(name) ?? name) : name;
+    browsing = null;
+  }
+
+  function current(f: Field): string {
+    const s = String(v[f.key] ?? "");
+    return f.browse === "status_icon" && s && !s.includes("/") ? STATUS_ICONS + s + ".png" : s;
+  }
 
   // svelte-ignore state_referenced_locally
   let v = $state<Values>({ ...values });
-  const uid = Math.random().toString(36).slice(2, 8);
 
   // the names the preview shows follow what is typed, a moment after typing stops (not a load per key)
   const nameKey = $derived(preview?.kind === "edit" ? "layer" : "mine");
@@ -47,6 +77,7 @@
   }
 
   function keys(e: KeyboardEvent) {
+    if (browsing) return;                       // the Browse window answers its own keys
     if (e.key === "Escape") {
       e.preventDefault();
       oncancel();
@@ -66,27 +97,33 @@
     <h2>{spec.title}</h2>
     <div class="fields">
       {#each spec.fields as f (f.key)}
-        <span class="name">{f.label}</span>
+        <span class="name" title={f.hint || undefined}>{f.label}{#if f.hint}<span class="hint" aria-hidden="true">?</span>{/if}</span>
         <div class="value">
           {#if f.kind === "check"}
-            <input type="checkbox" checked={v[f.key] === true} onchange={(e) => (v[f.key] = (e.currentTarget as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={v[f.key] === true} title={f.hint || undefined}
+                   onchange={(e) => (v[f.key] = (e.currentTarget as HTMLInputElement).checked)} />
           {:else if f.kind === "change"}
             <div class="change">
-              <input class="how" list="{uid}-{f.key}-how" bind:value={v["how" + f.key]} placeholder="how" />
-              <input class="what" list="{uid}-{f.key}-what" bind:value={v["what" + f.key]} placeholder="what" />
+              <div class="how"><Combo bind:value={v["how" + f.key] as string} options={unique(["", ...list(f, 0)])} placeholder="how" label="{f.label}: how" /></div>
+              <div class="what"><Combo bind:value={v["what" + f.key] as string} options={list(f, 1)} placeholder="what" label="{f.label}: what" /></div>
               <input class="by" bind:value={v["by" + f.key]} placeholder="by" />
-              <datalist id="{uid}-{f.key}-how">{#each unique(["", ...list(f, 0)]) as c (c)}<option value={c}></option>{/each}</datalist>
-              <datalist id="{uid}-{f.key}-what">{#each list(f, 1) as c (c)}<option value={c}></option>{/each}</datalist>
             </div>
           {:else if f.kind === "pic"}
             <div class="pic">
-              <input list="{uid}-{f.key}" bind:value={v[f.key]} />
-              <button type="button" onclick={() => pick(f.key)}>Choose…</button>
-              <datalist id="{uid}-{f.key}">{#each list(f) as c (c)}<option value={c}></option>{/each}</datalist>
+              <Combo bind:value={v[f.key] as string} options={list(f)} label={f.label} />
+              {#if f.browse && browse}<button type="button" onclick={() => openBrowse(f)}>Browse…</button>{/if}
+              <button type="button" onclick={() => pick(f.key)} title="A picture of yours, from your computer">Choose…</button>
             </div>
           {:else if f.kind === "combo"}
-            <input list="{uid}-{f.key}" bind:value={v[f.key]} />
-            <datalist id="{uid}-{f.key}">{#each list(f) as c (c)}<option value={c}></option>{/each}</datalist>
+            <div class="pic">
+              <Combo bind:value={v[f.key] as string} options={list(f)} label={f.label} />
+              {#if f.browse && browse}<button type="button" onclick={() => openBrowse(f)}>Browse…</button>{/if}
+            </div>
+          {:else if f.browse && browse}
+            <div class="pic">
+              <input bind:value={v[f.key]} />
+              <button type="button" onclick={() => openBrowse(f)}>Browse…</button>
+            </div>
           {:else}
             <input bind:value={v[f.key]} inputmode={f.kind === "text" ? "text" : "decimal"} />
           {/if}
@@ -106,6 +143,12 @@
     </div>
   </div>
 </div>
+{#if browsing && browse}
+  <PictureBrowser names={browsing.names} load={browse.load} chosen={current(browsing.field)}
+                  title={browsing.field.browse === "status_icon" ? "The game's status icons" : "The game's pictures"}
+                  start={browsing.field.browse === "status_icon" ? STATUS_ICONS.slice(0, -1) : ""}
+                  onpick={browsed} oncancel={() => (browsing = null)} />
+{/if}
 
 <style>
   .veil {
@@ -140,6 +183,22 @@
     color: var(--muted);
     font-size: var(--size-small);
   }
+  .name[title] {
+    cursor: help;
+  }
+  .hint {
+    display: inline-block;
+    margin-left: 6px;
+    width: 14px;
+    height: 14px;
+    line-height: 14px;
+    border-radius: 50%;
+    text-align: center;
+    font-size: 10px;
+    color: var(--panel);
+    background: var(--muted);
+    opacity: 0.7;
+  }
   .value input:not([type="checkbox"]) {
     width: 100%;
     min-width: 0;
@@ -149,10 +208,13 @@
     gap: var(--space-2);
   }
   .change .how {
-    flex: 0 0 70px;
+    flex: 0 0 90px;
+    display: flex;
   }
   .change .what {
     flex: 1 1 auto;
+    display: flex;
+    min-width: 0;
   }
   .change .by {
     flex: 0 0 90px;

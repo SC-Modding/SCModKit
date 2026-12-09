@@ -166,6 +166,11 @@ export function setParent(m: RigModel, name: string, parent: string): RigModel {
 }
 
 /** Removes a bone that nothing uses; its children move to its parent, its reach circle goes. */
+/** The selected bone, if the rig still has it (after an undo, a redo, another rig): else nothing selected. */
+export function keptSelection(m: RigModel | null, selected: string | null): string | null {
+  return m && selected && m.bones.some((b) => b.name === selected) ? selected : null;
+}
+
 export function removeBone(m: RigModel, name: string): RigModel {
   editable(m);
   const b = bone(m, name);

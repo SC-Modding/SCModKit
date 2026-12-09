@@ -4,8 +4,15 @@
   import type { LiveState } from "./live";
 
   let { dirty, hasMod, games, game = $bindable(""), tryWhy, zipWhy, liveState = "not linked", liveLine = "", onnew, onopen,
-        onsave, oncheck, onaddgame, ontry, onzip }: {
+        onsave, oncheck, onaddgame, ontry, onzip, canUndo = false, canRedo = false, undoWhat = "the mod", onundo = () => {},
+        onredo = () => {} }: {
     dirty: boolean;
+    /** undo and redo (1.2.1): of the rig on the Rigs page, of the mod elsewhere */
+    canUndo?: boolean;
+    canRedo?: boolean;
+    undoWhat?: string;
+    onundo?: () => void;
+    onredo?: () => void;
     hasMod: boolean;
     games: Profile[];
     game?: string;
@@ -36,6 +43,10 @@
   <div class="group">
     <button class="tool" onclick={onnew}><Icon name="file-plus" /><span>New</span></button>
     <button class="tool" onclick={onopen}><Icon name="folder-open" /><span>Open</span></button>
+  </div>
+  <div class="group">
+    <button class="tool" onclick={onundo} disabled={!canUndo} title="Undo the last change to {undoWhat} (Ctrl+Z)"><Icon name="undo" /><span>Undo</span></button>
+    <button class="tool" onclick={onredo} disabled={!canRedo} title="Redo it (Ctrl+Y or Ctrl+Shift+Z)"><Icon name="redo" /><span>Redo</span></button>
   </div>
   <div class="group">
     <button class="tool" onclick={onsave} disabled={!dirty}><Icon name="save" /><span>Save</span></button>

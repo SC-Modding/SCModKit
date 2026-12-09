@@ -59,6 +59,119 @@ def _f(key, label, kind, choices=None):
     return (key, label, kind, choices)
 
 
+# ---- what each field does, shown when the mouse is over its name (1.2.1) ---------------------------------------
+_SETTING_HINTS = {
+    "name": "The setting's own name, in the code and in saves. Start it with your mod's name so it never clashes "
+            "with another mod's. Can't change after players have it.",
+    "label": "What the player reads on your mod's options page.",
+    "default": "What it is before the player ever changes it.",
+    "tip": "One line shown when the player points at the setting on the options page.",
+    "show_if": "Shown on the page only while this switch is on (empty: always shown).",
+    "at_once": "Ticked: a change takes effect at once. Not ticked: only after the game restarts.",
+    "min": "The smallest number the slider goes to.",
+    "max": "The biggest number the slider goes to.",
+    "step": "How much one move of the slider changes the number.",
+    "format": "How the number is written beside the slider: {} is the number, so {}% shows 50%.",
+    "options": "The choices: a value the code reads, = and the text the player sees, ; between choices.",
+}
+_CHANGE_HINT = ("One change: how (add, sub, set or mult), what (one of her numbers or the enemy's) and by how much "
+                "(a number, or $setting for one of your sliders).")
+HINTS = {
+    "default_choice": {"default": "The value (left of = in Options) chosen before the player changes it."},
+    "section": {"label": "A heading that groups the settings under it on the options page."},
+    "note": {"label": "A line of text on the options page, between the settings."},
+    "rule": {
+        "on": "The moment in the game the rule is checked: her orgasm, a battle's end, a status she gets...",
+        "if": "The rule works only while this switch of yours is on (empty: always).",
+        "chance": "How likely it is each time, 1 to 100 (empty: every time).",
+        "status": "For 'status_gained' only: the key of the status that starts the rule.",
+        "won": "For 'battle_end' only: whether she must have won, lost, or either.",
+        "op1": "Change 1: add, sub (take away), set (make it exactly) or mult (multiply).",
+        "t1": "Change 1: which number changes (her stats, or the game's).",
+        "v1": "Change 1: by how much, or to what. A number, or $setting for one of your sliders.",
+        "op2": "Change 2: add, sub (take away), set (make it exactly) or mult (multiply).",
+        "t2": "Change 2: which number changes (her stats, or the game's).",
+        "v2": "Change 2: by how much, or to what. A number, or $setting for one of your sliders.",
+        "op3": "Change 3: add, sub (take away), set (make it exactly) or mult (multiply).",
+        "t3": "Change 3: which number changes (her stats, or the game's).",
+        "v3": "Change 3: by how much, or to what. A number, or $setting for one of your sliders.",
+        "give": "Statuses she gets when the rule works: their keys, with a comma between.",
+        "notify": "A message shown to the player when the rule works (empty: none).",
+    },
+    "status": {
+        "key": "The status's own name in the code and in saves. Empty: made from its name.",
+        "name": "Its name, shown when the player points at its icon.",
+        "text": "What it does, in a sentence, shown under its name.",
+        "icon": "The picture on her status bar: one of the game's icons by name, or a 50 x 50 picture of yours.",
+        "turns": "How many turns it lasts.",
+        "infinite": "Ticked: it lasts until a rule or a skill takes it off, whatever Turns says.",
+        "battle_only": "Ticked: it goes when the battle ends. Not ticked: it stays on her after the battle.",
+        "1": "Every turn it's on: " + _CHANGE_HINT[0].lower() + _CHANGE_HINT[1:],
+        "2": "Every turn it's on: " + _CHANGE_HINT[0].lower() + _CHANGE_HINT[1:],
+        "stats": "The game's own stats changed while it's on, by the game's names: name=value, ; between, like "
+                 "PERK_STAT_EVADE_MODIFIER=0.1.",
+        "group": "Statuses with the same group replace each other: a new one takes the old one's place.",
+        "short": "A few letters drawn on the icon, so two statuses with the same icon can be told apart.",
+    },
+    "skill": {
+        "key": "The skill's own name in the code and in saves. Empty: made from its name.",
+        "name": "Its name on the button in the battle menu.",
+        "text": "What it does, in a sentence, shown when the player points at it.",
+        "menu": "Which battle menu it's in: Willpower, or Stamina (the Attack menu).",
+        "cost": "How much it costs to use, in what Paid with says.",
+        "cost_type": "What it's paid with: willpower, stamina, energy or momentum.",
+        "target": "Whom it's used on: enemy (the player picks one), none, or empty to tell from its changes.",
+        "1": _CHANGE_HINT,
+        "2": _CHANGE_HINT,
+        "3": _CHANGE_HINT,
+        "give": "A status of yours she gets when she uses it (empty: none).",
+        "not_while": "The skill can't be used while she has this status (empty: always usable).",
+        "cutin": "The big picture shown when she uses it: 1920 x 1080, see-through around the drawing.",
+        "icon": "The small picture beside its name in the menu.",
+        "message": "A line written in the battle chat after it works (empty: the game's own).",
+    },
+    "number": {
+        "name": "One of the game's numbers, by its name in capitals (the list has them all).",
+        "value": "The number it becomes while your mod is on.",
+        "switch": "It changes only while this switch of yours is on (empty: always). Needs a restart to apply.",
+    },
+    "text": {
+        "key": "Which of the game's texts: its key, as the text finder shows it.",
+        "text": "What the game shows instead, in this language.",
+    },
+    "link": {
+        "game": "The game's picture to show yours in place of, by its path in the game.",
+        "mine": "Your picture, in your mod's assets folder; shown in place of the game's.",
+    },
+    "edit": {
+        "game": "The game's picture to change, by its path in the game.",
+        "brightness": "Darker below 0, brighter above, from -1 to 1.",
+        "saturation": "Less colour below 1 (0 is grey), more above, up to 3.",
+        "contrast": "Flatter below 1, stronger above, up to 3.",
+        "tint": "A colour laid over the picture, like #a8c8ff (empty: none).",
+        "flip": "Mirror the picture: left to right, top to bottom, or both.",
+        "crop": "Keep only part of it: x, y, width, height in pixels (empty: all of it).",
+        "layer": "A picture of yours drawn on top of the game's, from your assets folder (empty: none).",
+        "layer_opacity": "How solid your top picture is: 0 not at all, 1 fully.",
+        "opacity": "How solid the whole picture is: 0 not at all, 1 fully.",
+    },
+    "pictures": {
+        "on": "Ticked: your mod shows its pictures (Link and Edit) in place of the game's.",
+        "switch": "Your pictures show only while this switch is on (empty: always while the mod is on).",
+    },
+}
+
+
+def hint(kind, key):
+    """What a form's field does, in one line: shown when the mouse is over its name in SC Mod Studio."""
+    if kind == "choice" and key == "default":
+        return HINTS["default_choice"]["default"]
+    h = HINTS.get(kind, {}).get(key)
+    if h is None and kind in SETTING_KINDS:
+        h = _SETTING_HINTS.get(key)
+    return h or ""
+
+
 # ---- what each form asks --------------------------------------------------------------------------------
 def _setting_form(kind, mod, s):
     s = s or {}
@@ -224,10 +337,19 @@ def _form(kind, mod, at, index, lang):
 
 
 def spec(kind, mod, at=None, index=None, lang="en"):
-    """What the form asks: {"title", "fields": [{"key", "label", "kind", "choices"}], "values"}."""
+    """What the form asks: {"title", "fields": [{"key", "label", "kind", "choices", "hint"}], "values"}."""
     title, fields, values = _form(kind, mod, at, index, lang)
-    return {"title": title, "values": values,
-            "fields": [{"key": k, "label": label, "kind": fk, "choices": ch} for k, label, fk, ch in fields]}
+    if kind in SETTING_KINDS and at is not None:
+        kind = setting_kind(mod.settings()[at])
+    fields = [{"key": k, "label": label, "kind": fk, "choices": ch, "hint": hint(kind, k)} for k, label, fk, ch in fields]
+    for f in fields:
+        if (kind, f["key"]) in BROWSE:
+            f["browse"] = BROWSE[(kind, f["key"])]
+    return {"title": title, "values": values, "fields": fields}
+
+
+# the fields that name one of the game's pictures: SC Mod Studio gives them a Browse button (1.2.1)
+BROWSE = {("link", "game"): "game", ("edit", "game"): "game", ("status", "icon"): "status_icon"}
 
 
 # ---- reading what was typed (the Mod Maker's ask_form, OK pressed) -------------------------------------------

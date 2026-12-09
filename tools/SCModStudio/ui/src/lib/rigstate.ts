@@ -3,6 +3,7 @@
 import { derived, writable } from "svelte/store";
 
 import { Clock } from "./clock";
+import { History } from "./history";
 import type { Picture, RigModel } from "./rig";
 
 export interface RigState {
@@ -17,6 +18,9 @@ export interface RigState {
 
 export const rigState = writable<RigState>({ folder: "", model: null, saved: "", picture: null, savedPicture: "",
                                              errors: [], sceneFiles: null });
+
+/** The rig's undo and redo (1.2.1), kept here too: leaving the section and coming back keeps them. */
+export const rigHistory = new History<{ model: RigModel | null; picture: Picture | null }>();
 
 export const rigDirty = derived(rigState, (s) =>
   !!s.model && (JSON.stringify(s.model) !== s.saved || JSON.stringify(s.picture) !== s.savedPicture));
