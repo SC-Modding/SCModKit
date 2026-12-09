@@ -243,7 +243,7 @@ init -880 python:
         def __init__(self, rise, fall, amount, paused, height, pivot=1.0):
             self.rise, self.fall, self.amount, self.paused, self.height = rise, fall, amount, paused, height
             self.pivot = pivot
-            self.tb, self.last, self.z = 0.0, None, 1.0
+            self.sprites = {}           # per sprite drawn with it (its Transform): [time breathing, last st, zoom]
 
         def __reduce__(self):
             # in a save (the game keeps its breath in a screen's variables) it goes as None: the screen sets its
@@ -251,9 +251,15 @@ init -880 python:
             return (type(None), ())
 
         def __call__(self, trans, st, at):
-            last = self.last
+            # one breathe() may be drawn on several sprites at once, each with its own time: each keeps its own state
+            s = self.sprites.get(id(trans))
+            if s is None:
+                if len(self.sprites) >= 16:                                # sprites long gone: forget the oldest
+                    self.sprites.pop(next(iter(self.sprites)))
+                s = self.sprites[id(trans)] = [0.0, None, 1.0]
+            self.tb, last, self.z = s
             dt = 0.0 if last is None or st < last else st - last          # a rebuilt screen: st back at 0
-            self.last = st
+            s[1] = st
             r, fa, a, h = (_scmk_breath_call(self.rise), _scmk_breath_call(self.fall),
                            _scmk_breath_call(self.amount), _scmk_breath_call(self.height))
             pv = float(_scmk_breath_call(self.pivot))
@@ -273,6 +279,7 @@ init -880 python:
                 self.tb += dt
                 z, y = scmk_breath_at(self.tb, r, fa, a, h, pv)
                 self.z = z
+            s[0], s[2] = self.tb, self.z
             trans.zoom, trans.yoffset = z, y
             trans.xpos, trans.ypos, trans.xanchor, trans.yanchor = 0.5, 0.5, 0.5, 0.5     # as the game's: truecenter
             return 0

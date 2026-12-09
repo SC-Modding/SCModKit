@@ -6045,10 +6045,26 @@ class Breathing(unittest.TestCase):
         fake_display(k)
         return k, k["scmk"].motion
 
-    def frame(self, t, st):
-        trans = types.SimpleNamespace(zoom=1.0, yoffset=0)
+    def frame(self, t, st, sprite="one"):
+        # Ren'Py hands the function the same Transform on every frame of one shown sprite
+        sprites = self.__dict__.setdefault("_sprites", {})
+        trans = sprites.setdefault((id(t), sprite), types.SimpleNamespace(zoom=1.0, yoffset=0))
         t.function(trans, st, st)
         return trans
+
+    def test_two_sprites_sharing_a_breath_keep_their_own(self):
+        # 1.2.1 (a minor from 1.2's review): one breathe() drawn on two sprites at once, the second shown 3 s after
+        # the first, so their times differ; each must breathe as if it were alone, never jolting the other
+        k, motion = self.kit()
+        alone, shared = motion.breathe(amount=0.01), motion.breathe(amount=0.01)
+        st, a_alone, a_shared = 0.0, [], []
+        for _ in range(60):
+            st += 0.05
+            a_alone.append(self.frame(alone, st + 3.0).zoom)
+            a_shared.append(self.frame(shared, st + 3.0, "a").zoom)
+            self.frame(shared, st, "b")
+        for x, y in zip(a_alone, a_shared):
+            self.assertAlmostEqual(x, y)
 
     def test_breath_shape(self):
         k, motion = self.kit()
