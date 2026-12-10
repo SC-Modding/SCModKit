@@ -15,8 +15,8 @@ export function vertexSource(sh: Shader): string {
 }
 
 /** renpy.texture's fragment. */
-export const FRAGMENT = "precision mediump float;\nuniform sampler2D tex0;\nvarying vec2 v_tex_coord;\nvoid main() {\n" +
-  "gl_FragColor = texture2D(tex0, v_tex_coord);\n}\n";
+export const FRAGMENT = "precision mediump float;\nuniform sampler2D tex0;\nuniform float u_alpha;\nvarying vec2 v_tex_coord;\n" +
+  "void main() {\ngl_FragColor = texture2D(tex0, v_tex_coord) * u_alpha;\n}\n";
 
 /** Ren'Py's grid_mesh(cols, rows) over a w x h picture: cols x rows points, evenly spaced, two triangles a cell;
  *  positions in the picture's pixels (y down), texture coordinates 0 to 1. */
@@ -197,13 +197,16 @@ export class SkinDrawer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   }
 
-  /** One frame: the uniforms (skinUniforms) and the picture-to-screen matrix (fitTransform). */
-  draw(uniforms: Record<string, number[]>, transform: Float32Array): void {
+  /** One frame: the uniforms (skinUniforms) and the picture-to-screen matrix (fitTransform); `clear` false draws over
+   *  what's there, `alpha` under 1 draws it faint (step 1.3 B: the pose's ghosts). */
+  draw(uniforms: Record<string, number[]>, transform: Float32Array, opts: { clear?: boolean; alpha?: number } = {}): void {
     const gl = this.gl;
     if (!gl || this.error || !this.prog || !this.tex || !this.count) return;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (opts.clear !== false) {
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.prog);
@@ -220,6 +223,7 @@ export class SkinDrawer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
     gl.uniform1i(gl.getUniformLocation(this.prog, "tex0"), 0);
+    gl.uniform1f(gl.getUniformLocation(this.prog, "u_alpha"), opts.alpha ?? 1);
     for (const [name, v] of Object.entries(uniforms)) {
       const at = gl.getUniformLocation(this.prog, name);
       if (v.length === 1) gl.uniform1f(at, v[0]);

@@ -10,7 +10,8 @@ export const CHANNELS: Channel[] = ["x", "y", "turn"];
 export type Term =
   | { kind: "push"; amount: number; lag: number }
   | { kind: "wobble"; amount: number; lag: number; shift: number; k: number; c: number; gain: number }
-  | { kind: "points"; points: [number, number][] };
+  | { kind: "points"; points: [number, number][] }
+  | { kind: "pose"; up: number; down: number; lag: number };
 export interface TrKey { time: number; x: number; y: number; stepped: boolean }
 export interface RoKey { time: number; turn: number; stepped: boolean }
 export interface Tracks { translate?: TrKey[]; rotate?: RoKey[] }
@@ -28,12 +29,15 @@ export interface Motion { animations: MotionAnim[]; notes: string[] }
 export interface KeyRow { time: number; x: number | null; y: number | null; turn: number | null; stepped: boolean }
 
 const NAME = /^[a-z][a-z0-9_]*$/;
-const NAMES: Record<string, string> = { amount: "amount", lag: "lag", shift: "shift", k: "stiffness (k)", c: "damping (c)", gain: "gain" };
-const FIELDS: Record<string, string[]> = { push: ["amount", "lag"], wobble: ["amount", "lag", "shift", "k", "c", "gain"] };
+const NAMES: Record<string, string> = { amount: "amount", lag: "lag", shift: "shift", k: "stiffness (k)", c: "damping (c)", gain: "gain",
+                                        up: "up", down: "down" };
+const FIELDS: Record<string, string[]> = { push: ["amount", "lag"], wobble: ["amount", "lag", "shift", "k", "c", "gain"],
+                                           pose: ["up", "down", "lag"] };
 const DEFAULTS: Record<Term["kind"], Term> = {
   push: { kind: "push", amount: 10, lag: 0 },
   wobble: { kind: "wobble", amount: 10, lag: 0, shift: 0, k: 180, c: 11, gain: 1 },
   points: { kind: "points", points: [[0, 0], [0.5, 10]] },
+  pose: { kind: "pose", up: 0, down: 0, lag: 0 },
 };
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -77,11 +81,17 @@ export function checkTerm(t: Term, where: string, stroke?: number): void {
     if (!ok) throw new Error(`${where}: points need two or more [t, value], t from 0 to 1`);
     return;
   }
-  if (!(t.kind in FIELDS)) throw new Error(`${where}: "${(t as { kind: string }).kind}" isn't a kind of move (push, wobble or points)`);
+  if (!(t.kind in FIELDS)) throw new Error(`${where}: "${(t as { kind: string }).kind}" isn't a kind of move (push, wobble, pose or points)`);
   const v = t as unknown as Record<string, unknown>;
   for (const f of FIELDS[t.kind]) if (!finite(v[f])) throw new Error(`${where}: a ${t.kind}'s ${NAMES[f]} is not a number`);
   for (const f of ["lag", "shift"]) {
     if (f in v && !((v[f] as number) >= -1 && (v[f] as number) <= 1)) throw new Error(`${where}: a ${f} is a part of a stroke, -1 to 1`);
+  }
+  if (t.kind === "pose") {
+    const most = where.endsWith("turn") ? 360 : 10000;           // a full turn; a slide well past any picture
+    for (const v of [t.up, t.down]) {
+      if (Math.abs(v) > most) throw new Error(`${where}: a pose of ${Math.round(v)} is too far (at most ${most}).`);
+    }
   }
   if (t.kind === "wobble") {
     if (t.k <= 0) throw new Error(`${where}: a wobble's stiffness (k) is above 0`);
@@ -311,4 +321,76 @@ export function renameInMotion(m: RigModel, from: string, to: string): RigModel 
   const re = <T>(o: Record<string, T> | null) =>
     o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k === from ? to : k, v]));
   return { ...m, motion: { ...m.motion, animations: m.motion.animations.map((a) => ({ ...a, keys: re(a.keys)!, generators: re(a.generators) })) } };
+}
+
+// ---- the pose move (step 1.3 B): two drags, up then down, on one part's channel ----------------------------------
+const POSE_MOST: Record<Channel, number> = { turn: 360, x: 10000, y: 10000 };
+
+function poseTerm(m: RigModel, anim: string, b: string, ch: Channel): Extract<Term, { kind: "pose" }> | null {
+  const a = find(m, anim);
+  const t = (a.generators?.[b]?.[ch] ?? []).find((x) => x.kind === "pose");
+  return (t as Extract<Term, { kind: "pose" }>) ?? null;
+}
+
+/** Which side the next drag sets: up with no pose yet, then down, then the side nearer the slider (the deepest
+ *  moment, 0.5, is up's; the stroke's start is down's). */
+export function poseSide(m: RigModel, anim: string, b: string, ch: Channel, phase: number): "up" | "down" {
+  const t = poseTerm(m, anim, b, ch);
+  if (!t) return "up";
+  if (t.down === 0) return "down";
+  return Math.abs((((phase % 1) + 1) % 1) - 0.5) < 0.25 ? "up" : "down";
+}
+
+/** One side of the part's pose on a channel: the pose move added if the channel has none, else that side replaced
+ *  (never a second pose term). */
+export function setPose(m: RigModel, anim: string, b: string, ch: Channel, side: "up" | "down", value: number): RigModel {
+  const a = find(m, anim);
+  generators(a);
+  bone(m, b);
+  if (!finite(value)) throw new Error(`${b} ${ch}: the pose isn't a number.`);
+  if (Math.abs(value) > POSE_MOST[ch]) {
+    throw new Error(`${b} ${ch}: a pose of ${Math.round(value)} is too far (at most ${POSE_MOST[ch]}).`);
+  }
+  const terms = [...(a.generators![b]?.[ch] ?? [])];
+  const i = terms.findIndex((x) => x.kind === "pose");
+  const old = (i >= 0 ? terms[i] : structuredClone(DEFAULTS.pose)) as Extract<Term, { kind: "pose" }>;
+  const next: Term = { ...old, [side]: value };
+  checkTerm(next, `${b} ${ch}`, a.length > 0 ? a.length : 0.8);
+  if (i >= 0) terms[i] = next;
+  else terms.push(next);
+  const done = withChannel(a, b, ch, terms);
+  return put(m, { ...done, length: done.length > 0 ? done.length : 0.8 });
+}
+
+/** A Shift drag's slide as poses on x and y: a direction it didn't move in, with no pose there yet, gets none (a
+ *  straight-down slide adds no empty x pose). */
+export function slidePose(m: RigModel, anim: string, b: string, side: "up" | "down", dx: number, dy: number): RigModel {
+  let next = m;
+  for (const [ch, v] of [["x", dx], ["y", dy]] as [Channel, number][]) {
+    if (v === 0 && !poseTerm(next, anim, b, ch)) continue;
+    next = setPose(next, anim, b, ch, side, v);
+  }
+  return next;
+}
+
+/** Which side a Shift drag sets: as poseSide, from whichever of x and y has a pose (a straight slide makes only one). */
+export function slideSide(m: RigModel, anim: string, b: string, phase: number): "up" | "down" {
+  return poseSide(m, anim, b, poseTerm(m, anim, b, "x") ? "x" : "y", phase);
+}
+
+/** A finished drag as the pose it sets (rounded: a turn to a tenth of a degree, a slide to whole px), and the side;
+ *  null when it rounds to nothing on a part with no pose there yet (a click with a shake poses nothing). */
+export function posedFromDrag(m: RigModel, anim: string, b: string,
+                              drag: { turn: number; dx: number; dy: number; slide: boolean }, phase: number):
+    { model: RigModel; side: "up" | "down" } | null {
+  if (drag.slide) {
+    const dx = Math.round(drag.dx), dy = Math.round(drag.dy);
+    if (dx === 0 && dy === 0) return null;
+    const side = slideSide(m, anim, b, phase);
+    return { model: slidePose(m, anim, b, side, dx, dy), side };
+  }
+  const v = Math.round(drag.turn * 10) / 10;
+  if (v === 0 && !poseTerm(m, anim, b, "turn")) return null;
+  const side = poseSide(m, anim, b, "turn", phase);
+  return { model: setPose(m, anim, b, "turn", side, v), side };
 }

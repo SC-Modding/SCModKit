@@ -58,7 +58,7 @@ class Recipes(unittest.TestCase):
     def test_terms_checked(self):
         bad = [([push(5, 3)], "chest x: a lag is a part of a stroke, -1 to 1"),
                ([push(float("nan"))], "chest x: a push's amount is not a number"),
-               ([{"kind": "spin", "amount": 1}], 'chest x: "spin" isn\'t a kind of move (push, wobble or points)'),
+               ([{"kind": "spin", "amount": 1}], 'chest x: "spin" isn\'t a kind of move (push, wobble, pose or points)'),
                ([wobble(5, 0, 0, 0, 11, 1)], "chest x: a wobble's stiffness (k) is above 0"),
                ([{"kind": "points", "points": [[0, 1]]}], "chest x: points need two or more [t, value], t from 0 to 1"),
                ("push", "chest x: its moves are a list")]
@@ -90,6 +90,35 @@ class Recipes(unittest.TestCase):
             keys = baked["bones"]["a"][kind]
             for f in fields:
                 self.assertEqual(keys[-1][f], keys[0][f])
+
+    def test_pose_bakes_both_sides(self):
+        # step 1.3 B: a pose move, up at the deepest moment (half way), down at the loop's start, the drawing between
+        pose = {"kind": "pose", "up": 20, "down": -10, "lag": 0}
+        rot = {k["time"]: k["value"] for k in self.m.bake_recipe({"a": {"turn": [pose]}}, 0.8, 16)["bones"]["a"]["rotate"]}
+        pushed = {k["time"]: k["value"] for k in
+                  self.m.bake_recipe({"a": {"turn": [push(20)]}}, 0.8, 16)["bones"]["a"]["rotate"]}
+        self.assertAlmostEqual(rot[0.4], pushed[0.4])                     # up, signed as a turn push bakes it
+        self.assertAlmostEqual(rot[0.0], pushed[0.4] * -10 / 20)          # down: -10 clockwise
+        self.assertAlmostEqual(rot[0.2], 0, places=6)
+        self.assertAlmostEqual(rot[0.6], 0, places=6)
+
+    def test_pose_eases_out_of_the_drawing(self):
+        # squared: it leaves the drawn pose gently on both sides, even with nothing on the other side
+        f = self.m.channel([{"kind": "pose", "up": 30, "down": 0, "lag": 0}], 0.8)
+        # a hundredth of a stroke from the drawing: under 1% of the way (a curve not squared is about 6% there)
+        self.assertLess(abs(f(0.26)), 0.01 * 30)
+        self.assertLess(abs(f(0.74)), 0.01 * 30)
+        self.assertEqual(f(0.0), 0)
+        self.assertAlmostEqual(f(0.5), 30)
+
+    def test_pose_checked(self):
+        for bad, said in (({"kind": "pose", "up": 1, "lag": 0}, "a turn: a pose's down is not a number"),
+                          ({"kind": "pose", "up": "x", "down": 0, "lag": 0}, "a turn: a pose's up is not a number")):
+            with self.assertRaises(ValueError) as e:
+                self.m.check_terms([bad], "a turn")
+            self.assertEqual(str(e.exception), said)
+        with self.assertRaises(ValueError):                              # too far for a picture
+            self.m.bake_recipe({"a": {"turn": [{"kind": "pose", "up": 1e6, "down": 0, "lag": 0}]}}, 0.8, 16)
 
     def test_channel_shapes(self):
         # no terms: zero (y bakes as -0.0, as the scripts'); one term: itself (not 0.0 + it)

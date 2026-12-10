@@ -33,8 +33,10 @@
   const a = $derived(model.motion?.animations.find((x) => x.name === anim) ?? null);
   const chans = $derived(a?.made === "generators" && bone ? (a.generators?.[bone] ?? {}) : {});
   const UNIT: Record<Channel, string> = { x: "x (px, right)", y: "y (px, down)", turn: "turn (degrees, clockwise)" };
-  const LABEL: Record<string, string> = { amount: "Amount", lag: "Lag", shift: "Shift", k: "Stiffness", c: "Damping", gain: "Gain" };
-  const FIELDS: Record<string, string[]> = { push: ["amount", "lag"], wobble: ["amount", "lag", "shift", "k", "c", "gain"] };
+  const LABEL: Record<string, string> = { amount: "Amount", lag: "Lag", shift: "Shift", k: "Stiffness", c: "Damping", gain: "Gain",
+                                          up: "Up", down: "Down" };
+  const FIELDS: Record<string, string[]> = { push: ["amount", "lag"], wobble: ["amount", "lag", "shift", "k", "c", "gain"],
+                                             pose: ["up", "down", "lag"] };
 
   function change(f: () => RigModel): void {
     try {
@@ -149,7 +151,7 @@
       <h3 class="label">{UNIT[ch]}</h3>
       {#each chans[ch] ?? [] as t, i (i)}
         <div class="term">
-          <div class="head"><span>{t.kind === "push" ? "Push" : t.kind === "wobble" ? "Wobble" : "Points"}</span>
+          <div class="head"><span>{t.kind === "push" ? "Push" : t.kind === "wobble" ? "Wobble" : t.kind === "pose" ? "Pose (dragged)" : "Points"}</span>
             <button class="x" title="Remove this move" onclick={() => change(() => removeTerm(model, anim, bone!, ch, i))}>×</button></div>
           {#if t.kind === "points"}
             <input value={pointsText(t)} title="A stroke's place (0 to 1) and the move there: t value; t value"

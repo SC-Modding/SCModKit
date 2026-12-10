@@ -21,8 +21,10 @@ if os.path.isdir(_SCRIG) and _SCRIG not in sys.path:
 from scrig_core import gen  # noqa: E402
 
 CHANNELS = ("x", "y", "turn")
-FIELDS = {"push": ("amount", "lag"), "wobble": ("amount", "lag", "shift", "k", "c", "gain")}
-NAMES = {"amount": "amount", "lag": "lag", "shift": "shift", "k": "stiffness (k)", "c": "damping (c)", "gain": "gain"}
+FIELDS = {"push": ("amount", "lag"), "wobble": ("amount", "lag", "shift", "k", "c", "gain"),
+          "pose": ("up", "down", "lag")}
+NAMES = {"amount": "amount", "lag": "lag", "shift": "shift", "k": "stiffness (k)", "c": "damping (c)", "gain": "gain",
+         "up": "up", "down": "down"}
 
 
 def _num(v):
@@ -45,7 +47,7 @@ def check_terms(terms, where, stroke=None):
                 raise ValueError("{}: points need two or more [t, value], t from 0 to 1".format(where))
             continue
         if kind not in FIELDS:
-            raise ValueError('{}: "{}" isn\'t a kind of move (push, wobble or points)'.format(where, kind))
+            raise ValueError('{}: "{}" isn\'t a kind of move (push, wobble, pose or points)'.format(where, kind))
         for f in FIELDS[kind]:
             if not _num(t.get(f)):
                 raise ValueError("{}: a {}'s {} is not a number".format(where, kind, NAMES[f]))
@@ -73,6 +75,8 @@ def _term(t, stroke):
         return gen.push(t["amount"], t["lag"])
     if t["kind"] == "points":
         return gen.manual([(p[0], p[1]) for p in t["points"]])
+    if t["kind"] == "pose":
+        return gen.pose(t["up"], t["down"], t["lag"])
     follow = gen.push(t["amount"], t["lag"])
     led = gen.shift(follow, t["shift"]) if t["shift"] else follow
     return gen.scale(gen.sub(gen.spring(led, t["k"], t["c"], stroke), follow), t["gain"])

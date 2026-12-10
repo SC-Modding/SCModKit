@@ -2,8 +2,8 @@
 // renamed or removed while the motion names them.
 import { describe, expect, it } from "vitest";
 
-import { addKey, addTerm, bakedKeys, keyRows, newAnimation, removeAnimation, removeKey, removeTerm, setKey, setLength,
-         setPerStroke, setTerm, useGenerators, useKeys, type MotionAnim } from "./motion";
+import { addKey, addTerm, bakedKeys, keyRows, newAnimation, poseSide, removeAnimation, removeKey, removeTerm, setKey,
+         setLength, setPerStroke, setPose, setTerm, useGenerators, useKeys, posedFromDrag, type MotionAnim } from "./motion";
 import { removeBone, renameBone, type RigModel } from "./rig";
 
 function model(): RigModel {
@@ -161,5 +161,54 @@ describe("motion review fixes", () => {
 
   it("keys_by_hand_need_the_baked_keys", () => {
     expect(() => useKeys(model(), "thrust", {})).toThrow("Wait for the preview: thrust's keys aren't baked yet.");
+  });
+});
+
+// step 1.3 B: the pose move, two drags (up, then down) on one part
+describe("pose", () => {
+  const turnTerms = (m: RigModel) => anim(m, "thrust").generators!.chest.turn;
+
+  it("sets up first, then down, then the side nearer the slider", () => {
+    let m = model();
+    expect(poseSide(m, "thrust", "chest", "turn", 0.1)).toBe("up");
+    m = setPose(m, "thrust", "chest", "turn", "up", 25);
+    expect(poseSide(m, "thrust", "chest", "turn", 0.1)).toBe("down");
+    m = setPose(m, "thrust", "chest", "turn", "down", -12);
+    expect(poseSide(m, "thrust", "chest", "turn", 0.45)).toBe("up");
+    expect(poseSide(m, "thrust", "chest", "turn", 0.9)).toBe("down");
+  });
+
+  it("keeps one pose term per channel, a drag replacing its side", () => {
+    let m = setPose(model(), "thrust", "chest", "turn", "up", 25);
+    m = setPose(m, "thrust", "chest", "turn", "down", -12);
+    expect(turnTerms(m)).toEqual([{ kind: "pose", up: 25, down: -12, lag: 0 }]);
+    m = setPose(m, "thrust", "chest", "turn", "up", 30);
+    expect(turnTerms(m)).toEqual([{ kind: "pose", up: 30, down: -12, lag: 0 }]);
+    expect(anim(m, "thrust").generators!.chest.x).toEqual([{ kind: "push", amount: 10, lag: 0 }]);   // left as it was
+  });
+
+  it("refuses an animation made by hand, and values that mean nothing", () => {
+    expect(() => setPose(model(), "idle", "chest", "turn", "up", 10)).toThrow(/edited by hand/);
+    expect(() => setPose(model(), "thrust", "chest", "turn", "up", NaN)).toThrow();
+    expect(() => setPose(model(), "thrust", "chest", "turn", "up", 720)).toThrow();
+  });
+});
+
+describe("pose from a drag (review)", () => {
+  it("does nothing when the drag rounds to nothing and the part has no pose", () => {
+    const m = model();
+    expect(posedFromDrag(m, "thrust", "chest", { turn: 0.04, dx: 0, dy: 0, slide: false }, 0.3)).toBe(null);
+    expect(posedFromDrag(m, "thrust", "chest", { turn: 0, dx: 0.3, dy: -0.2, slide: true }, 0.3)).toBe(null);
+  });
+
+  it("sets the side the rule picks, rounded", () => {
+    const r = posedFromDrag(model(), "thrust", "chest", { turn: 24.96, dx: 0, dy: 0, slide: false }, 0.3)!;
+    expect(r.side).toBe("up");
+    expect(anim(r.model, "thrust").generators!.chest.turn).toEqual([{ kind: "pose", up: 25, down: 0, lag: 0 }]);
+  });
+
+  it("refuses a pose past a full turn however it's entered (Fine-tune too)", () => {
+    const m = setPose(model(), "thrust", "chest", "turn", "up", 25);
+    expect(() => setTerm(m, "thrust", "chest", "turn", 0, { kind: "pose", up: 720, down: 0, lag: 0 })).toThrow(/too far/);
   });
 });

@@ -19,7 +19,8 @@
   import MaskPanel from "../lib/MaskPanel.svelte";
   import type { MaskDraw } from "../lib/masks";
   import { outsideLink } from "../lib/live";
-  import { addKey, bakedKeys, keyRows, removeKey, setKey } from "../lib/motion";
+  import { addKey, bakedKeys, keyRows, posedFromDrag, removeKey, setKey, type Term } from "../lib/motion";
+  import { dragSlide, dragTurn, poseNote } from "../lib/posing";
   import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
@@ -517,13 +518,81 @@
     placing = stillPlacing(model, placing, t);   // another tool: the bone isn't being placed any more
   }
 
+  // ---- posing by dragging (step 1.3 B): in Motion, paused, the selected part follows the drag ------------------
+  // a press on the picture shows the drawing to pose on, until the next seek or play (review: not every pause)
+  let poseShown = $state(false);
+
+  let poseDrag = $state<{ press: [number, number]; slide: boolean; turn: number; dx: number; dy: number;
+                          toParent?: (bone: string, dx: number, dy: number) => [number, number] } | null>(null);
+  const posingNow = $derived(look.view === "motion" && paused && poseShown && !!selected && !!model);
+  const poseOf = (ch: "turn" | "x" | "y") => {
+    const a = model?.motion?.animations.find((x) => x.name === manim);
+    const t = (a?.generators?.[selected ?? ""]?.[ch] ?? []).find((x: Term) => x.kind === "pose");
+    return t && t.kind === "pose" ? t : null;
+  };
+  const ghosts = $derived.by(() => {
+    if (!posingNow) return [];
+    const tu = poseOf("turn"), px = poseOf("x"), py = poseOf("y");
+    if (!tu && !px && !py) return [];
+    return (["up", "down"] as const).map((side) => ({ turn: tu?.[side] ?? 0, dx: px?.[side] ?? 0, dy: py?.[side] ?? 0 }));
+  });
+  const posing = $derived(posingNow ? { bone: selected!, turn: poseDrag?.turn ?? 0, dx: poseDrag?.dx ?? 0, dy: poseDrag?.dy ?? 0 } : null);
+
+  function poseDragged(stage: "start" | "move" | "end" | "cancel", at: [number, number], shift: boolean,
+                       toParent?: (bone: string, dx: number, dy: number) => [number, number]) {
+    if (!model || !selected) return;
+    if (stage === "start") {
+      const a = model.motion?.animations.find((x) => x.name === manim);
+      if (!a) return push("error", "Make an animation in Motion first: a pose is one of its moves.");
+      if (a.made !== "generators") {
+        return push("error", `${a.name}'s keys are edited by hand: make it with generators to pose its parts.`);
+      }
+      clock.pause();
+      paused = true;
+      poseShown = true;
+      poseDrag = { press: at, slide: shift, turn: 0, dx: 0, dy: 0, toParent };
+      return;
+    }
+    if (!poseDrag) return;
+    if (stage === "cancel") {                                    // a click, or the drag was taken away: nothing set
+      poseDrag = null;
+      return;
+    }
+    const b = model.bones.find((x) => x.name === selected);
+    if (!b) return;
+    if (poseDrag.slide) {
+      const [sx, sy] = dragSlide(poseDrag.press, at);
+      const [dx, dy] = poseDrag.toParent ? poseDrag.toParent(selected, sx, sy) : [sx, sy];
+      poseDrag = { ...poseDrag, dx, dy };
+    } else {
+      poseDrag = { ...poseDrag, turn: dragTurn([b.px, b.py], poseDrag.press, at) };
+    }
+    if (stage !== "end") return;
+    const d = poseDrag;
+    poseDrag = null;
+    try {
+      const r = posedFromDrag(model, manim, selected, d, phase);
+      if (!r) return;                                            // it rounds to nothing: nothing posed
+      setModel(r.model);
+      const a = r.model.motion!.animations.find((x) => x.name === manim);
+      const chans = a?.generators?.[selected] ?? {};
+      const terms = d.slide ? [...(chans.x ?? []), ...(chans.y ?? [])] : (chans.turn ?? []);
+      const both = terms.some((x: Term) => x.kind === "pose" && x.down !== 0);
+      push("info", poseNote(selected, r.side, both));
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : String(e));
+    }
+  }
+
   function playPause() {
+    poseShown = false;
     if (clock.paused) clock.play();
     else clock.pause();
     paused = clock.paused;
   }
 
   function seek(at: number) {
+    poseShown = false;
     clock.pause();
     clock.seek(at);
     paused = true;
@@ -620,7 +689,8 @@
       <div class="canvas">
         {#if playing && shown && !shown.errors.length}
           <RigPreview preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones}
-                      ontick={(p) => (phase = p)} />
+                      ontick={(p) => (phase = p)} {posing} {ghosts} pickable={look.view === "motion"}
+                      onpick={(n) => (selected = n)} ondrag={poseDragged} />
         {:else if playing && shown}
           <p class="refused">{said}</p>
         {:else if playing}
@@ -645,6 +715,7 @@
             {/if}
           </div>
           <span class="time">{(phase * look.period).toFixed(2)} s of {look.period.toFixed(2)}</span>
+          {#if look.view === "motion"}<span class="note">{selected ? "Drag the part up, then down (Shift slides it)." : "Click a part's dot to pose it."}</span>{/if}
         </div>
       {/if}
       {#if look.view === "motion" && ma}

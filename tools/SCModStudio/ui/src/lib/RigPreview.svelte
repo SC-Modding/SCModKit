@@ -9,8 +9,10 @@
   import { KitRig } from "./kitrig";
   import type { PreviewData } from "./rig";
   import { fitTransform, SkinDrawer, skinUniforms } from "./skingl";
+  import { isDrag } from "./posing";
 
-  let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick }: {
+  let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick, posing = null, ghosts = [], pickable = false,
+        onpick, ondrag }: {
     preview: PreviewData;
     url: string | null;
     note?: string;           // why the picture isn't there (a plain grid bends instead), shown on the canvas
@@ -20,7 +22,57 @@
     amount: number;
     showBones: boolean;
     ontick?: (phase: number, t: number) => void;
+    /** posing by dragging (step 1.3 B): the rig as drawn with this part posed (turn clockwise, dx, dy px) */
+    posing?: { bone: string; turn: number; dx: number; dy: number } | null;
+    /** the posed part's two sides, drawn faint under it */
+    ghosts?: { turn: number; dx: number; dy: number }[];
+    /** the bones' dots shown and clickable, and drags on the picture reported */
+    pickable?: boolean;
+    onpick?: (bone: string) => void;
+    ondrag?: (stage: "start" | "move" | "end" | "cancel", at: [number, number], shift: boolean,
+              toParent?: (bone: string, dx: number, dy: number) => [number, number]) => void;
   } = $props();
+  let overlay = $state<SVGSVGElement | null>(null);
+  let dragging = false;
+  let pressClient: [number, number] = [0, 0];
+
+  // a pointer on the picture, in the picture's pixels (the overlay has the canvas's fit)
+  function toPicture(e: PointerEvent): [number, number] {
+    const m = overlay?.getScreenCTM();
+    if (!m) return [0, 0];
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    return [p.x, p.y];
+  }
+
+  function down(e: PointerEvent) {
+    if (!pickable || e.button !== 0) return;
+    const name = (e.target as Element | null)?.getAttribute?.("data-name");
+    if (name) return onpick?.(name);
+    dragging = true;
+    pressClient = [e.clientX, e.clientY];
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    ondrag?.("start", toPicture(e), e.shiftKey, (bone, dx, dy) => (rig ? rig.toParent(bone, dx, dy) : [dx, dy]));
+  }
+
+  function move(e: PointerEvent) {
+    if (!dragging) return;
+    if ((e.buttons & 1) === 0) return cancel();                // the button came up elsewhere (a switch of window)
+    ondrag?.("move", toPicture(e), e.shiftKey);
+  }
+
+  function up(e: PointerEvent) {
+    if (!dragging) return;
+    dragging = false;
+    // a press with a shake under 4 screen px is a click: nothing posed
+    if (!isDrag(pressClient, [e.clientX, e.clientY])) return ondrag?.("cancel", toPicture(e), e.shiftKey);
+    ondrag?.("end", toPicture(e), e.shiftKey);
+  }
+
+  function cancel() {
+    if (!dragging) return;
+    dragging = false;
+    ondrag?.("cancel", [0, 0], false);
+  }
 
   let box = $state<HTMLDivElement | null>(null);
   let canvas = $state<HTMLCanvasElement | null>(null);
@@ -112,10 +164,21 @@
     const length = rig.durations[anim] ?? 0;
     const phase = clock.phase();
     const t = phase * length;
-    const pose = rig.pose(t, anim, amount, knobs.samples, knobs.smooth_keys, knobs.springs);
-    drawer.draw(skinUniforms(rig, drawn, pose), fitTransform(W, H, canvas.width, canvas.height));
+    const fit = fitTransform(W, H, canvas.width, canvas.height);
+    let pose;
+    if (posing) {
+      // posing: the rig as drawn with the part where the drag has it, then its two sides faint over it (the rest of
+      // the rig lines up with itself, so only the part shows doubled; under an opaque picture they'd never show)
+      const r = rig, p = posing;
+      pose = r.posed(p.bone, p.turn, p.dx, p.dy);
+      drawer.draw(skinUniforms(r, drawn, pose), fit);
+      for (const g of ghosts) drawer.draw(skinUniforms(r, drawn, r.posed(p.bone, g.turn, g.dx, g.dy)), fit, { clear: false, alpha: 0.3 });
+    } else {
+      pose = rig.pose(t, anim, amount, knobs.samples, knobs.smooth_keys, knobs.springs);
+      drawer.draw(skinUniforms(rig, drawn, pose), fit);
+    }
     if (drawer.error) message = drawer.error;
-    pivots = showBones ? rig.bones.map((name) => {
+    pivots = showBones || pickable ? rig.bones.map((name) => {
       const [x, y] = rig.pivot(pose, name);
       return { name, parent: rig.parent[name], x, y };
     }) : [];
@@ -126,18 +189,20 @@
   const dot = $derived(box ? 4.5 * Math.max(W / Math.max(1, box.clientWidth), H / Math.max(1, box.clientHeight)) : 4);
 </script>
 
-<div class="preview" bind:this={box}>
-  <canvas bind:this={canvas} aria-label="The rig playing"></canvas>
-  {#if showBones && pivots.length}
-    <svg viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+<div class="preview" class:pickable bind:this={box} role="application" aria-label="The rig playing"
+     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onlostpointercapture={cancel}>
+  <canvas bind:this={canvas}></canvas>
+  <svg bind:this={overlay} viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  {#if (showBones || pickable) && pivots.length}
       {#each pivots as p (p.name)}
         {#if p.parent && at[p.parent]}<line class="limb" x1={at[p.parent].x} y1={at[p.parent].y} x2={p.x} y2={p.y} />{/if}
       {/each}
       {#each pivots as p (p.name)}
-        <circle class="bone" cx={p.x} cy={p.y} r={dot} data-name={p.name} data-x={p.x} data-y={p.y} />
+        <circle class="bone" class:on={posing?.bone === p.name} cx={p.x} cy={p.y} r={dot * (pickable ? 1.6 : 1)}
+                data-name={p.name} data-x={p.x} data-y={p.y} />
       {/each}
-    </svg>
   {/if}
+  </svg>
   {#if message || note}<p class="message">{message || note}</p>{/if}
 </div>
 
@@ -158,6 +223,17 @@
   }
   svg {
     pointer-events: none;
+  }
+  .pickable {
+    cursor: grab;
+  }
+  .pickable .bone {
+    pointer-events: all;
+    cursor: pointer;
+  }
+  .bone.on {
+    stroke: var(--accent);
+    stroke-width: 4;
   }
   .limb {
     stroke: var(--text);

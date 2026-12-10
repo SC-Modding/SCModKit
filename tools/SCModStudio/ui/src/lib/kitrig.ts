@@ -321,6 +321,36 @@ export class KitRig {
     return out;
   }
 
+  /** The rig as drawn with one part posed (step 1.3 B: posing by dragging, and its ghosts): every bone at its set-up,
+   *  `bone` turned `turn` degrees clockwise on the picture about its pivot and slid (dx, dy) px right and down in its
+   *  parent's frame, converted as the bake converts the Studio's units (a turn clockwise is the file's -turn, down is
+   *  the file's -y); `bone` null: the drawing itself. */
+  posed(bone: string | null, turn: number, dx: number, dy: number): Pose {
+    const locs: Record<string, [number, number, number]> = {};
+    for (const n of this.bones) locs[n] = [...this.setup[n]] as [number, number, number];
+    if (bone !== null && Object.hasOwn(locs, bone)) {
+      const [x, y, rot] = locs[bone];
+      locs[bone] = [x + dx, y - dy, rot - turn];
+    }
+    const world = this.worlds(locs);
+    const out: Pose = {};
+    for (const n of this.bones) out[n] = mul(this.C, mul(world[n], this.post[n]));
+    return out;
+  }
+
+  /** A slide on the picture (dx right, dy down, px) as the slide in `bone`'s parent's frame, in the same units, so a
+   *  part under a rotated parent follows the mouse (posed() and the bake move a bone in its parent's frame). */
+  toParent(bone: string, dx: number, dy: number): [number, number] {
+    const p = this.parent[bone];
+    if (!p) return [dx, dy];
+    const [a, b, c, d] = this.setupWorld[p];
+    const det = a * d - b * c;
+    if (!det) return [dx, dy];
+    const wx = dx, wy = -dy;                                     // the skeleton's world: y up
+    const lx = (d * wx - b * wy) / det, ly = (-c * wx + a * wy) / det;
+    return [lx, -ly];
+  }
+
   /** Where the picture's point (x, y) is in pose, weighted as the graphics card does over the drawn skin bones (the
    *  quality tier's, from rig.preview, in the kit's order: its first holds the rest). */
   at(pose: Pose, x: number, y: number, drawn: string[]): [number, number] {

@@ -26,6 +26,15 @@ def push(amount, lag=0.0):
     return lambda t: amount * ease(t - lag)
 
 
+def pose(up, down, lag=0.0):
+    # two poses about the drawing (step 1.3 B): `up` at the deepest moment (half way), `down` at the stroke's start,
+    # the drawing a quarter stroke either side; squared, so it eases out of and back into the drawing on both sides
+    def f(t):
+        s = -math.cos(2 * math.pi * (t - lag))
+        return s * s * (up if s >= 0 else down)
+    return f
+
+
 def shift(fn, lag):
     # the same move, `lag` of a stroke later
     return lambda t: fn(t - lag)

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { Clock } from "./clock";
-import { KitRig, type Pose } from "./kitrig";
+import { apply, KitRig, type Pose } from "./kitrig";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/kitrig.json", import.meta.url), "utf-8"));
 
@@ -125,5 +125,48 @@ describe("review fixes", () => {
       const a = rig.at(pose, x, y, drawn), b = plain.at(p0, x, y, fx.drawn.high);
       expect(Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1])).toBeLessThan(1e-9);
     }
+  });
+});
+
+// step 1.3 B: the rig as drawn with one part posed, for posing by dragging and its ghosts
+describe("posed", () => {
+  const rig = () => new KitRig(fx.skeleton, fx.skin);
+
+  it("is the drawing itself with nothing posed", () => {
+    const r = rig(), p = r.posed(null, 0, 0, 0);
+    for (const b of ["root", "hip", "chest", "head", "tail"]) {
+      const [x, y] = apply(p[b], 300, 250);
+      expect(x).toBeCloseTo(300, 6);
+      expect(y).toBeCloseTo(250, 6);
+    }
+  });
+
+  it("turns a part clockwise on the picture about its pivot, its children with it (a set-up rotation or not)", () => {
+    const r = rig(), rest = r.posed(null, 0, 0, 0), p = r.posed("chest", 90, 0, 0);
+    const [cx, cy] = r.pivot(rest, "chest"), [hx, hy] = r.pivot(rest, "head");
+    const [c2x, c2y] = r.pivot(p, "chest"), [h2x, h2y] = r.pivot(p, "head");
+    expect(c2x).toBeCloseTo(cx, 6);
+    expect(c2y).toBeCloseTo(cy, 6);
+    expect(h2x - cx).toBeCloseTo(-(hy - cy), 6);           // clockwise on a y-down picture: (x, y) -> (-y, x)
+    expect(h2y - cy).toBeCloseTo(hx - cx, 6);
+  });
+
+  it("slides a part right and down on the picture", () => {
+    const r = rig(), rest = r.posed(null, 0, 0, 0), p = r.posed("hip", 0, 10, 5);
+    const [x, y] = r.pivot(rest, "hip"), [x2, y2] = r.pivot(p, "hip");
+    expect(x2 - x).toBeCloseTo(10, 6);
+    expect(y2 - y).toBeCloseTo(5, 6);
+  });
+});
+
+describe("toParent (review)", () => {
+  it("turns a slide on the picture into the parent's frame, so the part follows the mouse under a rotated parent", () => {
+    const r = new KitRig(fx.skeleton, fx.skin), rest = r.posed(null, 0, 0, 0);
+    const [dx, dy] = r.toParent("head", 10, 0);                // head's parent, chest, has a set-up rotation of 10
+    const moved = r.posed("head", 0, dx, dy);
+    const [x, y] = r.pivot(rest, "head"), [x2, y2] = r.pivot(moved, "head");
+    expect(x2 - x).toBeCloseTo(10, 6);
+    expect(y2 - y).toBeCloseTo(0, 6);
+    expect(r.toParent("hip", 3, 4)).toEqual([3, 4]);          // an unrotated parent: the same
   });
 });
