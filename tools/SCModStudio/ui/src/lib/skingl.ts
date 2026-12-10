@@ -47,7 +47,9 @@ export function gridMesh(w: number, h: number, cols: number, rows: number): { po
  *  drawn bone (in the drawn list's order, the kit's) its circle and strength, its matrix as (a, c, b, d) and its move. */
 export function skinUniforms(rig: KitRig, drawn: string[], pose: Pose): Record<string, number[]> {
   const u: Record<string, number[]> = { u_floor: [rig.floor], u_pin: [...rig.pin], u_size: [rig.size[0], rig.size[1]] };
+  let j = 0;
   drawn.forEach((bone, i) => {
+    for (const d of rig.dabs[bone] ?? []) u[`u_d${j++}`] = [...d];        // 1.3 C: its dabs, counted over the bones
     const [cx, cy, r] = rig.circle[bone];
     const [a, b, c, d, tx, ty] = pose[bone];
     u[`u_c${i}`] = [cx, cy, r, rig.strength[bone]];

@@ -128,3 +128,27 @@ describe("tintPixels", () => {
     }
   });
 });
+
+describe("shares with dabs (1.3 C)", () => {
+  it("add each bone's dabs to its pull", () => {
+    const m = { ...model([["root", 0, 0, 1000], ["arm", 500, 0, 30]]), dabs: { arm: [[200, 200, 40, 20]] as [number, number, number, number][] } };
+    expect(shares(m, ["root", "arm"], 200, 200).arm).toBeGreaterThan(0.95);
+    expect(shares(model([["root", 0, 0, 1000], ["arm", 500, 0, 30]]), ["root", "arm"], 200, 200).arm).toBeLessThan(0.01);
+  });
+});
+
+describe("tintPixels with dabs (1.3 C review)", () => {
+  it("tints by the dabs too: what shares and tintAt give, spot by spot", () => {
+    const m: RigModel = { ...model([["root", 40, 20, 30], ["arm", 70, 10, 0.5, 0.001]], 0.03),
+                          dabs: { arm: [[20, 30, 6, 20], [60, 30, 4, 5]] } };
+    m.size = [80, 40];
+    const drawn = ["root", "arm"];
+    const px = tintPixels(m, drawn, 0.5);
+    const colours = Object.fromEntries(m.bones.map((b, i) => [b.name, rgb(boneColour(i))]));
+    for (const [x, y] of [[10, 15], [30, 15], [0, 0], [20, 10]]) {
+      const want = tintAt(shares(m, drawn, (x + 0.5) / 0.5, (y + 0.5) / 0.5), colours);
+      const o = (y * 40 + x) * 4;
+      for (let k = 0; k < 4; k++) expect(px[o + k], `${x},${y}`).toBeCloseTo(Math.round(want[k]), 0);
+    }
+  });
+});

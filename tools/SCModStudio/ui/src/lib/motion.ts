@@ -11,7 +11,8 @@ export type Term =
   | { kind: "push"; amount: number; lag: number }
   | { kind: "wobble"; amount: number; lag: number; shift: number; k: number; c: number; gain: number }
   | { kind: "points"; points: [number, number][] }
-  | { kind: "pose"; up: number; down: number; lag: number };
+  | { kind: "pose"; up: number; down: number; lag: number }
+  | { kind: "trail"; k: number; c: number; gain: number };          // 1.3 C: the parent's turn, late (turn only)
 export interface TrKey { time: number; x: number; y: number; stepped: boolean }
 export interface RoKey { time: number; turn: number; stepped: boolean }
 export interface Tracks { translate?: TrKey[]; rotate?: RoKey[] }
@@ -32,12 +33,13 @@ const NAME = /^[a-z][a-z0-9_]*$/;
 const NAMES: Record<string, string> = { amount: "amount", lag: "lag", shift: "shift", k: "stiffness (k)", c: "damping (c)", gain: "gain",
                                         up: "up", down: "down" };
 const FIELDS: Record<string, string[]> = { push: ["amount", "lag"], wobble: ["amount", "lag", "shift", "k", "c", "gain"],
-                                           pose: ["up", "down", "lag"] };
+                                           pose: ["up", "down", "lag"], trail: ["k", "c", "gain"] };
 const DEFAULTS: Record<Term["kind"], Term> = {
   push: { kind: "push", amount: 10, lag: 0 },
   wobble: { kind: "wobble", amount: 10, lag: 0, shift: 0, k: 180, c: 11, gain: 1 },
   points: { kind: "points", points: [[0, 0], [0.5, 10]] },
   pose: { kind: "pose", up: 0, down: 0, lag: 0 },
+  trail: { kind: "trail", k: 180, c: 11, gain: 1 },
 };
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -81,7 +83,7 @@ export function checkTerm(t: Term, where: string, stroke?: number): void {
     if (!ok) throw new Error(`${where}: points need two or more [t, value], t from 0 to 1`);
     return;
   }
-  if (!(t.kind in FIELDS)) throw new Error(`${where}: "${(t as { kind: string }).kind}" isn't a kind of move (push, wobble, pose or points)`);
+  if (!(t.kind in FIELDS)) throw new Error(`${where}: "${(t as { kind: string }).kind}" isn't a kind of move (push, wobble, pose, trail or points)`);
   const v = t as unknown as Record<string, unknown>;
   for (const f of FIELDS[t.kind]) if (!finite(v[f])) throw new Error(`${where}: a ${t.kind}'s ${NAMES[f]} is not a number`);
   for (const f of ["lag", "shift"]) {
@@ -93,11 +95,12 @@ export function checkTerm(t: Term, where: string, stroke?: number): void {
       if (Math.abs(v) > most) throw new Error(`${where}: a pose of ${Math.round(v)} is too far (at most ${most}).`);
     }
   }
-  if (t.kind === "wobble") {
-    if (t.k <= 0) throw new Error(`${where}: a wobble's stiffness (k) is above 0`);
-    if (t.c < 0) throw new Error(`${where}: a wobble's damping (c) is 0 or more`);
+  if (t.kind === "wobble" || t.kind === "trail") {
+    if (t.k <= 0) throw new Error(`${where}: a ${t.kind}'s stiffness (k) is above 0`);
+    if (t.c < 0) throw new Error(`${where}: a ${t.kind}'s damping (c) is 0 or more`);
+    if (t.kind === "trail" && !where.endsWith(" turn")) throw new Error(`${where}: a trail only turns: put it on turn`);
     if (stroke !== undefined && !settles(t.k, t.c, stroke)) {
-      throw new Error(`${where}: this wobble's spring can't settle at a ${stroke.toFixed(2)} s stroke (stiffness ${t.k}, ` +
+      throw new Error(`${where}: this ${t.kind}'s spring can't settle at a ${stroke.toFixed(2)} s stroke (stiffness ${t.k}, ` +
                       `damping ${t.c}): make them smaller, or the stroke shorter`);
     }
   }

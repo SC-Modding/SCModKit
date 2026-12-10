@@ -24,7 +24,9 @@ function own(m: RigModel, bone: string): number {
 
 /** The warnings for this rig, in a steady order: tiny circles in skin order, then the body's. */
 export function rigWarnings(m: RigModel): RigWarning[] {
-  const moved = movedBones(m);
+  // painted bones (1.3 C) are left out: their paint is their reach, their circle a token one
+  const painted = (bone: string) => (m.dabs?.[bone]?.length ?? 0) > 0;
+  const moved = new Set([...movedBones(m)].filter((b) => !painted(b)));
   const out: RigWarning[] = [];
   m.skin.forEach((c, i) => {
     if (i > 0 && moved.has(c.bone) && c.r < TINY) {
@@ -34,7 +36,7 @@ export function rigWarnings(m: RigModel): RigWarning[] {
     }
   });
   const first = m.skin[0];
-  if (first && first.r >= BODY_ALL * Math.max(...m.size)) {
+  if (first && !painted(first.bone) && first.r >= BODY_ALL * Math.max(...m.size)) {
     const weak = m.skin.slice(1).filter((c) => moved.has(c.bone) && own(m, c.bone) < WEAK).map((c) => c.bone);
     if (weak.length) {
       out.push({ kind: "body_all", bones: weak, fix: "make_room",

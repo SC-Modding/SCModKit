@@ -189,6 +189,30 @@
     ],
     "lag": 0.05
    }
+  },
+  "dabs": {
+   "chest": [
+    [
+     420,
+     180,
+     60,
+     20
+    ],
+    [
+     380,
+     230,
+     40,
+     6
+    ]
+   ],
+   "tail": [
+    [
+     270,
+     400,
+     30,
+     5
+    ]
+   ]
   }
  },
  "deep": 0.4,
@@ -4938,12 +4962,24 @@
     [
      280,
      390
+    ],
+    [
+     420,
+     180
+    ],
+    [
+     380,
+     230
+    ],
+    [
+     270,
+     400
     ]
    ],
    "out": [
     [
-     420.2692214509125,
-     306.43598941270847
+     420.2658385441929,
+     306.49125415472145
     ],
     [
      30.250000000881343,
@@ -4954,12 +4990,24 @@
      590.2734375
     ],
     [
-     520.2500961194854,
-     356.74842974725294
+     520.2500960862374,
+     356.7484302904088
     ],
     [
-     300.25000487210053,
-     396.7499204070932
+     300.25000487209866,
+     396.74992040712374
+    ],
+    [
+     440.49203575350174,
+     182.79599104155238
+    ],
+    [
+     400.34876389862865,
+     235.13654688698173
+    ],
+    [
+     290.25000139047813,
+     406.74997728450177
     ]
    ]
   },
@@ -4987,12 +5035,24 @@
     [
      280,
      390
+    ],
+    [
+     420,
+     180
+    ],
+    [
+     380,
+     230
+    ],
+    [
+     270,
+     400
     ]
    ],
    "out": [
     [
-     420.2651346858476,
-     306.43622621563486
+     420.262472690599,
+     306.49141496096155
     ],
     [
      30.250000000881343,
@@ -5003,12 +5063,24 @@
      590.2734375
     ],
     [
-     520.2500945452437,
-     356.7484297477107
+     520.2500945125402,
+     356.7484302908663
     ],
     [
-     297.65636973054256,
-     396.74995863575504
+     295.81010587316155,
+     396.7499858486076
+    ],
+    [
+     440.49203575029446,
+     182.7959910438001
+    ],
+    [
+     400.34874775100354,
+     235.136551625035
+    ],
+    [
+     285.6409766934873,
+     406.7499966726991
     ]
    ]
   }
@@ -7088,5 +7160,24 @@
  "shader3": {
   "variables": "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\nuniform vec4 u_m0;\nuniform vec2 u_t0;\nuniform vec4 u_c0;\nuniform vec4 u_m1;\nuniform vec2 u_t1;\nuniform vec4 u_c1;\nuniform vec4 u_m2;\nuniform vec2 u_t2;\nuniform vec4 u_c2;\n",
   "code": "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\nd = p - u_c0.xy;\nw = exp(-dot(d, d) / (u_c0.z * u_c0.z)) * u_c0.w;\nw = max(w, u_floor);\nacc += w * (mat2(u_m0.xy, u_m0.zw) * p + u_t0);\ntot += w;\nd = p - u_c1.xy;\nw = exp(-dot(d, d) / (u_c1.z * u_c1.z)) * u_c1.w;\nacc += w * (mat2(u_m1.xy, u_m1.zw) * p + u_t1);\ntot += w;\nd = p - u_c2.xy;\nw = exp(-dot(d, d) / (u_c2.z * u_c2.z)) * u_c2.w;\nacc += w * (mat2(u_m2.xy, u_m2.zw) * p + u_t2);\ntot += w;\nfloat k = 1.0;\nif (u_pin.x > 0.0) k *= smoothstep(0.0, u_pin.x, p.x);\nif (u_pin.y > 0.0) k *= smoothstep(0.0, u_pin.y, u_size.x - p.x);\nif (u_pin.z > 0.0) k *= smoothstep(0.0, u_pin.z, p.y);\nif (u_pin.w > 0.0) k *= smoothstep(0.0, u_pin.w, u_size.y - p.y);\ngl_Position = vec4(mix(p, acc / tot, k), gl_Position.z, gl_Position.w);\n"
+ },
+ "layouts": {
+  "light": [
+   0,
+   0,
+   2,
+   0
+  ],
+  "high": [
+   0,
+   0,
+   2,
+   0,
+   1
+  ]
+ },
+ "shader_dabs": {
+  "variables": "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\nuniform vec4 u_m0;\nuniform vec2 u_t0;\nuniform vec4 u_c0;\nuniform vec4 u_m1;\nuniform vec2 u_t1;\nuniform vec4 u_c1;\nuniform vec4 u_m2;\nuniform vec2 u_t2;\nuniform vec4 u_c2;\nuniform vec4 u_d0;\nuniform vec4 u_d1;\nuniform vec4 u_m3;\nuniform vec2 u_t3;\nuniform vec4 u_c3;\nuniform vec4 u_m4;\nuniform vec2 u_t4;\nuniform vec4 u_c4;\nuniform vec4 u_d2;\n",
+  "code": "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\nd = p - u_c0.xy;\nw = exp(-dot(d, d) / (u_c0.z * u_c0.z)) * u_c0.w;\nw = max(w, u_floor);\nacc += w * (mat2(u_m0.xy, u_m0.zw) * p + u_t0);\ntot += w;\nd = p - u_c1.xy;\nw = exp(-dot(d, d) / (u_c1.z * u_c1.z)) * u_c1.w;\nacc += w * (mat2(u_m1.xy, u_m1.zw) * p + u_t1);\ntot += w;\nd = p - u_c2.xy;\nw = exp(-dot(d, d) / (u_c2.z * u_c2.z)) * u_c2.w;\nd = p - u_d0.xy;\nw += exp(-dot(d, d) / (u_d0.z * u_d0.z)) * u_d0.w;\nd = p - u_d1.xy;\nw += exp(-dot(d, d) / (u_d1.z * u_d1.z)) * u_d1.w;\nacc += w * (mat2(u_m2.xy, u_m2.zw) * p + u_t2);\ntot += w;\nd = p - u_c3.xy;\nw = exp(-dot(d, d) / (u_c3.z * u_c3.z)) * u_c3.w;\nacc += w * (mat2(u_m3.xy, u_m3.zw) * p + u_t3);\ntot += w;\nd = p - u_c4.xy;\nw = exp(-dot(d, d) / (u_c4.z * u_c4.z)) * u_c4.w;\nd = p - u_d2.xy;\nw += exp(-dot(d, d) / (u_d2.z * u_d2.z)) * u_d2.w;\nacc += w * (mat2(u_m4.xy, u_m4.zw) * p + u_t4);\ntot += w;\nfloat k = 1.0;\nif (u_pin.x > 0.0) k *= smoothstep(0.0, u_pin.x, p.x);\nif (u_pin.y > 0.0) k *= smoothstep(0.0, u_pin.y, u_size.x - p.x);\nif (u_pin.z > 0.0) k *= smoothstep(0.0, u_pin.z, p.y);\nif (u_pin.w > 0.0) k *= smoothstep(0.0, u_pin.w, u_size.y - p.y);\ngl_Position = vec4(mix(p, acc / tot, k), gl_Position.z, gl_Position.w);\n"
  }
 }

@@ -82,6 +82,7 @@ export interface RigOpened {
   picture: Picture | null;
   errors: string[];
   scene_files: string | null;
+  kit_note?: string;              // 1.3 C: a rig with paint in a mod that needs an older kit
 }
 
 /** A picture's bytes from the core: an ArrayBuffer, or a list of numbers when Tauri sends them as JSON. */
@@ -161,6 +162,9 @@ export function makeApi(invoke: Invoke, push: Push) {
     rigExport: (folder: string, to: string) => attempt<string[]>("rig_export", { folder, to }),
     rigMaskWrite: (folder: string, name: string, w: number, h: number, rgb: [number, number, number], alpha: string) =>
       attempt<null>("rig_mask_write", { folder, name, w, h, rgb, alpha }),
+    rigPaintWrite: (folder: string, bone: string, w: number, h: number, alpha: string) =>
+      attempt<null>("rig_paint_write", { folder, bone, w, h, alpha }),
+    rigPaintRemove: (folder: string, bone: string) => attempt<null>("rig_paint_remove", { folder, bone }),
     rigPicture: (profileId: string | null, folder: string, picture: Picture) =>
       attempt<ArrayBuffer | number[]>("rig_picture", { profileId, folder, picture }),
     modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),

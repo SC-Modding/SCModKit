@@ -36,6 +36,7 @@ export function shares(m: RigModel, drawn: string[], x: number, y: number): Reco
   const raw: [string, number][] = drawn.map((bone, i) => {
     const c = at[bone];
     let w = c ? Math.exp(-((x - c.x) ** 2 + (y - c.y) ** 2) / (c.r * c.r)) * (c.s ?? 1) : 0;
+    for (const [dx, dy, dr, ds] of m.dabs?.[bone] ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;
     if (i === 0) w = Math.max(w, floor);
     return [bone, w];
   });
@@ -118,6 +119,17 @@ export function tintPixels(m: RigModel, drawn: string[], scale = 0.25): Uint8Cla
     cg[i] = col[1];
     cb[i] = col[2];
   });
+  // each bone's dabs (1.3 C), flattened: bone i's are dx[d0[i]] up to before d0[i + 1]
+  const d0 = new Int32Array(n + 1);
+  const dabs = list.map((bone) => m.dabs?.[bone] ?? []);
+  dabs.forEach((ds, i) => (d0[i + 1] = d0[i] + ds.length));
+  const dx = new Float64Array(d0[n]), dy = new Float64Array(d0[n]), dk = new Float64Array(d0[n]), dsn = new Float64Array(d0[n]);
+  dabs.forEach((ds, i) => ds.forEach(([x, y, r, st], j) => {
+    dx[d0[i] + j] = x;
+    dy[d0[i] + j] = y;
+    dk[d0[i] + j] = 1 / (r * r);
+    dsn[d0[i] + j] = st;
+  }));
   const first = drawn.length && list[0] === drawn[0];         // the floor is the first drawn bone's
   const floor = m.root_floor ?? 0.02;
   const out = new Uint8ClampedArray(w * h * 4);
@@ -129,6 +141,7 @@ export function tintPixels(m: RigModel, drawn: string[], scale = 0.25): Uint8Cla
       let total = 0;
       for (let i = 0; i < n; i++) {
         let v = Math.exp(-((px - cx[i]) ** 2 + (py - cy[i]) ** 2) * k[i]) * s[i];
+        for (let j = d0[i]; j < d0[i + 1]; j++) v += Math.exp(-((px - dx[j]) ** 2 + (py - dy[j]) ** 2) * dk[j]) * dsn[j];
         if (i === 0 && first && v < floor) v = floor;
         ws[i] = v;
         total += v;

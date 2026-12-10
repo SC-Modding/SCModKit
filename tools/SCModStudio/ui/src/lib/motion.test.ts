@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addKey, addTerm, bakedKeys, keyRows, newAnimation, poseSide, removeAnimation, removeKey, removeTerm, setKey,
-         setLength, setPerStroke, setPose, setTerm, useGenerators, useKeys, posedFromDrag, type MotionAnim } from "./motion";
+         setLength, setPerStroke, setPose, setTerm, useGenerators, useKeys, posedFromDrag, checkTerm, type MotionAnim, type Term } from "./motion";
 import { removeBone, renameBone, type RigModel } from "./rig";
 
 function model(): RigModel {
@@ -142,6 +142,16 @@ describe("motion", () => {
 });
 
 describe("motion review fixes", () => {
+  it("trails_checked_with_the_sidecar_s_words", () => {
+    const t = { kind: "trail", k: 180, c: 11, gain: 1 } as const;
+    expect(() => checkTerm({ ...t, k: 0 }, "leg turn")).toThrow("leg turn: a trail's stiffness (k) is above 0");
+    expect(() => checkTerm({ ...t, c: -1 }, "leg turn")).toThrow("leg turn: a trail's damping (c) is 0 or more");
+    expect(() => checkTerm({ ...t, k: 1e6 }, "leg turn", 0.8)).toThrow(/^leg turn: this trail's spring can't settle at a 0.80 s stroke/);
+    expect(() => checkTerm(t, "leg x")).toThrow("leg x: a trail only turns: put it on turn");
+    expect(() => checkTerm({ kind: "spin" } as unknown as Term, "leg x")).toThrow("(push, wobble, pose, trail or points)");
+    expect(() => checkTerm(t, "leg turn", 0.8)).not.toThrow();
+  });
+
   it("unstable_wobbles_refused", () => {
     const m = addTerm(model(), "thrust", "chest", "y", "wobble");
     const w = { kind: "wobble", amount: 10, lag: 0, shift: 0, k: 180, c: 700, gain: 1 } as const;

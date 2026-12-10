@@ -63,6 +63,7 @@ whose circles reach it, more the nearer it is to their centres; the first bone h
 | `"size"` | `[width, height]`: the picture's size in pixels, whole numbers |
 | `"skin"` | `{bone: [x, y, radius]}` or `[x, y, radius, strength]`: the circle's centre and radius in pixels; strength (1 if left out) makes a bone pull harder than its neighbours where they overlap (a face that must not part from the body: 40). Up to 24 bones; each one the skeleton has |
 | `"root_floor"` | how much the first bone holds everywhere, above 0; 0.02 if left out |
+| `"dabs"` | `{bone: [[x, y, radius, strength], ...]}`: a bone's painting as soft circles, each added to its pull the way its circle is (`exp(-d^2 / r^2) * strength`); each bone one with a circle in `"skin"`; 8 a bone and 32 a skin at most; a bone a quality tier leaves out takes its dabs with it. SC Mod Studio's Paint makes them (full paint is strength 20). Needs SC Mod Kit 1.3.0 |
 | `"pin"` | `{"left" | "right" | "top" | "bottom": pixels}`: the bending fades out over that many pixels from that edge, so a picture cut off by the screen's edge stays put there |
 | `"detail"` | bones a low quality tier may leave out of the skin (not the first) |
 | `"deep"` | seconds into the stroke where its deepest moment is (a held pose stays there); left out, the moment the skin moves furthest |

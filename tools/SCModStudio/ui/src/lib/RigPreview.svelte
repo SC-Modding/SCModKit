@@ -121,10 +121,10 @@
     drawer = null;
   });
 
-  // the tier's shader (by how many bones it draws) and mesh
+  // the tier's shader (by how many bones it draws, and their dabs: 1.3 C) and mesh
   $effect(() => {
     if (!drawer || !rig || !knobs) return;
-    const sh = preview.shaders?.[String(drawn.length)];
+    const sh = preview.shaders?.[preview.layouts?.[tier] ?? String(drawn.length)];
     if (!sh) {
       message = `The kit gave no shader for ${drawn.length} bones.`;
       return;

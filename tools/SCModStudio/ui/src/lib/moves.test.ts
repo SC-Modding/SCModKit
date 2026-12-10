@@ -2,8 +2,8 @@
 // out from where the bone's part is (its pivot to its circle's centre), never from the bone's own rotation.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { addMove, swingSign } from "./moves";
-import { newAnimation, useGenerators } from "./motion";
+import { MOVES, addMove, swingSign } from "./moves";
+import { addTerm, newAnimation, useGenerators } from "./motion";
 import type { RigModel } from "./rig";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/rig_models.json", import.meta.url), "utf-8"));
@@ -87,5 +87,29 @@ describe("moves on a circle centred on its pivot (review)", () => {
     const m = useGenerators(newAnimation(fx.testing_after as RigModel, "z"), "z");
     expect(() => addMove(m, "z", "bone2", "swing_up", 0)).toThrow(/more than 0/);
     expect(() => addMove(m, "z", "bone2", "bob", -3)).toThrow(/more than 0/);
+  });
+});
+
+describe("trail (1.3 C)", () => {
+  const anim = (m: RigModel) => useGenerators(newAnimation(m, "lift"), "lift");
+  const turning = () => addTerm(anim(limb([0, 0], [3, 4])), "lift", "root", "turn", "push");
+
+  it("is in Add a move, with no amount to give", () => {
+    expect(MOVES.find((x) => x.name === "trail")).toMatchObject({ unit: "none", amount: 0 });
+  });
+
+  it("adds a trail on the bone's turn, its spring as Wobble's", () => {
+    const m = addMove(turning(), "lift", "leg", "trail", 0);
+    expect(terms(m, "lift", "leg").turn).toEqual([{ kind: "trail", k: 180, c: 11, gain: 1 }]);
+  });
+
+  it("refuses the first bone, and a parent that doesn't turn", () => {
+    expect(() => addMove(turning(), "lift", "root", "trail", 0)).toThrow("root holds the rest: it has no parent to trail.");
+    expect(() => addMove(anim(limb([0, 0], [3, 4])), "lift", "leg", "trail", 0))
+      .toThrow("root doesn't turn here, so leg has nothing to trail.");
+  });
+
+  it("refuses an animation of keys by hand", () => {
+    expect(() => addMove(newAnimation(limb([0, 0], [3, 4]), "lift"), "lift", "leg", "trail", 0)).toThrow();
   });
 });

@@ -55,10 +55,16 @@ export interface Circle {
   s: number | null;        // strength (1 when left out)
 }
 
+/** A dab (1.3 C): a soft circle a bone's painting became, [x, y, radius, strength] in the picture's pixels. */
+export type Dab = [number, number, number, number];
+
 export interface RigModel {
   size: [number, number];
   bones: RigBone[];
   skin: Circle[];
+  dabs?: Record<string, Dab[]>;       // skin.json's "dabs" (1.3 C), by bone
+  paint?: Record<string, string>;     // each painted bone's painting: its alpha, base64, a quarter of the picture's size
+  painted?: string[];                 // the bones with a paint/<bone>.png when the rig opened (the sidecar's list)
   root_floor: number | null;
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at
@@ -89,6 +95,7 @@ export interface PreviewData {
   knobs?: Record<string, Knobs>;
   drawn?: Record<string, string[]>;
   shaders?: Record<string, Shader>;
+  layouts?: Record<string, string>;   // each tier's shader key (1.3 C): "n", or "n:c0,c1,..." with dabs
 }
 
 export type Hit = { kind: "bone"; name: string } | { kind: "centre"; bone: string } | { kind: "edge"; bone: string };
@@ -137,6 +144,7 @@ export function renameBone(m: RigModel, name: string, to: string, saved: string[
     ...m,
     bones: m.bones.map((b) => ({ ...b, name: b.name === name ? to : b.name, parent: b.parent === name ? to : b.parent })),
     skin: m.skin.map((c) => (c.bone === name ? { ...c, bone: to } : c)),
+    ...byBone(m, (k) => (k === name ? to : k)),
   }, name, to);
 }
 
@@ -268,7 +276,15 @@ export function removeBone(m: RigModel, name: string): RigModel {
     ...m,
     bones: m.bones.filter((x) => x.name !== name).map((x) => (x.parent === name ? { ...x, parent: b.parent } : x)),
     skin: m.skin.filter((c) => c.bone !== name),
+    ...byBone(m, (k) => (k === name ? null : k)),
   };
+}
+
+// a bone's dabs and painting renamed (or dropped: null) with it; nothing when the model has neither
+function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint"> {
+  const move = <T>(o: Record<string, T>) =>
+    Object.fromEntries(Object.entries(o).flatMap(([k, v]) => { const n = to(k); return n === null ? [] : [[n, v]]; }));
+  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}) };
 }
 
 /** Sets (or adds) a bone's reach circle, in whole pixels, its radius at least 1. */
@@ -283,7 +299,7 @@ export function setCircle(m: RigModel, name: string, c: { x: number; y: number; 
 
 export function removeCircle(m: RigModel, name: string): RigModel {
   editable(m);
-  return { ...m, skin: m.skin.filter((c) => c.bone !== name) };
+  return { ...m, skin: m.skin.filter((c) => c.bone !== name), ...byBone(m, (k) => (k === name ? null : k)) };
 }
 
 /** What a click at (x, y) on the picture hits: a bone first, then a circle's centre, then its edge. */

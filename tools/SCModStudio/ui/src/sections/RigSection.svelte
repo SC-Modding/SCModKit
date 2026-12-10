@@ -9,15 +9,18 @@
   import { toBytes, type Api } from "../lib/api";
   import Card from "../lib/Card.svelte";
   import GamePictureField from "../lib/GamePictureField.svelte";
-  import { boneColour, drawnSkin, pointText, tintPicture, type Tier } from "../lib/reach";
+  import { boneColour, drawnSkin, pointText, rgb, tintPicture, type Tier } from "../lib/reach";
   import { makeRoom, rigWarnings } from "../lib/rigcheck";
+  import { fixAll, fixAllNote } from "../lib/fixall";
   import RigCanvas from "../lib/RigCanvas.svelte";
   import RigPreview from "../lib/RigPreview.svelte";
   import MotionPanel from "../lib/MotionPanel.svelte";
   import KeysTable from "../lib/KeysTable.svelte";
   import Curves from "../lib/Curves.svelte";
   import MaskPanel from "../lib/MaskPanel.svelte";
-  import type { MaskDraw } from "../lib/masks";
+  import { alphaFrom, type MaskDraw } from "../lib/masks";
+  import { fromBase64, paintChanges, paintSize, paintStroke, savedAfter, shownPaint, startPaint, stroke, toBase64,
+           withoutPaint } from "../lib/paint";
   import { outsideLink } from "../lib/live";
   import { addKey, bakedKeys, keyRows, posedFromDrag, removeKey, setKey, type Term } from "../lib/motion";
   import { dragSlide, dragTurn, poseNote } from "../lib/posing";
@@ -48,7 +51,7 @@
   $effect(() => rigState.set({ folder, model, saved, picture, savedPicture, errors, sceneFiles }));
   let url = $state<string | null>(null);
   let loaded = $state<[number, number] | null>(null);
-  let tool = $state<"move" | "add" | "circle" | "mask">("move");
+  let tool = $state<"move" | "add" | "circle" | "mask" | "paint">("move");
   let selected = $state<string | null>(null);
   let placing = $state<string | null>(null);         // a bone placed again by the Add drag (its warning's fix)
   let nameInput = $state<HTMLInputElement | undefined>();
@@ -74,6 +77,141 @@
   }
   // the Preview: its settings and clock are kept outside the section too (rigstate.ts)
   let look = $state(get(previewLook));
+  // ---- Paint (1.3 C) ------------------------------------------------------------------------------------------------
+  // a stroke works on the bone's painting here (`working`) and lands as one undo step on release; the paintings are
+  // read from paint/<bone>.png when a rig opens and written (or removed) after the sidecar's save
+  let brushSize = $state(60);
+  let erasing = $state(false);
+  let working: { bone: string; alpha: Uint8Array } | null = null;
+  let paintTick = $state(0);
+  let paintPic = $state<{ url: string; w: number; h: number } | null>(null);
+  let savedPaint: Record<string, string> = {};
+
+  function onpaint(points: [number, number][], done: boolean) {
+    if (!model || !selected) return;
+    const [pw, ph] = paintSize(model.size[0], model.size[1]);
+    if (!working || working.bone !== selected) working = { bone: selected, alpha: startPaint(model, selected) };
+    if (points.length) stroke(working.alpha, pw, ph, points, brushSize, erasing);
+    paintTick++;
+    if (!done) return;
+    const w = working;
+    working = null;
+    try {
+      const r = paintStroke(model, w.bone, w.alpha);
+      setModel(r.model);
+      if (r.note) push("info", r.note);
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : String(e));
+      paintTick++;
+    }
+  }
+
+  // the selected bone's painting over the picture, in its colour (a stroke's as it goes)
+  $effect(() => {
+    void paintTick;
+    const m = model, bone = selected;
+    if (tool !== "paint" || look.view !== "edit" || !m || !bone) {
+      paintPic = null;
+      return;
+    }
+    const [pw, ph] = paintSize(m.size[0], m.size[1]);
+    const saved64 = m.paint?.[bone];
+    const alpha = working?.bone === bone ? working.alpha : saved64 ? fromBase64(saved64) : null;
+    if (!alpha) {
+      paintPic = null;
+      return;
+    }
+    const [r, g, b] = rgb(boneColour(Math.max(0, m.bones.findIndex((x) => x.name === bone))));
+    let gone = false;
+    const frame = requestAnimationFrame(async () => {
+      const c = new OffscreenCanvas(pw, ph);
+      const ctx = c.getContext("2d")!;
+      const img = ctx.createImageData(pw, ph);
+      for (let k = 0; k < alpha.length; k++) {
+        img.data[k * 4] = r;
+        img.data[k * 4 + 1] = g;
+        img.data[k * 4 + 2] = b;
+        img.data[k * 4 + 3] = shownPaint(alpha[k]);
+      }
+      ctx.putImageData(img, 0, 0);
+      const url = URL.createObjectURL(await c.convertToBlob());
+      if (gone) return URL.revokeObjectURL(url);
+      paintPic = { url, w: pw * 4, h: ph * 4 };
+    });
+    return () => {
+      gone = true;
+      cancelAnimationFrame(frame);
+    };
+  });
+  let lastPaintUrl: string | null = null;
+  $effect(() => {
+    const u = paintPic?.url ?? null;
+    if (lastPaintUrl && lastPaintUrl !== u) URL.revokeObjectURL(lastPaintUrl);
+    lastPaintUrl = u;
+  });
+
+  // a rig's paintings, read by reference from paint/<bone>.png (their alpha); not an undo step
+  async function loadPaint(at: string, m: RigModel) {
+    const paint: Record<string, string> = {};
+    for (const bone of m.painted ?? []) {
+      const r = await api.rigPicture(null, at, { file: `paint/${bone}.png` });
+      if (!r.ok) {
+        push("error", r.error);
+        continue;
+      }
+      const u = URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type: "image/png" }));
+      try {
+        const img = new Image();
+        img.src = u;
+        await img.decode();
+        const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
+        const g = c.getContext("2d")!;
+        g.drawImage(img, 0, 0);
+        paint[bone] = toBase64(alphaFrom(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, 0, null, 0));
+      } catch {
+        push("error", `paint/${bone}.png couldn't be read as a picture.`);
+      } finally {
+        URL.revokeObjectURL(u);
+      }
+    }
+    if (folder !== at || !Object.keys(paint).length) return;
+    savedPaint = { ...paint };
+    if (model === m) {
+      model = { ...m, paint };
+      saved = JSON.stringify(model);
+    } else if (model) {
+      model = { ...model, paint: { ...paint, ...(model.paint ?? {}) } };
+    }
+  }
+
+  // after the sidecar's save: the paintings new or changed written, the ones gone removed (those on disk too, which
+  // the window may not remember writing); how many couldn't be
+  async function savePaint(at: string, m: RigModel): Promise<number> {
+    const now = m.paint ?? {};
+    const { write, remove } = paintChanges(savedPaint, now, m.painted ?? []);
+    let failed = 0;
+    const [pw, ph] = paintSize(m.size[0], m.size[1]);
+    const next = { ...savedPaint };
+    for (const bone of write) {
+      const r = await api.rigPaintWrite(at, bone, pw, ph, now[bone]);
+      if (r.ok) next[bone] = now[bone];
+      else {
+        failed++;
+        push("error", r.error);
+      }
+    }
+    for (const bone of remove) {
+      const r = await api.rigPaintRemove(at, bone);
+      if (r.ok) delete next[bone];
+      else {
+        failed++;
+        push("error", r.error);
+      }
+    }
+    savedPaint = next;
+    return failed;
+  }
+
   // ---- What moves and Check the rig (1.3) -------------------------------------------------------------------------
   let whatMoves = $state(false);
   let tintUrl = $state<string | null>(null);
@@ -109,6 +247,19 @@
       if (u) URL.revokeObjectURL(u);
     };
   });
+
+  // Fix all (1.3 C): every fix at once, one undo step, and what it did
+  function fixEverything() {
+    if (!model) return;
+    try {
+      const r = fixAll(model);
+      if (!r.done.length) return push("info", "Fix all: nothing it can fix. Move a circle, or place the bone again.");
+      setModel(r.model);
+      push("info", fixAllNote(r.done));
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : String(e));
+    }
+  }
 
   function fix(w: { fix: "place_again" | "make_room"; bones: string[] }) {
     if (!model) return;
@@ -199,8 +350,14 @@
     folder = at;
     placing = null;                      // another rig: no bone of the last one is being placed
     rigHistory.clear();                  // another rig: its own undo
-    model = o.model;
-    saved = JSON.stringify(o.model);
+    // after a save the paintings are the window's; one that couldn't be written keeps the rig unsaved
+    const after = savedAfter(o.model, again ? model?.paint : undefined, savedPaint);
+    model = after.model;
+    saved = after.saved;
+    if (!again) {
+      savedPaint = {};
+      loadPaint(at, model);
+    }
     picture = o.picture;
     savedPicture = JSON.stringify(o.picture);
     errors = o.errors;
@@ -466,18 +623,23 @@
 
   async function save() {
     if (!model) return;
-    const r = await api.rigSave(folder, model, picture);
+    const r = await api.rigSave(folder, withoutPaint(model), picture);
     if (!r.ok) return push("error", r.error);
     errors = r.value;
+    const failed = await savePaint(folder, model);
     const again = await api.rigOpen(folder);
-    if (again.ok) took(again.value, folder, true);
+    if (again.ok) {
+      took(again.value, folder, true);
+      if (again.value.kit_note) push("info", again.value.kit_note);
+    }
+    if (failed) return push("error", `Saved the rig, but ${failed} painting${failed === 1 ? "" : "s"} couldn't be written: still to save.`);
     push(errors.length ? "error" : "ok", errors.length ? `Saved the rig. The kit says: ${errors[0]}` : "Saved the rig");
     if (outsideLink(folder, liveDir)) push("info", "This rig isn't in the linked mod: it doesn't go to the game");
   }
 
   async function check() {
     if (!model) return;
-    const r = await api.rigCheck(folder, model);
+    const r = await api.rigCheck(folder, withoutPaint(model));
     if (!r.ok) return push("error", r.error);
     errors = r.value;
     push(errors.length ? "error" : "ok", errors.length ? `The kit says: ${errors[0]}` : "No mistakes");
@@ -487,7 +649,7 @@
   async function startPreview(view: "preview" | "motion" = "preview") {
     if (!model) return;
     const n = ++asked, m = model, at = folder;
-    const r = await api.rigPreview(at, m);
+    const r = await api.rigPreview(at, withoutPaint(m));
     if (n !== asked || model !== m || folder !== at) return;     // Move chosen, or another rig opened, meanwhile
     if (!r.ok) {
       if (view === "motion" && look.view === "motion" && shown) {
@@ -511,7 +673,7 @@
     return () => clearTimeout(t);
   });
 
-  function edit(t: "move" | "add" | "circle" | "mask") {
+  function edit(t: "move" | "add" | "circle" | "mask" | "paint") {
     asked++;
     tool = t;
     look.view = "edit";
@@ -673,7 +835,7 @@
 
 {#if model}
   <div class="tools" role="toolbar">
-    {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"], ["mask", "Mask"]] as [id, label] (id)}
+    {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"], ["mask", "Mask"], ["paint", "Paint"]] as [id, label] (id)}
       <button class:on={look.view === "edit" && tool === id} onclick={() => edit(id as typeof tool)}>{label}</button>
     {/each}
     <button class:on={whatMoves} title="Tint the picture by what each bone moves" onclick={() => (whatMoves = !whatMoves)}>What moves</button>
@@ -681,6 +843,7 @@
     <button class:on={look.view === "motion"} onclick={() => startPreview("motion")}>Motion</button>
     <button class:on={look.view === "preview"} onclick={() => startPreview()}>Preview</button>
     {#if look.view === "edit" && whatMoves && pointSaid}<span class="note">{pointSaid}</span>
+    {:else if look.view === "edit" && tool === "paint"}<span class="note">{selected ? `Painting ${selected}: paint where it moves the picture, erase where it shouldn't.` : "Select a bone, then paint where it moves the picture."}</span>
     {:else if look.view === "edit" && tool === "add"}<span class="note">{placing ? `Drag from ${placing}'s joint to the tip of its part.` : "Drag from the joint it bends at to the tip of the part."}</span>
     {:else if playing && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
   </div>
@@ -700,7 +863,8 @@
                      tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y))}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
-                     onmask={(d) => (maskDraw = d)} />
+                     onmask={(d) => (maskDraw = d)} brush={tool === "paint" ? { size: brushSize } : null} {onpaint}
+                     paintOverlay={tool === "paint" ? paintPic : null} />
         {/if}
       </div>
       {#if playing && shown && !shown.errors.length && length > 0}
@@ -763,6 +927,25 @@
         {/if}
         <p class="muted">The rig as the kit would play it after a save: its own shader and maths, at the quality the
           game draws. Choose Move, Add bone or Circle to edit again.</p>
+      </section>
+    {:else if tool === "paint"}
+      <section>
+        <h3 class="label">Paint</h3>
+        <div class="grid">
+          <span class="name">Bone</span>
+          <select value={selected ?? ""} onchange={(e) => (selected = (e.currentTarget as HTMLSelectElement).value || null)}>
+            <option value="">Choose a bone</option>
+            {#each model.bones as b (b.name)}<option value={b.name}>{b.name}</option>{/each}
+          </select>
+          <span class="name">Brush</span>
+          <span><button class="small" class:on={!erasing} onclick={() => (erasing = false)}>Paint</button>
+            <button class="small" class:on={erasing} onclick={() => (erasing = true)}>Erase</button></span>
+          <span class="name">Size {brushSize} px</span>
+          <input type="range" min="10" max="300" step="5" bind:value={brushSize} aria-label="Brush size" />
+        </div>
+        <p class="muted">Paint where the bone moves the picture, erase where it shouldn't. Each stroke becomes the
+          bone's soft dabs, which the game draws on every machine. The first stroke turns its reach circle into paint,
+          so the eraser can take any of it away. What moves shows who moves what.</p>
       </section>
     {:else if tool === "mask"}
       <MaskPanel {api} {model} {folder} {game} {picture} draw={maskDraw} ondraw={(d) => (maskDraw = d)}
@@ -855,6 +1038,7 @@
       {#if warnings.length}
         <section>
           <h3 class="label">Check the rig</h3>
+          <button class="small" title="Every fix below in one go (one undo step)" onclick={fixEverything}>Fix all</button>
           <ul class="warnings">
             {#each warnings as w, i (i)}
               <li>{w.text}

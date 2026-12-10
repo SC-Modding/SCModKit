@@ -51,10 +51,11 @@ SKIN = {
     "pin": {"right": 40, "bottom": 30},
     "detail": ["tail"],
     "springs": {"tail": {"follow": "hip", "k": 300, "c": 12, "scale": [1, 0.3], "lag": 0.05}},
+    "dabs": {"chest": [[420, 180, 60, 20], [380, 230, 40, 6]], "tail": [[270, 400, 30, 5]]},   # 1.3 C
 }
 
 TIMES = [0, 0.1, 0.27, 0.55, 0.8, 1.3]
-POINTS = [[400, 300], [10, 10], [790, 590], [500, 350], [280, 390]]
+POINTS = [[400, 300], [10, 10], [790, 590], [500, 350], [280, 390], [420, 180], [380, 230], [270, 400]]
 
 
 def _pose(p):
@@ -86,9 +87,12 @@ def fixture():
     springs = [{"t": t, "pose": _pose(sprung.pose(t, "thrust", 1.0, samples=None, smooth=True, springs=True))}
                for t in times]
     variables, code = kitmath._scmk_rig_skin_shader(3)
+    layouts = {t: list(rig.dab_layout(rig.drawn_skin(t))) for t in ("light", "high")}
+    dv, dc = kitmath._scmk_rig_skin_shader(len(layouts["high"]), layouts["high"])
     return {"skeleton": SKELETON, "skin": SKIN, "deep": rig.deep,
             "drawn": {t: [b[0] for b in rig.drawn_skin(t)] for t in ("light", "high")},
-            "cases": cases, "at": at, "springs": springs, "shader3": {"variables": variables, "code": code}}
+            "cases": cases, "at": at, "springs": springs, "shader3": {"variables": variables, "code": code},
+            "layouts": layouts, "shader_dabs": {"variables": dv, "code": dc}}
 
 
 def main():

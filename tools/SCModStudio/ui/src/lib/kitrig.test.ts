@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { Clock } from "./clock";
-import { apply, KitRig, type Pose } from "./kitrig";
+import { apply, KitRig, layoutKey, type Pose } from "./kitrig";
+import { skinUniforms } from "./skingl";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/kitrig.json", import.meta.url), "utf-8"));
 
@@ -168,5 +169,28 @@ describe("toParent (review)", () => {
     expect(x2 - x).toBeCloseTo(10, 6);
     expect(y2 - y).toBeCloseTo(0, 6);
     expect(r.toParent("hip", 3, 4)).toEqual([3, 4]);          // an unrotated parent: the same
+  });
+});
+
+describe("dabs (1.3 C)", () => {
+  it("dab_uniforms_follow_the_drawn_bones", () => {
+    const rig = new KitRig(fx.skeleton, fx.skin);
+    const pose = rig.pose(0.27, "thrust", 1, null, false, false);
+    const high = skinUniforms(rig, fx.drawn.high, pose);
+    const dabs = fx.drawn.high.flatMap((b: string) => fx.skin.dabs[b] ?? []);
+    dabs.forEach((d: number[], j: number) => expect(high[`u_d${j}`]).toEqual(d));
+    expect(high[`u_d${dabs.length}`]).toBeUndefined();
+    const light = skinUniforms(rig, fx.drawn.light, pose);           // the tail (a detail bone) and its dab left out
+    expect(Object.keys(light).filter((k) => k.startsWith("u_d")).length)
+      .toBe(fx.drawn.light.flatMap((b: string) => fx.skin.dabs[b] ?? []).length);
+  });
+
+  it("layout_keys_match_the_sidecar", () => {
+    for (const tier of ["light", "high"]) {
+      const counts: number[] = fx.layouts[tier];
+      const key = counts.some((c) => c > 0) ? `${counts.length}:${counts.join(",")}` : String(counts.length);
+      expect(layoutKey(fx.drawn[tier], fx.skin.dabs)).toBe(key);
+    }
+    expect(layoutKey(["a", "b"], {})).toBe("2");
   });
 });

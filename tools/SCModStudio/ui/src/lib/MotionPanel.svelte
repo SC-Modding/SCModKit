@@ -36,7 +36,10 @@
   const LABEL: Record<string, string> = { amount: "Amount", lag: "Lag", shift: "Shift", k: "Stiffness", c: "Damping", gain: "Gain",
                                           up: "Up", down: "Down" };
   const FIELDS: Record<string, string[]> = { push: ["amount", "lag"], wobble: ["amount", "lag", "shift", "k", "c", "gain"],
-                                             pose: ["up", "down", "lag"] };
+                                             pose: ["up", "down", "lag"], trail: ["k", "c", "gain"] };
+  // a trail's spring in plain words (1.3 C): a stiffer spring follows sooner, more damping sways less
+  const TRAIL_LABEL: Record<string, string> = { k: "How late (lower: later)", c: "How much it sways (lower: more)", gain: "Gain" };
+  const label = (kind: string, f: string) => (kind === "trail" ? TRAIL_LABEL[f] : LABEL[f]);
 
   function change(f: () => RigModel): void {
     try {
@@ -136,8 +139,10 @@
                                                  moveAmount = move.amount; }}>
         {#each MOVES as m (m.name)}<option value={m.name}>{m.label}</option>{/each}
       </select>
-      <input type="number" bind:value={moveAmount} aria-label="How far" />
-      <span class="muted">{move.unit}</span>
+      {#if move.unit !== "none"}
+        <input type="number" bind:value={moveAmount} aria-label="How far" />
+        <span class="muted">{move.unit}</span>
+      {/if}
       <button class="small" onclick={() => { try { onstep(addMove(model, anim, bone!, moveName, Number(moveAmount))); }
                                              catch (e) { onerror(e instanceof Error ? e.message : String(e)); } }}>Add</button>
     </div>
@@ -151,7 +156,7 @@
       <h3 class="label">{UNIT[ch]}</h3>
       {#each chans[ch] ?? [] as t, i (i)}
         <div class="term">
-          <div class="head"><span>{t.kind === "push" ? "Push" : t.kind === "wobble" ? "Wobble" : t.kind === "pose" ? "Pose (dragged)" : "Points"}</span>
+          <div class="head"><span>{t.kind === "push" ? "Push" : t.kind === "wobble" ? "Wobble" : t.kind === "pose" ? "Pose (dragged)" : t.kind === "trail" ? "Trail" : "Points"}</span>
             <button class="x" title="Remove this move" onclick={() => change(() => removeTerm(model, anim, bone!, ch, i))}>×</button></div>
           {#if t.kind === "points"}
             <input value={pointsText(t)} title="A stroke's place (0 to 1) and the move there: t value; t value"
@@ -159,7 +164,7 @@
           {:else}
             <div class="grid">
               {#each FIELDS[t.kind] as f (f)}
-                <span class="name">{LABEL[f]}</span>
+                <span class="name">{label(t.kind, f)}</span>
                 <input type="number" step={f === "lag" || f === "shift" ? 0.01 : f === "gain" ? 0.1 : 1}
                        value={(t as unknown as Record<string, number>)[f]} onchange={(e) => field(ch, i, t, f, e)} />
               {/each}
@@ -175,7 +180,8 @@
     </section>
   {/each}
   <p class="muted">A push is the most at the deepest moment, a lag (a part of a stroke) later; a wobble is a spring's
-    swing round the push it follows (stiffness, damping, gain); points go straight between and round the loop.</p>
+    swing round the push it follows (stiffness, damping, gain); a trail follows its parent's turn a little late and
+    sways; points go straight between and round the loop.</p>
 {/if}
 
 <style>

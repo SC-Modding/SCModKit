@@ -235,7 +235,8 @@ class _Rig(object):
                         continue
                     keep[b] = chans
                 try:
-                    baked = motion.bake_recipe(keep, motion.duration(anims[name]), per)
+                    baked = motion.bake_recipe(keep, motion.duration(anims[name]), per,
+                                               parents={n: x.get("parent") for n, x in self.by.items()})
                 except Exception as e:                       # a recipe the bake can't take: keys by hand, said why
                     notes.append("motion.json, {}: {}: its keys are edited by hand".format(name, e))
                     continue
@@ -282,10 +283,28 @@ class _Rig(object):
                 "skin": circles, "root_floor": floor if _num(floor) else None,
                 "pin": {k: v for k, v in pin.items() if k in SIDES and _num(v)}, "locked": self.locked(),
                 "motion": json.loads(json.dumps(self.motion)),
+                "dabs": self._dabs_view(), "painted": self._painted(),
                 "masks": {"files": sorted(n for n in os.listdir(self.folder) if n.lower().endswith(".png") and
                                           os.path.isfile(os.path.join(self.folder, n)) and
                                           n != (self.picture() or {}).get("file")),     # the rig's picture isn't one
                           "recipes": json.loads(json.dumps(self.mask_recipes))}}
+
+    def _dabs_view(self):
+        # skin.json's dabs (1.3 C) as the model shows them: well-formed bones only, numbers as the scripts write them
+        dabs = self.skin.get("dabs")
+        if not isinstance(dabs, dict):
+            return {}
+        return {b: [[_clean(v) for v in d] for d in ds] for b, ds in dabs.items()
+                if isinstance(ds, list) and all(isinstance(d, list) and len(d) == 4 and all(_num(v) for v in d)
+                                                for d in ds)}
+
+    def _painted(self):
+        # the bones with a painting (paint/<bone>.png; the window reads and writes them through the core)
+        folder = os.path.join(self.folder, "paint")
+        if not os.path.isdir(folder):
+            return []
+        return sorted(n[:-4] for n in os.listdir(folder)
+                      if n.lower().endswith(".png") and n[:-4] in self.by and os.path.isfile(os.path.join(folder, n)))
 
     def picture(self):
         sp = os.path.join(self.folder, "studio.json")
@@ -456,8 +475,9 @@ class _Rig(object):
             v = view.get(name)
             if made == "generators":
                 length, per = a.get("length"), a.get("per_stroke")
+                # unchanged: the file's keys kept, unless a trail follows a parent the model may have changed (1.3 C)
                 if (v is not None and v["made"] == "generators" and name in orig and _same(length, v["length"]) and
-                        per == v["per_stroke"] and _same(moved, v["generators"])):
+                        per == v["per_stroke"] and _same(moved, v["generators"]) and not _has_trail(moved)):
                     recipes[name] = {"per_stroke": per, "bones": moved}
                     out[name] = orig[name]                   # as it was: kept, whatever its length reads
                     continue
@@ -469,7 +489,7 @@ class _Rig(object):
                     if not isinstance(chans, dict):
                         raise ValueError("{}: its moves are {{\"x\": [...], \"y\": [...], \"turn\": [...]}}".format(b))
                 recipes[name] = {"per_stroke": per, "bones": moved}
-                baked = motion.bake_recipe(moved, length, per)
+                baked = motion.bake_recipe(moved, length, per, parents=_parents(model))
                 out[name] = orig[name] if name in orig and baked == orig[name] else baked
             elif v is not None and v["made"] == "keys" and name in orig and _same(moved, v["keys"]):
                 out[name] = orig[name]                       # its keys as opened: the file's, untouched
@@ -506,6 +526,7 @@ class _Rig(object):
         skin = dict(self.skin)
         if not _same_circles(circles, view["skin"]):
             skin["skin"] = sk if list(sk) != list(old) or any(sk[k] is not old[k] for k in sk) else old
+        skin = self._build_dabs(model, names, sk, view, skin)
         floor = model.get("root_floor")
         if _same_number(floor, view["root_floor"]):
             pass
@@ -528,6 +549,42 @@ class _Rig(object):
             ordered = {k: _clean(pin[k]) for k in (list(oldpin or {}) + list(SIDES)) if k in pin}
             skin = _put_after(skin, "pin", ordered, "root_floor" if "root_floor" in skin else "skin")
         return skin
+
+    def _build_dabs(self, model, names, sk, view, skin):
+        # the model's dabs (1.3 C) after "skin", the file's text kept when the model didn't change them; none: no key
+        dabs = model.get("dabs", view["dabs"])
+        _dabs_checked(dabs, names, sk)
+        if _same(dabs, view["dabs"]):
+            return skin
+        kept = _kept(dabs, view["dabs"])
+        dabs = {b: [[_clean(v) if float(v).is_integer() else v for v in d] for d in ds] for b, ds in kept.items() if ds}
+        if not dabs:
+            skin = dict(skin)
+            skin.pop("dabs", None)
+            return skin
+        return _put_after(skin, "dabs", dabs, "skin")
+
+
+def _has_trail(recipe):
+    return any(isinstance(t, dict) and t.get("kind") == "trail"
+               for chans in recipe.values() if isinstance(chans, dict)
+               for terms in chans.values() if isinstance(terms, list) for t in terms)
+
+
+def _parents(model):
+    # the model's bones' parents, for a trail (1.3 C) to follow its parent's turn
+    return {b["name"]: b.get("parent") for b in model.get("bones") or [] if isinstance(b, dict) and "name" in b}
+
+
+def _dabs_checked(dabs, names, sk):
+    if not isinstance(dabs, dict):
+        raise ValueError("dabs are {bone: [[x, y, radius, strength], ...]}")
+    for bone, ds in dabs.items():
+        if bone not in names or bone not in sk:
+            raise ValueError('dabs are for bone "{}", which has no reach circle in this rig'.format(bone))
+        if not isinstance(ds, list) or not all(isinstance(d, list) and len(d) == 4 and all(_num(v) for v in d)
+                                               for d in ds):
+            raise ValueError('the dabs of "{}" are [x, y, radius, strength] as numbers'.format(bone))
 
 
 def _same(a, b):
@@ -593,10 +650,36 @@ def _check(sk, skin):
         return [str(e)]
 
 
+KIT_FOR_DABS = (1, 3, 0)
+
+
+def _kit_note(folder, skin):
+    # a rig with dabs (1.3 C) in a mod whose mod.json needs a kit before 1.3.0 (or none): a line saying to raise it
+    if not (isinstance(skin.get("dabs"), dict) and any(skin["dabs"].values())):
+        return ""
+    here = os.path.abspath(folder)
+    for _ in range(4):
+        here = os.path.dirname(here)
+        path = os.path.join(here, "mod.json")
+        if os.path.isfile(path):
+            try:
+                needs = (_load(path)[0].get("needs") or {})
+            except (ValueError, AttributeError):
+                return ""
+            m = re.match(r"\s*>=\s*(\d+(?:\.\d+)*)\s*$", str(needs.get("SCModKit", "")) if isinstance(needs, dict) else "")
+            have = tuple(int(x) for x in m.group(1).split(".")) if m else ()
+            have += (0,) * (3 - len(have))
+            if have[:3] >= KIT_FOR_DABS:
+                return ""
+            return "This rig's paint needs SC Mod Kit 1.3.0: raise the kit in mod.json's needs."
+    return ""
+
+
 def open_rig(folder):
     r = _Rig(folder)
     return {"model": r.model(), "picture": r.picture(), "errors": _check(r.sk, r.skin),
-            "scene_files": r.scene.get("files") if isinstance(r.scene.get("files"), str) else None}
+            "scene_files": r.scene.get("files") if isinstance(r.scene.get("files"), str) else None,
+            "kit_note": _kit_note(r.folder, r.skin)}
 
 
 def check_rig(folder, model):
@@ -655,16 +738,21 @@ def preview_rig(folder, model):
         return {"errors": [str(e)]}
     anim = r.scene.get("anim")
     drawn = {t: [b[0] for b in rig.drawn_skin(t)] for t in kitmath.SCMK_TIERS}
-    shaders = {}
-    for names in drawn.values():
-        if str(len(names)) not in shaders:
-            variables, code = kitmath._scmk_rig_skin_shader(len(names))
-            shaders[str(len(names))] = {"variables": variables, "code": code}
+    # each tier's skin shader by its layout (1.3 C): "n" without dabs, else "n:c0,c1,..." (each drawn bone's dabs)
+    shaders, layouts = {}, {}
+    for t in kitmath.SCMK_TIERS:
+        layout = rig.dab_layout(rig.drawn_skin(t))
+        key = str(len(layout)) + (":" + ",".join(str(c) for c in layout) if any(layout) else "")
+        layouts[t] = key
+        if key not in shaders:
+            variables, code = kitmath._scmk_rig_skin_shader(len(layout), layout)
+            shaders[key] = {"variables": variables, "code": code}
     knobs = {t: {k: (list(v) if isinstance(v, tuple) else v) for k, v in kitmath.knobs(t).items() if k in PREVIEW_KNOBS}
              for t in kitmath.SCMK_TIERS}
     return {"errors": [], "skeleton": sk, "skin": skin,
             "anim": anim if isinstance(anim, str) and anim in rig.anims else rig.anim, "deep": rig.deep,
-            "tiers": list(kitmath.SCMK_TIERS), "knobs": knobs, "drawn": drawn, "shaders": shaders}
+            "tiers": list(kitmath.SCMK_TIERS), "knobs": knobs, "drawn": drawn, "shaders": shaders,
+            "layouts": layouts}
 
 
 def new_rig(folder, picture, size):

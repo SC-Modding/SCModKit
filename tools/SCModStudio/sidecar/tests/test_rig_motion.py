@@ -58,7 +58,7 @@ class Recipes(unittest.TestCase):
     def test_terms_checked(self):
         bad = [([push(5, 3)], "chest x: a lag is a part of a stroke, -1 to 1"),
                ([push(float("nan"))], "chest x: a push's amount is not a number"),
-               ([{"kind": "spin", "amount": 1}], 'chest x: "spin" isn\'t a kind of move (push, wobble, pose or points)'),
+               ([{"kind": "spin", "amount": 1}], 'chest x: "spin" isn\'t a kind of move (push, wobble, pose, trail or points)'),
                ([wobble(5, 0, 0, 0, 11, 1)], "chest x: a wobble's stiffness (k) is above 0"),
                ([{"kind": "points", "points": [[0, 1]]}], "chest x: points need two or more [t, value], t from 0 to 1"),
                ("push", "chest x: its moves are a list")]
@@ -119,6 +119,53 @@ class Recipes(unittest.TestCase):
             self.assertEqual(str(e.exception), said)
         with self.assertRaises(ValueError):                              # too far for a picture
             self.m.bake_recipe({"a": {"turn": [{"kind": "pose", "up": 1e6, "down": 0, "lag": 0}]}}, 0.8, 16)
+
+    # ---- Trail (1.3 C): a child's turn following its parent's a little late, swinging past ----------------------
+    TRAIL = {"kind": "trail", "k": 180, "c": 11, "gain": 1}
+    PARENTS = {"root": None, "arm": "root", "sleeve": "arm"}
+
+    def world(self, recipe, stroke=0.8, per=64):
+        rot = self.m.bake_recipe(recipe, stroke, per, parents=self.PARENTS)["bones"]
+        arm = [k["value"] for k in rot["arm"]["rotate"]]
+        sleeve = [a + k["value"] for a, k in zip(arm, rot["sleeve"]["rotate"])]
+        return arm[:-1], sleeve[:-1]                     # one loop (the last key is the first again)
+
+    def test_trail_lags_and_swings_past(self):
+        arm, sleeve = self.world({"arm": {"turn": [push(30)]}, "sleeve": {"turn": [dict(self.TRAIL)]}})
+        n = len(arm)
+        lag = (sleeve.index(max(sleeve)) - arm.index(max(arm))) % n
+        self.assertGreaterEqual(lag / float(n), 0.03)                   # its furthest at least 3% of a stroke later
+        self.assertLess(lag / float(n), 0.5)
+        self.assertLess(min(sleeve), min(arm) - 0.02 * 30)               # past where the arm leaves it
+
+    def test_trail_follows_a_pose(self):
+        pose = {"kind": "pose", "up": 25, "down": -15, "lag": 0}
+        arm, sleeve = self.world({"arm": {"turn": [pose]}, "sleeve": {"turn": [dict(self.TRAIL)]}})
+        n = len(arm)
+        for pick in (max, min):
+            lag = (sleeve.index(pick(sleeve)) - arm.index(pick(arm))) % n
+            self.assertTrue(0 < lag < n / 2, (pick.__name__, lag))
+
+    def test_trail_refused(self):
+        trail = dict(self.TRAIL)
+        for recipe, said in (({"root": {"turn": [trail]}}, "root holds the rest: it has no parent to trail."),
+                             ({"arm": {"x": [push(5)]}, "sleeve": {"turn": [trail]}},
+                              "arm doesn't turn here, so sleeve has nothing to trail."),
+                             ({"sleeve": {"turn": [trail]}}, "arm doesn't turn here, so sleeve has nothing to trail."),
+                             ({"arm": {"turn": [push(5)]}, "sleeve": {"x": [trail]}},
+                              "sleeve x: a trail only turns: put it on turn")):
+            with self.assertRaises(ValueError) as e:
+                self.m.bake_recipe(recipe, 0.8, 16, parents=self.PARENTS)
+            self.assertEqual(str(e.exception), said)
+        with self.assertRaises(ValueError) as e:                         # a spring that can't settle
+            self.m.bake_recipe({"arm": {"turn": [push(5)]}, "sleeve": {"turn": [dict(trail, k=1e6)]}}, 0.8, 16,
+                               parents=self.PARENTS)
+        self.assertIn("can't settle", str(e.exception))
+
+    def test_parents_change_no_old_recipe(self):
+        parents = {b: None for b in bandit_recipe()}
+        self.assertEqual(self.m.bake_recipe(bandit_recipe(), 0.8, 16, parents=parents),
+                         self.m.bake_recipe(bandit_recipe(), 0.8, 16))
 
     def test_channel_shapes(self):
         # no terms: zero (y bakes as -0.0, as the scripts'); one term: itself (not 0.0 + it)

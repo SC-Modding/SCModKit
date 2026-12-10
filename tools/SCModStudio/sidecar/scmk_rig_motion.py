@@ -6,6 +6,8 @@ A channel (x, y or turn) is a list of terms, summed:
     {"kind": "push", "amount", "lag"}                                  eased in and out, the most at the deepest moment
     {"kind": "wobble", "amount", "lag", "shift", "k", "c", "gain"}     a damped spring's swing round the push it follows
     {"kind": "points", "points": [[t, value], ...]}                    by hand, straight between, round the loop
+    {"kind": "trail", "k", "c", "gain"}      (turn only, 1.3 C) the bone's parent's whole turn followed on a spring:
+                                             the bone turns by gain * (spring(P) - P), so it comes late and swings past
 lag and shift are parts of a stroke; k is the spring's stiffness, c its damping; gain scales the swing.
 
     bake_recipe({"chest": {"x": [push...], "turn": [...]}}, stroke=0.8, per_stroke=16) -> {"bones": {...}}
@@ -22,7 +24,7 @@ from scrig_core import gen  # noqa: E402
 
 CHANNELS = ("x", "y", "turn")
 FIELDS = {"push": ("amount", "lag"), "wobble": ("amount", "lag", "shift", "k", "c", "gain"),
-          "pose": ("up", "down", "lag")}
+          "pose": ("up", "down", "lag"), "trail": ("k", "c", "gain")}
 NAMES = {"amount": "amount", "lag": "lag", "shift": "shift", "k": "stiffness (k)", "c": "damping (c)", "gain": "gain",
          "up": "up", "down": "down"}
 
@@ -47,21 +49,22 @@ def check_terms(terms, where, stroke=None):
                 raise ValueError("{}: points need two or more [t, value], t from 0 to 1".format(where))
             continue
         if kind not in FIELDS:
-            raise ValueError('{}: "{}" isn\'t a kind of move (push, wobble, pose or points)'.format(where, kind))
+            raise ValueError('{}: "{}" isn\'t a kind of move (push, wobble, pose, trail or points)'.format(where, kind))
         for f in FIELDS[kind]:
             if not _num(t.get(f)):
                 raise ValueError("{}: a {}'s {} is not a number".format(where, kind, NAMES[f]))
         for f in ("lag", "shift"):
             if f in FIELDS[kind] and not -1 <= t[f] <= 1:
                 raise ValueError("{}: a {} is a part of a stroke, -1 to 1".format(where, f))
-        if kind == "wobble":
+        if kind in ("wobble", "trail"):
             if t["k"] <= 0:
-                raise ValueError("{}: a wobble's stiffness (k) is above 0".format(where))
+                raise ValueError("{}: a {}'s stiffness (k) is above 0".format(where, kind))
             if t["c"] < 0:
-                raise ValueError("{}: a wobble's damping (c) is 0 or more".format(where))
+                raise ValueError("{}: a {}'s damping (c) is 0 or more".format(where, kind))
             if stroke is not None and not settles(t["k"], t["c"], stroke):
-                raise ValueError("{}: this wobble's spring can't settle at a {:.2f} s stroke (stiffness {:g}, damping "
-                                 "{:g}): make them smaller, or the stroke shorter".format(where, stroke, t["k"], t["c"]))
+                raise ValueError("{}: this {}'s spring can't settle at a {:.2f} s stroke (stiffness {:g}, damping "
+                                 "{:g}): make them smaller, or the stroke shorter".format(where, kind, stroke, t["k"],
+                                                                                         t["c"]))
 
 
 def settles(k, c, stroke, n=240):
@@ -70,7 +73,9 @@ def settles(k, c, stroke, n=240):
     return c * dt < 2 and k * dt * dt < 4 - 2 * c * dt
 
 
-def _term(t, stroke):
+def _term(t, stroke, parent=None):
+    if t["kind"] == "trail":                         # parent: the parent's whole turn channel (bake_recipe gives it)
+        return gen.scale(gen.sub(gen.spring(parent, t["k"], t["c"], stroke), parent), t["gain"])
     if t["kind"] == "push":
         return gen.push(t["amount"], t["lag"])
     if t["kind"] == "points":
@@ -82,26 +87,51 @@ def _term(t, stroke):
     return gen.scale(gen.sub(gen.spring(led, t["k"], t["c"], stroke), follow), t["gain"])
 
 
-def channel(terms, stroke):
+def channel(terms, stroke, parent=None):
     """A channel's terms as one function of the phase: nothing moves (gen.zero), the one term itself, or their sum in
     order, as SC Motion's scripts write them (so a recipe of theirs bakes their keys byte for byte)."""
-    fns = [_term(t, stroke) for t in terms]
+    fns = [_term(t, stroke, parent) for t in terms]
     if not fns:
         return gen.zero
     return fns[0] if len(fns) == 1 else gen.add(*fns)
 
 
-def bake_recipe(recipe, stroke, per_stroke):
+def _trails(terms):
+    return any(isinstance(t, dict) and t.get("kind") == "trail" for t in terms)
+
+
+def bake_recipe(recipe, stroke, per_stroke, parents=None):
     """{bone: {"x": [terms], "y": [...], "turn": [...]}} -> a skeleton animation {"bones": ...}, per_stroke + 1 keys a
-    track (gen.bake)."""
-    motions = {}
+    track (gen.bake). parents ({bone: parent or None}): needed by a trail, which follows its parent's turn."""
     for bone, chans in recipe.items():
         for ch in chans:
             if ch not in CHANNELS:
                 raise ValueError('{}: "{}" isn\'t a channel (x, y or turn)'.format(bone, ch))
         for ch in CHANNELS:
             check_terms(chans.get(ch, []), "{} {}".format(bone, ch), stroke)
-        motions[bone] = tuple(channel(chans.get(ch, []), stroke) for ch in CHANNELS)
+            if ch != "turn" and _trails(chans.get(ch, [])):
+                raise ValueError("{} {}: a trail only turns: put it on turn".format(bone, ch))
+    turns = {}
+
+    def turn_of(bone):
+        # a bone's whole turn channel, its parent's worked out first when it trails it
+        if bone not in turns:
+            terms = (recipe.get(bone) or {}).get("turn", [])
+            parent = None
+            if _trails(terms):
+                if parents is None or bone not in parents:
+                    raise ValueError("{}: a trail needs the rig's bones".format(bone))
+                p = parents[bone]
+                if p is None:
+                    raise ValueError("{} holds the rest: it has no parent to trail.".format(bone))
+                if not (recipe.get(p) or {}).get("turn"):
+                    raise ValueError("{} doesn't turn here, so {} has nothing to trail.".format(p, bone))
+                parent = turn_of(p)
+            turns[bone] = channel(terms, stroke, parent)
+        return turns[bone]
+    motions = {}
+    for bone, chans in recipe.items():
+        motions[bone] = (channel(chans.get("x", []), stroke), channel(chans.get("y", []), stroke), turn_of(bone))
     baked = gen.bake(motions, stroke, keys=per_stroke)
     for bone, kinds in baked["bones"].items():
         for keys in kinds.values():

@@ -501,6 +501,35 @@ class Motion(Rigs):
         self.assertEqual(raw(folder, "skeleton.json"), original)
         self.assertEqual(raw(folder, "motion.json"), recipe_text)
 
+    def test_trail_saved_with_the_rig_s_parents(self):
+        # 1.3 C: a trail follows its parent's turn, the parents taken from the model's bones
+        folder = self.copy("bandit")
+        model = self.with_recipe(folder)
+        child = next(b for b in model["bones"] if b["parent"] == "chest")["name"]
+        gens = self.anim(model, "thrust")["generators"]
+        gens[child] = {"turn": [{"kind": "trail", "k": 180, "c": 11, "gain": 1}]}
+        self.assertEqual(self.rp.save_rig(folder, model)["errors"], [])
+        keys = json.loads(raw(folder, "skeleton.json"))["animations"]["thrust"]["bones"][child]["rotate"]
+        self.assertTrue(any(abs(k.get("value", 0)) > 0.01 for k in keys))
+        gens[child]["turn"][0]["k"] = 0                              # refused with the sidecar's words
+        with self.assertRaises(ValueError):
+            self.rp.save_rig(folder, model)
+
+    def test_trail_baked_again_when_its_parent_changes(self):
+        # review: a trail's keys follow its parent; the same recipe under another parent must bake again
+        folder = self.copy("bandit")
+        model = self.with_recipe(folder)
+        model["bones"].append({"name": "sleeve", "parent": "thigh_u", "px": 1700, "py": 300, "used": []})
+        self.anim(model, "thrust")["generators"]["sleeve"] = {"turn": [{"kind": "trail", "k": 180, "c": 11, "gain": 1}]}
+        self.assertEqual(self.rp.save_rig(folder, model)["errors"], [])
+        keys = lambda: json.loads(raw(folder, "skeleton.json"))["animations"]["thrust"]["bones"]["sleeve"]["rotate"]
+        first = keys()
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        next(b for b in model["bones"] if b["name"] == "sleeve")["parent"] = "thigh_l"
+        self.assertEqual(self.rp.save_rig(folder, model)["errors"], [])
+        self.assertNotEqual(keys(), first)
+        self.assertEqual(self.rp.open_rig(folder)["model"]["motion"]["notes"], [])
+
     def test_recipe_numbers_through_the_window(self):
         # the window's JSON writes 2.0 as 2 and -0.0 as 0: a recipe changed and changed back keeps motion.json's bytes
         def as_window(v):
@@ -719,3 +748,77 @@ class Masks(Rigs):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Dabs(Rigs):
+    # 1.3 C: a bone's painting as soft circles in skin.json's "dabs"; the paintings themselves (paint/<bone>.png)
+    # are the window's and the core's, the sidecar only says which bones have one
+    def dabbed(self):
+        folder = self.copy("bandit")
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        bone = model["skin"][1]["bone"]
+        model["dabs"] = {bone: [[500, 400, 60, 20], [520, 430, 40, 7.5]]}
+        return folder, model, bone
+
+    def test_dabs_round_trip(self):
+        folder, model, bone = self.dabbed()
+        self.assertEqual(self.rp.save_rig(folder, model)["errors"], [])
+        skin = json.loads(raw(folder, "skin.json"))
+        keys = list(skin)
+        self.assertEqual(keys[keys.index("skin") + 1], "dabs")
+        self.assertEqual(skin["dabs"], {bone: [[500, 400, 60, 20], [520, 430, 40, 7.5]]})
+        self.assertEqual(self.rp.open_rig(folder)["model"]["dabs"], skin["dabs"])
+
+    def test_no_dabs_no_key(self):
+        folder = self.copy("bandit")
+        model = self.rp.open_rig(folder)["model"]
+        self.assertEqual(model["dabs"], {})
+        self.assertEqual(model["painted"], [])
+
+    def test_dabs_all_erased(self):
+        # Review Focus 3: the last dab gone, the key goes
+        folder, model, bone = self.dabbed()
+        self.rp.save_rig(folder, model)
+        model["dabs"] = {}
+        self.assertEqual(self.rp.save_rig(folder, model)["errors"], [])
+        self.assertNotIn("dabs", json.loads(raw(folder, "skin.json")))
+
+    def test_dabs_checked(self):
+        folder, model, bone = self.dabbed()
+        for bad in ({"nobone": [[1, 1, 5, 1]]}, {bone: [[1, 1, 5]]}, {bone: [[1, 1, "x", 1]]}, {bone: "x"}, []):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    self.rp.save_rig(folder, dict(model, dabs=bad))
+
+    def test_painted_listed(self):
+        folder = self.copy("bandit")
+        bone = self.rp.open_rig(folder)["model"]["skin"][1]["bone"]
+        os.makedirs(os.path.join(folder, "paint"))
+        for name in (bone + ".png", "nobone.png", "notes.txt"):
+            with open(os.path.join(folder, "paint", name), "wb") as f:
+                f.write(b"x")
+        self.assertEqual(self.rp.open_rig(folder)["model"]["painted"], [bone])
+
+    def test_preview_layout_keys(self):
+        folder, model, bone = self.dabbed()
+        p = json.loads(json.dumps(self.rp.preview_rig(folder, model)))
+        drawn = p["drawn"]["high"]
+        key = "{}:{}".format(len(drawn), ",".join("2" if b == bone else "0" for b in drawn))
+        self.assertEqual(p["layouts"]["high"], key)
+        self.assertIn("uniform vec4 u_d1;", p["shaders"][key]["variables"])
+        plain = json.loads(json.dumps(self.rp.preview_rig(folder, self.rp.open_rig(folder)["model"])))
+        self.assertEqual(plain["layouts"]["high"], str(len(drawn)))
+
+    def test_kit_note_when_the_mod_needs_an_older_kit(self):
+        # a rig with dabs inside a mod whose mod.json needs a kit before 1.3.0: open says so (shown after a save)
+        folder, model, bone = self.dabbed()
+        self.assertEqual(self.rp.open_rig(folder)["kit_note"], "")              # no dabs yet, no mod.json
+        self.rp.save_rig(folder, model)
+        self.assertEqual(self.rp.open_rig(folder)["kit_note"], "")              # no mod.json above it
+        mod = os.path.dirname(folder)
+        for need, said in ((">=1.2.0", True), (">=1.3.0", False), (">=1.3", False), (">=1.10.0", False), (None, True)):
+            with open(os.path.join(mod, "mod.json"), "w", encoding="utf-8") as f:
+                json.dump({"id": "X", "needs": {"SCModKit": need} if need else {}}, f)
+            note = self.rp.open_rig(folder)["kit_note"]
+            self.assertEqual(note == "This rig's paint needs SC Mod Kit 1.3.0: raise the kit in mod.json's needs.",
+                             said, need)

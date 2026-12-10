@@ -91,6 +91,63 @@ pub fn mask_write(profiles: &[Profile], folder: &Path, name: &str, w: u32, h: u3
         })
 }
 
+/// A bone's painting (1.3 C) written as `paint\<bone>.png` in the rig folder, one colour (white) and the paint in its
+/// alpha (`alpha_b64`: w x h bytes, base64), at a quarter of the skin's size rounded up. Refused in a game folder,
+/// outside a rig folder, for a name that isn't a bone's (`[a-z][a-z0-9_]*`), another size, or alpha of the wrong
+/// length. The folder is made if missing; written aside, then moved into place.
+pub fn paint_write(profiles: &[Profile], folder: &Path, bone: &str, w: u32, h: u32, alpha_b64: &str)
+                   -> Result<(), StudioError> {
+    let refused = |m: String| Err(StudioError { message: m });
+    refuse_game(folder, profiles)?;
+    paint_name(bone)?;
+    let skin: Value = match std::fs::read(folder.join("skin.json")) {
+        Ok(b) if folder.join("skeleton.json").is_file() => serde_json::from_slice(&b).unwrap_or(Value::Null),
+        _ => return refused(format!("{} isn't a rig folder", folder.display())),
+    };
+    let quarter = |v: &Value| v.as_f64().map(|x| (x.round() / 4.0).ceil());
+    if (quarter(&skin["size"][0]), quarter(&skin["size"][1])) != (Some(w as f64), Some(h as f64)) {
+        return refused(format!("a painting is a quarter of the rig's size ({} x {}), not {} x {}",
+                               skin["size"][0], skin["size"][1], w, h));
+    }
+    let alpha = match crate::masks::from_base64(alpha_b64) {
+        Some(a) if a.len() == (w as usize) * (h as usize) => a,
+        _ => return refused("the painting's alpha isn't w x h bytes".to_string()),
+    };
+    let dir = folder.join("paint");
+    let path = dir.join(format!("{}.png", bone));
+    let aside = dir.join(format!(".{}.png.writing", bone));
+    std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::write(&aside, crate::masks::png(w, h, [255, 255, 255], &alpha)))
+        .and_then(|_| std::fs::rename(&aside, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&aside);
+            StudioError { message: format!("{} couldn't be written: {}", path.display(), e) }
+        })
+}
+
+/// A bone's painting removed (its bone renamed or gone, or all of it erased); none there is fine.
+pub fn paint_remove(profiles: &[Profile], folder: &Path, bone: &str) -> Result<(), StudioError> {
+    refuse_game(folder, profiles)?;
+    paint_name(bone)?;
+    let path = folder.join("paint").join(format!("{}.png", bone));
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound =>
+            Err(StudioError { message: format!("{} couldn't be removed: {}", path.display(), e) }),
+        _ => Ok(()),
+    }
+}
+
+// a bone's name, as the Studio allows them: a to z first, then a to z, 0 to 9 and _
+fn paint_name(bone: &str) -> Result<(), StudioError> {
+    let b = bone.as_bytes();
+    if b.first().is_some_and(|c| c.is_ascii_lowercase())
+        && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'_') {
+        Ok(())
+    } else {
+        Err(StudioError { message: format!("\"{}\" isn't a bone's name: a painting is named for its bone", bone) })
+    }
+}
+
 /// The kit's mistakes for the model, nothing written.
 pub fn check(sc: &mut Sidecar, folder: &Path, model: &Value) -> Result<Vec<String>, StudioError> {
     let r = sc.call("rig.check", json!({"folder": folder, "model": model}), TIMEOUT)?;

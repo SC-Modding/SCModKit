@@ -505,6 +505,23 @@ pub fn rig_mask_write(studio: tauri::State<Studio>, folder: PathBuf, name: Strin
     rig::mask_write(&profiles, &folder, &name, w, h, rgb, &alpha)
 }
 
+/// A bone's painting (1.3 C), the window's alpha at a quarter of the rig's size, written as paint\<bone>.png.
+#[tauri::command(async)]
+pub fn rig_paint_write(studio: tauri::State<Studio>, folder: PathBuf, bone: String, w: u32, h: u32, alpha: String)
+                       -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::paint_write(&profiles, &folder, &bone, w, h, &alpha)
+}
+
+/// A bone's painting removed (renamed, gone or all erased).
+#[tauri::command(async)]
+pub fn rig_paint_remove(studio: tauri::State<Studio>, folder: PathBuf, bone: String) -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::paint_remove(&profiles, &folder, &bone)
+}
+
 /// The rig's kit files exported into an empty folder: the names written.
 #[tauri::command(async)]
 pub fn rig_export(studio: tauri::State<Studio>, folder: PathBuf, to: PathBuf) -> Result<Vec<String>, StudioError> {

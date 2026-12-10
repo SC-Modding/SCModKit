@@ -6612,6 +6612,44 @@ class Rig(unittest.TestCase):
         # a bone the skin doesn't have, in "detail": not a rig
         self.assertIsNone(self.rig(skin=dict(self.SKIN, detail=["tail"]))[1])
 
+    # ---- dabs (1.3 C): the soft circles a bone's painting became, added to its pull ----------------------------
+    def test_dabs_add_to_a_bones_pull(self):
+        # (250, 60) is the root's without dabs; a dab of the hand's there (strength 20) makes it the hand's
+        k, plain = self.rig()
+        k, rig = self.rig(skin=dict(self.SKIN, dabs={"hand": [[250, 60, 20, 20]]}))
+        pose = rig.pose(1)
+        self.assertPoint(plain.at(pose, 250, 60), self.apply(pose["root"], 250, 60), delta=0.5)
+        self.assertPoint(rig.at(pose, 250, 60), self.apply(pose["hand"], 250, 60), delta=0.5)
+        self.assertPoint(rig.at(pose, 100, 100), plain.at(pose, 100, 100), delta=1e-6)    # far from it: as before
+
+    def test_dabs_in_the_shader_and_its_numbers(self):
+        k, rig = self.rig(skin=dict(self.SKIN, dabs={"hand": [[250, 60, 20, 20], [260, 70, 25, 10]]}))
+        made = dict(self.registered)
+        self.assertIn("scmk.rig.skin2_d0_2", made)
+        self.assertIn("u_d1", made["scmk.rig.skin2_d0_2"]["vertex_50"])
+        layer = rig.skinned("body.png", rig.pose(1))
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin2_d0_2")
+        self.assertEqual(layer.u["u_d0"], (250.0, 60.0, 20.0, 20.0))
+        self.assertEqual(layer.u["u_d1"], (260.0, 70.0, 25.0, 10.0))
+
+    def test_dabs_go_with_a_bone_the_tier_leaves_out(self):
+        k, rig = self.rig(skin=dict(self.SKIN, detail=["hand"], dabs={"hand": [[250, 60, 20, 20]]}))
+        made = [n for n, kw in self.registered]
+        self.assertIn("scmk.rig.skin1", made)                       # light: the hand and its dab left out
+        self.assertIn("scmk.rig.skin2_d0_1", made)
+        k["persistent"].scmk_g_quality = "light"
+        layer = rig.skinned("body.png", rig.pose(1))
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin1")
+        self.assertNotIn("u_d0", layer.u)
+
+    def test_dabs_refused(self):
+        for dabs in ({"arm": [[1, 1, 5, 1]]},                       # a bone without a circle in "skin"
+                     {"tail": [[1, 1, 5, 1]]},                      # not a bone at all
+                     {"hand": [[1, 1, 5, 1]] * 9},                   # 9 on one bone
+                     {"hand": [[1, 1, 0, 1]]}, {"hand": [[1, 1, 5, -1]]}, {"hand": [[1, 1, 5]]},
+                     {"hand": [[1, 1, 5, "x"]]}, {"hand": [1, 1, 5, 1]}, {"hand": "x"}, [["hand", 1]]):
+            self.assertIsNone(self.rig(skin=dict(self.SKIN, dabs=dabs))[1], dabs)
+
     def test_bones_capped_by_the_tier(self):
         # more skin bones than the tier allows: the detail bones go first, then the last ones; the root stays
         skin = dict(self.SKIN, skin={"root": [200, 100, 30], "arm": [300, 100, 30], "hand": [350, 100, 30],

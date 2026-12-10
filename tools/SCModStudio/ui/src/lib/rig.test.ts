@@ -280,3 +280,21 @@ describe("the Add drag's fixes from the review", () => {
     expect(stillPlacing(null, "chest", "add")).toBe(null);
   });
 });
+
+describe("paint and dabs follow their bone (1.3 C)", () => {
+  it("rename_moves_them_remove_drops_them", async () => {
+    const { renameBone, removeCircle } = await import("./rig");
+    let m = addBone(model(), "bone1", "chest", 1100, 400);
+    m = setCircle(m, "bone1", { x: 1100, y: 400, r: 40, s: 0.001 });
+    m = { ...m, dabs: { bone1: [[1100, 400, 40, 20]] }, paint: { bone1: "AAAA" } };
+    const r = renameBone(m, "bone1", "sleeve", model().bones.map((b) => b.name));
+    expect(r.dabs).toEqual({ sleeve: [[1100, 400, 40, 20]] });
+    expect(r.paint).toEqual({ sleeve: "AAAA" });
+    const gone = removeBone(r, "sleeve");
+    expect(gone.dabs).toEqual({});
+    expect(gone.paint).toEqual({});
+    const noCircle = removeCircle(r, "sleeve");
+    expect(noCircle.dabs).toEqual({});
+    expect(noCircle.paint).toEqual({});
+  });
+});

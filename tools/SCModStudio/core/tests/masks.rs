@@ -128,3 +128,43 @@ fn mask_write_never_writes_over_the_rig_s_picture() {
     assert!(e.message.contains("the rig's picture"), "{}", e.message);
     assert_eq!(fs::read(folder.join("Body.PNG")).unwrap(), b"the modder's art");
 }
+
+// ---- paintings (1.3 C): paint/<bone>.png, one colour (white), a quarter of the rig's size rounded up ----------------
+#[test]
+fn paint_write_writes_a_quarter_size_painting() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = a_rig(dir.path(), 1366, 768);                     // a quarter: 342 x 192 (Review Focus 5)
+    let alpha: Vec<u8> = (0..342 * 192).map(|i| (i % 251) as u8).collect();
+    rig::paint_write(&[], &folder, "arm_l", 342, 192, &b64(&alpha)).unwrap();
+    let r = read_png(&folder.join("paint").join("arm_l.png"));
+    assert_eq!((r["w"].as_u64(), r["h"].as_u64()), (Some(342), Some(192)));
+    assert_eq!(r["colours"], json!([[255, 255, 255]]));
+    assert_eq!(r["alpha"], json!(alpha));
+    rig::paint_remove(&[], &folder, "arm_l").unwrap();
+    assert!(!folder.join("paint").join("arm_l.png").exists());
+    rig::paint_remove(&[], &folder, "arm_l").unwrap();             // nothing there: fine
+}
+
+#[test]
+fn paint_write_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let folder = a_rig(dir.path(), 1366, 768);
+    let in_game = a_rig(&g.folder.join("game"), 1366, 768);
+    let ok = b64(&vec![1u8; 342 * 192]);
+    let cases: Vec<(PathBuf, &str, u32, u32, String)> = vec![
+        (in_game.clone(), "arm", 342, 192, ok.clone()),                     // inside a game
+        (folder.clone(), "../arm", 342, 192, ok.clone()),                   // not a bone's name
+        (folder.clone(), "Arm", 342, 192, ok.clone()),
+        (folder.clone(), "1arm", 342, 192, ok.clone()),
+        (folder.clone(), "arm", 341, 192, b64(&vec![1u8; 341 * 192])),     // not a quarter of the skin's size
+        (folder.clone(), "arm", 342, 192, b64(&vec![1u8; 100])),           // the alpha's length
+        (dir.path().join("NoRig"), "arm", 342, 192, ok.clone()),           // not a rig folder
+    ];
+    for (f, bone, w, h, a) in cases {
+        assert!(rig::paint_write(&ps, &f, bone, w, h, &a).is_err(), "{} {} {}x{}", f.display(), bone, w, h);
+    }
+    assert!(!folder.join("paint").exists() && !in_game.join("paint").exists());
+    assert!(rig::paint_remove(&ps, &in_game, "arm").is_err());
+}

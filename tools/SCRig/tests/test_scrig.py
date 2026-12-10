@@ -85,6 +85,65 @@ class KitMath(unittest.TestCase):
         self.assertIn("u_c1", code)
         self.assertIn("smoothstep", code)
 
+    def test_dab_shader_text(self):
+        # 1.3 C: no dabs, the text as before; dabs added to their bone's pull, bone 0's lines untouched
+        from scrig_core import kitmath
+        plain = kitmath._scmk_rig_skin_shader(2)
+        self.assertEqual(kitmath._scmk_rig_skin_shader(2, (0, 0)), plain)
+        var, code = kitmath._scmk_rig_skin_shader(2, (0, 2))
+        self.assertIn("uniform vec4 u_d0;", var)
+        self.assertIn("uniform vec4 u_d1;", var)
+        self.assertNotIn("u_d2", var)
+        self.assertLess(code.index("u_c1"), code.index("u_d0"))
+        self.assertLess(code.index("u_d1"), code.index("acc += w * (mat2(u_m1"))
+        self.assertEqual(code[:code.index("u_c1")], plain[1][:plain[1].index("u_c1")])
+        self.assertEqual(kitmath._scmk_rig_shader_name(2), "scmk.rig.skin2")
+        self.assertEqual(kitmath._scmk_rig_shader_name((0, 0)), "scmk.rig.skin2")
+        self.assertEqual(kitmath._scmk_rig_shader_name((0, 2)), "scmk.rig.skin2_d0_2")
+
+    def _many(self, n):
+        # n bones in a row under the root, each with a circle
+        bones = [{"name": "root"}] + [{"name": "b{}".format(i), "parent": "root", "x": 10 * i} for i in range(1, n)]
+        skeleton = {"bones": bones, "animations": {"still": {"bones": {}}}}
+        skin = {"size": [400, 200], "skin": {b["name"]: [200 + 10 * i, 100, 30] for i, b in enumerate(bones)}}
+        return skeleton, skin
+
+    def test_dabs_capped_at_32(self):
+        from scrig_core import kitmath
+        skeleton, skin = self._many(6)
+        dab = [[100, 100, 10, 1]]
+        skin["dabs"] = {"b{}".format(i): dab * 8 for i in range(1, 5)}
+        kitmath.Rig(skeleton, skin)                                  # 32: fine
+        skin["dabs"]["b5"] = dab
+        with self.assertRaises(ValueError) as e:                     # 33
+            kitmath.Rig(skeleton, skin)
+        self.assertIn("32", str(e.exception))
+
+    def test_tier_leaves_out_dabs_with_their_bone(self):
+        from scrig_core import kitmath
+        skeleton, skin = self._many(8)
+        skin["dabs"] = {"b7": [[300, 100, 20, 20]]}
+        rig = kitmath.Rig(skeleton, skin)
+        self.assertEqual(rig.dab_layout(rig.drawn_skin("high")), (0,) * 7 + (1,))
+        self.assertEqual(rig.dab_layout(rig.drawn_skin("light")), (0,) * 6)
+
+    def test_dab_parity_with_the_kit(self):
+        from scrig_core import kitmath
+        skeleton = {"bones": [{"name": "root"}, {"name": "arm", "parent": "root", "x": 100}],
+                    "animations": {"move": {"bones": {"arm": {"rotate": [{"time": 0, "value": 0},
+                                                                         {"time": 1, "value": 40},
+                                                                         {"time": 2, "value": 0}]}}}}}
+        skin = {"size": [400, 200], "skin": {"root": [200, 100, 300], "arm": [300, 100, 40]},
+                "dabs": {"arm": [[330, 60, 30, 20], [360, 120, 25, 8]]}}
+        k, theirs = kit_rig(skeleton, skin, "high")
+        kitmath.set_tier("high")
+        mine = kitmath.Rig(skeleton, skin)
+        a, b = theirs.pose(1), mine.pose(1)
+        for x, y in ((330, 60), (360, 120), (250, 100), (10, 10)):
+            pa, pb = theirs.at(a, x, y), mine.at(b, x, y)
+            self.assertAlmostEqual(pa[0], pb[0], delta=1e-6)
+            self.assertAlmostEqual(pa[1], pb[1], delta=1e-6)
+
     def test_set_tier(self):
         from scrig_core import kitmath
         with self.assertRaises(ValueError):

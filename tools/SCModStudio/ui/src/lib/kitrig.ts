@@ -19,6 +19,13 @@ export interface Skin {
   root_floor?: number;
   pin?: Partial<Record<"left" | "right" | "top" | "bottom", number>>;
   springs?: Record<string, { follow: string; k: number; c: number; scale: number[]; lag?: number }>;
+  dabs?: Record<string, number[][]>;
+}
+
+/** The skin shader's key for these drawn bones (the sidecar's preview_rig): "n", or "n:c0,c1,..." when they have dabs. */
+export function layoutKey(drawn: string[], dabs: Record<string, number[][]>): string {
+  const counts = drawn.map((b) => (Object.hasOwn(dabs, b) ? dabs[b].length : 0));
+  return counts.some((c) => c > 0) ? `${counts.length}:${counts.join(",")}` : String(counts.length);
 }
 type Spring = [string, number, number, [number, number], number];    // (follow, k, c, scale, lag)
 interface SpringState { now: number; t: number; S: Record<string, number>; V: Record<string, number>; X: Record<string, number> }
@@ -114,6 +121,7 @@ export class KitRig {
   anim: string;
   circle: Record<string, [number, number, number]> = {};     // each skin bone's (cx, cy, radius); its order is the
   strength: Record<string, number> = {};                     // drawn list's (JSON keys that look like numbers move)
+  dabs: Record<string, [number, number, number, number][]> = {};   // 1.3 C: added to their bone's pull
   floor: number;
   pin: [number, number, number, number];
   springs: Record<string, Spring> = {};
@@ -159,6 +167,9 @@ export class KitRig {
     for (const [bone, v] of Object.entries(skin.skin)) {
       this.circle[bone] = [Number(v[0]), Number(v[1]), Number(v[2])];
       this.strength[bone] = v.length === 4 ? Number(v[3]) : 1.0;
+    }
+    for (const [bone, ds] of Object.entries(skin.dabs ?? {})) {
+      if (ds.length) this.dabs[bone] = ds.map((d) => [Number(d[0]), Number(d[1]), Number(d[2]), Number(d[3])]);
     }
     this.floor = Number(skin.root_floor ?? 0.02);
     const pin = skin.pin ?? {};
@@ -358,6 +369,7 @@ export class KitRig {
     drawn.forEach((bone, i) => {
       const [cx, cy, r] = this.circle[bone];
       let w = Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * this.strength[bone];
+      for (const [dx, dy, dr, ds] of own(this.dabs, bone) ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;
       if (i === 0) w = Math.max(w, this.floor);
       const [px, py] = apply(pose[bone], x, y);
       ax += w * px;

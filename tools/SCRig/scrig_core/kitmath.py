@@ -38,6 +38,12 @@ _SCMK_RIG_LIST, _SCMK_RIG_DICT = _scmk_rig_builtins.list, _scmk_rig_builtins.dic
 SCMK_RIG_MAX_BONES = 24              # bones in a skin: three uniforms each, kept under what small cards allow
 
 
+SCMK_RIG_BONE_DABS = 8               # dabs (1.3: a bone's painting as soft circles) a bone may have
+
+
+SCMK_RIG_MAX_DABS = 32               # and a skin: one uniform each, 24 x 3 + 32 + 3 under the 128 small cards have
+
+
 def _scmk_rig_mul(A, B):
     a, b, c, d, tx, ty = A
     e, f, g, h, ux, uy = B
@@ -97,13 +103,20 @@ def _scmk_rig_sample(keys, t, fields, smooth=False):
     return [val(keys[-1], f) for f in fields]
 
 
-def _scmk_rig_skin_shader(n):
-    # the skin's weights for n bones; the same sums as Rig.at
+def _scmk_rig_skin_shader(n, layout=None):
+    # the skin's weights for n bones; the same sums as Rig.at. layout: the dabs each bone has (None: none), their
+    # uniforms u_d0, u_d1, ... counted over the bones in order, each added to its bone's pull
+    layout = tuple(layout or (0,) * n)
     var = "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\n"
     code = "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\n"
+    j = 0
     for i in range(n):
         var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\nuniform vec4 u_c{0};\n".format(i)
         code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i)
+        for _ in range(layout[i]):
+            var += "uniform vec4 u_d{0};\n".format(j)
+            code += "d = p - u_d{0}.xy;\nw += exp(-dot(d, d) / (u_d{0}.z * u_d{0}.z)) * u_d{0}.w;\n".format(j)
+            j += 1
         if i == 0:
             code += "w = max(w, u_floor);\n"
         code += "acc += w * (mat2(u_m{0}.xy, u_m{0}.zw) * p + u_t{0});\ntot += w;\n".format(i)
@@ -123,6 +136,13 @@ def _scmk_rig_smooth(width, d):
         return 1.0
     t = min(max(d / width, 0.0), 1.0)
     return t * t * (3.0 - 2.0 * t)
+
+
+def _scmk_rig_shader_name(layout):
+    # the skin shader's name for n bones (an int) or a dab layout (each bone's dabs): as before when no dabs
+    layout = (0,) * layout if isinstance(layout, int) else tuple(layout)
+    name = "scmk.rig.skin{}".format(len(layout))
+    return name + "_d" + "_".join(str(c) for c in layout) if any(layout) else name
 
 
 def _scmk_rig_call(p):
@@ -225,6 +245,29 @@ class SCMKRig(object):
                 raise ValueError("the strength of {} is not above 0".format(bone))
             self.skin.append((bone, cx, cy, r))
             self.strength[bone] = nums[3] if len(nums) == 4 else 1.0
+        # dabs (1.3): {bone: [[x, y, radius, strength], ...]}, a bone's painting as soft circles added to its pull
+        dabs = skin.get("dabs", {})
+        if not isinstance(dabs, _SCMK_RIG_DICT):
+            raise ValueError('"dabs" is not {bone: [[x, y, radius, strength], ...]}')
+        self.dabs, count = {}, 0
+        for bone, ds in dabs.items():
+            if bone not in sk:
+                raise ValueError('"dabs" names {}, which has no circle in "skin"'.format(bone))
+            if not isinstance(ds, _SCMK_RIG_LIST) or len(ds) > SCMK_RIG_BONE_DABS:
+                raise ValueError('the dabs of {} are not a list of {} at most'.format(bone, SCMK_RIG_BONE_DABS))
+            out = []
+            for d in ds:
+                if not isinstance(d, _SCMK_RIG_LIST) or len(d) != 4:
+                    raise ValueError("a dab of {} is not [x, y, radius, strength]".format(bone))
+                nums = tuple(_scmk_rig_num(x, "a dab of " + bone) for x in d)
+                if nums[2] <= 0 or nums[3] <= 0:
+                    raise ValueError("a dab of {} has a radius or strength not above 0".format(bone))
+                out.append(nums)
+            count += len(out)
+            if out:
+                self.dabs[bone] = tuple(out)
+        if count > SCMK_RIG_MAX_DABS:
+            raise ValueError("the skin has {} dabs, {} at most".format(count, SCMK_RIG_MAX_DABS))
         self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
         if self.floor <= 0:
             raise ValueError("root_floor is not above 0")
@@ -476,10 +519,16 @@ class SCMKRig(object):
             skin = self._skins[key] = tuple(skin)
         return skin
 
+    def dab_layout(self, skin):
+        # the dabs each of these skin bones has, in their order: picks the skin shader
+        return tuple(len(self.dabs.get(b[0], ())) for b in skin)
+
     def at(self, pose, x, y):
         ax = ay = tot = 0.0
         for i, (bone, cx, cy, r) in enumerate(self.drawn_skin()):
             w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * self.strength[bone]
+            for dx, dy, dr, ds in self.dabs.get(bone, ()):
+                w += _scmk_rig_math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds
             if i == 0:
                 w = max(w, self.floor)
             px, py = _scmk_rig_apply(pose[bone], x, y)
