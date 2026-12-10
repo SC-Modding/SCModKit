@@ -322,6 +322,21 @@ class RigProject(Rigs):
         with self.assertRaises(ValueError):                                # a rig is there already
             self.rp.new_rig(folder, {"game": "images/scenes/x/body.png"}, [1920, 1080])
 
+    def test_new_rig_starts_on_the_figure(self):
+        # 1.3: with the picture's visible box after its size, the body bone starts on the figure and its circle
+        # covers it, not the whole canvas (which held every part a newcomer added still)
+        folder = os.path.join(self.tmp, "OnFigure")
+        self.rp.new_rig(folder, {"game": "images/x.png"}, [1920, 1080, 490, 52, 1158, 626])
+        m = self.rp.open_rig(folder)["model"]
+        self.assertEqual((m["bones"][0]["px"], m["bones"][0]["py"]), (824, 339))
+        self.assertEqual([(c["x"], c["y"], c["r"]) for c in m["skin"]], [(824, 339, 334)])
+        whole = os.path.join(self.tmp, "Whole")
+        self.rp.new_rig(whole, {"game": "images/x.png"}, [1920, 1080])
+        m = self.rp.open_rig(whole)["model"]
+        self.assertEqual([(c["x"], c["y"], c["r"]) for c in m["skin"]], [(960, 540, 1920)])
+        with self.assertRaises(ValueError):                                # a box that isn't inside the picture
+            self.rp.new_rig(os.path.join(self.tmp, "Bad"), {"game": "images/x.png"}, [1920, 1080, 10, 10, 5000, 20])
+
     def test_project_paths_only(self):
         folder = self.copy("robber")
         m = self.rp.open_rig(folder)["model"]

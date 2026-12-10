@@ -8,7 +8,7 @@
   import ConvertSection from "./sections/ConvertSection.svelte";
   import PicturesSection from "./sections/PicturesSection.svelte";
   import RigSection from "./sections/RigSection.svelte";
-  import { History } from "./lib/history";
+  import { History, textBoxOwnsUndo } from "./lib/history";
   import { rigDirty } from "./lib/rigstate";
   import TranslateSection from "./sections/TranslateSection.svelte";
   import { counts as countParts } from "./lib/counts";
@@ -107,7 +107,7 @@
     const back = k === "z" && !e.shiftKey;
     if (!back && k !== "y" && !(k === "z" && e.shiftKey)) return;
     const t = e.target as HTMLElement | null;
-    if (t?.closest?.("input, textarea, select, [contenteditable]")) return;
+    if (textBoxOwnsUndo(t)) return;                   // its own typing: the box's undo
     e.preventDefault();
     if (back) undo();
     else redo();

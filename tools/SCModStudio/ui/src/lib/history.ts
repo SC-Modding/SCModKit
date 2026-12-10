@@ -54,3 +54,15 @@ export class History<T> {
     return this.future.length > 0;
   }
 }
+
+/** Whether Ctrl+Z belongs to the text box the key was pressed in (its own typing): only once something was typed in
+ *  it. An untouched box (a new bone's Name field, given the cursor) leaves it to the Studio's undo (1.3). */
+export function textBoxOwnsUndo(t: HTMLElement | null): boolean {
+  const box = t?.closest?.("input, textarea, select, [contenteditable]");
+  if (!box) return false;
+  const f = t as HTMLElement & { tagName?: string; value?: unknown; defaultValue?: unknown };
+  if ((f.tagName === "INPUT" || f.tagName === "TEXTAREA") && typeof f.value === "string" && f.value === f.defaultValue) {
+    return false;
+  }
+  return true;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { History } from "./history";
+import { History, textBoxOwnsUndo } from "./history";
 
 // 1.2.1 (the user's round with the Studio): undo and redo, for a rig and for the rest of the mod
 
@@ -78,5 +78,18 @@ describe("History", () => {
     h.undo(1);
     h.clear();
     expect(h.canUndo || h.canRedo).toBe(false);
+  });
+});
+
+describe("textBoxOwnsUndo", () => {
+  // review: right after a bone is added its Name field has the cursor; an untouched text box leaves Ctrl+Z to the rig
+  const box = (tag: string, value: string, def: string) =>
+    ({ tagName: tag, value, defaultValue: def, closest: () => ({}) }) as unknown as HTMLElement;
+  it("leaves Ctrl+Z to the box only once something was typed in it", () => {
+    expect(textBoxOwnsUndo(box("INPUT", "bone3", "bone3"))).toBe(false);
+    expect(textBoxOwnsUndo(box("INPUT", "arm", "bone3"))).toBe(true);
+    expect(textBoxOwnsUndo(box("TEXTAREA", "x", ""))).toBe(true);
+    expect(textBoxOwnsUndo({ closest: () => null } as unknown as HTMLElement)).toBe(false);
+    expect(textBoxOwnsUndo(null)).toBe(false);
   });
 });

@@ -151,7 +151,7 @@ export function makeApi(invoke: Invoke, push: Push) {
     gamePictures: (profileId: string) => call<string[]>("game_pictures", { profileId }),
     gamePicture: (profileId: string, name: string) => attempt<ArrayBuffer | number[]>("game_picture", { profileId, name }),
     rigOpen: (folder: string) => attempt<RigOpened>("rig_open", { folder }),
-    rigNew: (folder: string, picture: Picture, size: [number, number]) => attempt<RigOpened>("rig_new", { folder, picture, size }),
+    rigNew: (folder: string, picture: Picture, size: number[]) => attempt<RigOpened>("rig_new", { folder, picture, size }),
     rigSave: (folder: string, model: RigModel, picture: Picture | null) =>
       attempt<string[]>("rig_save", { folder, model, picture }),
     rigCheck: (folder: string, model: RigModel) => attempt<string[]>("rig_check", { folder, model }),

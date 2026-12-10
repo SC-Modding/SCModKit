@@ -6,21 +6,28 @@
 
   import { addTerm, CHANNELS, newAnimation, removeAnimation, removeTerm, setLength, setPerStroke, setTerm,
            useGenerators, useKeys, type Channel, type Term, type Tracks } from "./motion";
+  import { addMove, MOVES, type MoveName } from "./moves";
   import type { RigModel } from "./rig";
 
-  let { model, anim, bone, baked, error, onchange, onanim, onbone, onerror }: {
+  let { model, anim, bone, baked, error, onchange, onstep = onchange, onanim, onbone, onerror }: {
     model: RigModel;
     anim: string;
     bone: string | null;
     baked: Record<string, Tracks>;          // the keys the generators bake now (from the preview), for "by hand"
     error: string;                          // why the last change can't be baked (the preview keeps the last good one)
     onchange: (m: RigModel) => void;
+    /** a change that is a step of its own in the undo (Add a move), never merged with the edits around it */
+    onstep?: (m: RigModel) => void;
     onanim: (name: string) => void;
     onbone: (name: string) => void;
     onerror: (message: string) => void;
   } = $props();
 
   let naming = $state(false);
+  // Add a move (1.3): a move by what it does, made of the terms below
+  let moveName = $state<MoveName>("swing_up");
+  let moveAmount = $state(15);
+  const move = $derived(MOVES.find((x) => x.name === moveName)!);
   let typed = $state("");
 
   const a = $derived(model.motion?.animations.find((x) => x.name === anim) ?? null);
@@ -119,8 +126,24 @@
     {#each model.bones as b (b.name)}<option value={b.name}>{b.name}</option>{/each}
   </select>
 </section>
+{#if a?.made === "generators" && bone}
+  <section>
+    <h3 class="label">Add a move</h3>
+    <div class="move">
+      <select value={moveName} onchange={(e) => { moveName = (e.currentTarget as HTMLSelectElement).value as MoveName;
+                                                 moveAmount = move.amount; }}>
+        {#each MOVES as m (m.name)}<option value={m.name}>{m.label}</option>{/each}
+      </select>
+      <input type="number" bind:value={moveAmount} aria-label="How far" />
+      <span class="muted">{move.unit}</span>
+      <button class="small" onclick={() => { try { onstep(addMove(model, anim, bone!, moveName, Number(moveAmount))); }
+                                             catch (e) { onerror(e instanceof Error ? e.message : String(e)); } }}>Add</button>
+    </div>
+  </section>
+{/if}
 {#if error}<p class="error">{error}</p>{/if}
 {#if a?.made === "generators" && bone}
+  <h3 class="label fine">Fine-tune</h3>
   {#each CHANNELS as ch (ch)}
     <section>
       <h3 class="label">{UNIT[ch]}</h3>
@@ -223,5 +246,16 @@
     padding-left: var(--space-4);
     color: var(--warn);
     font-size: var(--size-small);
+  }
+  .move {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .move input {
+    width: 70px;
+  }
+  .fine {
+    margin-top: 10px;
   }
 </style>

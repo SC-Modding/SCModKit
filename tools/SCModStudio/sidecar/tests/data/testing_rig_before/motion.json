@@ -1,0 +1,35 @@
+{
+ "format": 1,
+ "animations": {
+  "moveup": {
+   "per_stroke": 16,
+   "bones": {
+    "bone2": {
+     "y": [
+      {
+       "kind": "push",
+       "amount": 20,
+       "lag": 0
+      }
+     ]
+    },
+    "bone1": {
+     "y": [
+      {
+       "kind": "push",
+       "amount": 15,
+       "lag": 0
+      }
+     ],
+     "turn": [
+      {
+       "kind": "push",
+       "amount": 10,
+       "lag": 0
+      }
+     ]
+    }
+   }
+  }
+ }
+}

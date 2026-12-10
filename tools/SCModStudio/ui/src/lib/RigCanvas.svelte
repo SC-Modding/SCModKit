@@ -1,24 +1,34 @@
 <script lang="ts">
   // The rig on its picture: the bones as dots joined to their parents, each reach circle dashed with a handle at its
   // centre and one on its edge, the pinned edges as shaded bands. Move drags a bone or a circle's handles; Add bone
-  // puts a new bone under the selected one where you click; Circle drags a reach circle out from the selected bone.
+  // is a drag from the joint to the tip of the part (1.3: the page makes the bone, or places one again); Circle drags
+  // a reach circle out from the selected bone.
   import type { MaskDraw, Point } from "./masks";
-  import { addBone, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
+  import { boneColour } from "./reach";
+  import { addGesture, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
 
-  let { model, url, selected, tool, nextName, onchange, onselect, onerror, mask = null, overlay = null, onmask }: {
+  let { model, url, selected, tool, placing = null, onadd, onchange, onselect, onerror, mask = null, overlay = null,
+        onmask, tint = null, onpoint }: {
     model: RigModel;
     url: string | null;
     selected: string | null;
     tool: "move" | "add" | "circle" | "mask";
-    nextName: () => string;
+    /** a bone being placed again (its warning's fix): the Add drag places it instead of adding one */
+    placing?: string | null;
+    onadd: (from: [number, number], to: [number, number]) => void;
     onchange: (m: RigModel) => void;
     onselect: (name: string | null) => void;
     onerror: (message: string) => void;
     mask?: MaskDraw | null;
     overlay?: string | null;       // the chosen mask's picture, shown over the rig at half strength
     onmask?: (m: MaskDraw) => void;
+    /** What moves (1.3): the picture tinted by the bones' shares, and where the pointer is on the picture */
+    tint?: string | null;
+    onpoint?: (x: number, y: number) => void;
   } = $props();
   let maskDrag: { kind: "point"; i: number } | { kind: "box"; from: Point } | null = null;
+  let adding = $state<{ from: [number, number]; to: [number, number]; on: string | null } | null>(null);  // the Add drag
+  const addLen = $derived(adding ? Math.hypot(adding.to[0] - adding.from[0], adding.to[1] - adding.from[1]) : 0);
 
   function maskDown(e: PointerEvent): void {
     if (!mask || !onmask) return;
@@ -89,9 +99,10 @@
     }
     const p = toPicture(e);
     if (tool === "add") {
-      const name = nextName();
-      const parent = selected ?? model.bones[0].name;
-      if (attempt(() => addBone(model, name, parent, p.x, p.y))) onselect(name);
+      // a click on a bone picks it (as before); a drag, even from a bone (the root sits on the figure), adds
+      const h = placing ? null : hit(model, p.x, p.y, scale);
+      adding = { from: [p.x, p.y], to: [p.x, p.y], on: h?.kind === "bone" ? h.name : null };
+      svg!.setPointerCapture(e.pointerId);
       return;
     }
     if (tool === "circle") {
@@ -115,7 +126,16 @@
   }
 
   function move(e: PointerEvent) {
+    if (tint && onpoint) {
+      const p = toPicture(e);
+      onpoint(p.x, p.y);
+    }
     if (tool === "mask") return maskMove(e);
+    if (adding) {
+      const p = toPicture(e);
+      adding = { ...adding, to: [p.x, p.y] };
+      return;
+    }
     if (!drag) return;
     if (start) {
       if (!dragStarted(e.clientX - start[0], e.clientY - start[1])) return;
@@ -132,6 +152,12 @@
   }
 
   function up() {
+    if (adding) {
+      const a = adding;
+      adding = null;
+      if (addGesture(a.from, a.to, a.on) === "select") onselect(a.on);
+      else onadd(a.from, a.to);
+    }
     drag = null;
     start = null;
     maskDrag = null;
@@ -150,6 +176,7 @@
   <rect class="blank" x="0" y="0" width={W} height={H} />
   {#if url}<image href={url} x="0" y="0" width={W} height={H} />{/if}
   {#if overlay}<image class="overlay" href={overlay} x="0" y="0" width={W} height={H} />{/if}
+  {#if tint}<image href={tint} x="0" y="0" width={W} height={H} preserveAspectRatio="none" />{/if}
   {#if model.pin.left}<rect class="pin" x="0" y="0" width={model.pin.left} height={H} />{/if}
   {#if model.pin.right}<rect class="pin" x={W - model.pin.right} y="0" width={model.pin.right} height={H} />{/if}
   {#if model.pin.top}<rect class="pin" x="0" y="0" width={W} height={model.pin.top} />{/if}
@@ -164,10 +191,17 @@
       <line class="limb" x1={at[b.parent].px} y1={at[b.parent].py} x2={b.px} y2={b.py} />
     {/if}
   {/each}
-  {#each model.bones as b (b.name)}
-    <circle class="bone" class:on={b.name === selected} cx={b.px} cy={b.py} r={dot * 1.2} />
+  {#each model.bones as b, i (b.name)}
+    <circle class="bone" class:on={b.name === selected} cx={b.px} cy={b.py} r={dot * 1.2} style="fill: {boneColour(i)}" />
     <text class="name" x={b.px + dot * 2} y={b.py - dot * 2} font-size={dot * 2.2}>{b.name}</text>
   {/each}
+  {#if adding}
+    <line class="adding" x1={adding.from[0]} y1={adding.from[1]} x2={adding.to[0]} y2={adding.to[1]} />
+    <circle class="adding" cx={addLen < 8 ? adding.from[0] : (adding.from[0] + adding.to[0]) / 2}
+            cy={addLen < 8 ? adding.from[1] : (adding.from[1] + adding.to[1]) / 2}
+            r={addLen < 8 ? 40 : Math.max(20, addLen / 2)} />
+    <circle class="bone" cx={adding.from[0]} cy={adding.from[1]} r={dot * 1.2} />
+  {/if}
   {#if tool === "mask" && mask}
     {#if mask.mode === "polygon"}
       <polygon class="draft" points={mask.points.map((p) => p.join(",")).join(" ")} />
@@ -192,6 +226,13 @@
   }
   .blank {
     fill: var(--sunken);
+  }
+  .adding {
+    fill: color-mix(in srgb, var(--accent) 12%, transparent);
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+    vector-effect: non-scaling-stroke;
   }
   .pin {
     fill: color-mix(in srgb, var(--warn) 22%, transparent);
@@ -226,7 +267,9 @@
     vector-effect: non-scaling-stroke;
   }
   .bone.on {
-    fill: var(--accent);
+    stroke: var(--accent);                 /* a ring: each dot keeps its bone's colour (What moves) */
+    stroke-width: 4;
+    vector-effect: non-scaling-stroke;
   }
   .overlay {
     opacity: 0.5;

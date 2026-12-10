@@ -9,6 +9,8 @@
   import { toBytes, type Api } from "../lib/api";
   import Card from "../lib/Card.svelte";
   import GamePictureField from "../lib/GamePictureField.svelte";
+  import { boneColour, drawnSkin, pointText, tintPicture, type Tier } from "../lib/reach";
+  import { makeRoom, rigWarnings } from "../lib/rigcheck";
   import RigCanvas from "../lib/RigCanvas.svelte";
   import RigPreview from "../lib/RigPreview.svelte";
   import MotionPanel from "../lib/MotionPanel.svelte";
@@ -21,7 +23,7 @@
   import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
-           keptSelection, moveBone, SIDES, type Picture, type PreviewData, type RigModel } from "../lib/rig";
+           addBoneDragged, keptSelection, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
   let { api, game, liveDir = null, push, onhistory = () => {} }: {
     api: Api;
@@ -47,6 +49,9 @@
   let loaded = $state<[number, number] | null>(null);
   let tool = $state<"move" | "add" | "circle" | "mask">("move");
   let selected = $state<string | null>(null);
+  let placing = $state<string | null>(null);         // a bone placed again by the Add drag (its warning's fix)
+  let nameInput = $state<HTMLInputElement | undefined>();
+
   let choosing = $state(false);
   let making = $state(false);
   let typed = $state("");
@@ -68,6 +73,54 @@
   }
   // the Preview: its settings and clock are kept outside the section too (rigstate.ts)
   let look = $state(get(previewLook));
+  // ---- What moves and Check the rig (1.3) -------------------------------------------------------------------------
+  let whatMoves = $state(false);
+  let tintUrl = $state<string | null>(null);
+  let pointSaid = $state("");
+  const tier = $derived((["light", "medium", "high"].includes(look.tier) ? look.tier : "high") as Tier);
+  const drawn = $derived(model ? drawnSkin(model, tier) : []);
+  const warnings = $derived(model ? rigWarnings(model) : []);
+  // the tint follows each change, a moment after the last (a drag moves it many times)
+  // (only while the picture shows, in the edit view; each new picture's URL lets the last one go)
+  $effect(() => {
+    if (!whatMoves || !model || look.view !== "edit") {
+      tintUrl = null;
+      return;
+    }
+    const m = model, d = drawn;
+    let gone = false;
+    const t = setTimeout(async () => {
+      const u = await tintPicture(m, d);
+      if (gone) {
+        if (u) URL.revokeObjectURL(u);
+        return;
+      }
+      tintUrl = u;
+    }, 60);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  });
+  $effect(() => {
+    const u = tintUrl;
+    return () => {
+      if (u) URL.revokeObjectURL(u);
+    };
+  });
+
+  function fix(w: { fix: "place_again" | "make_room"; bones: string[] }) {
+    if (!model) return;
+    if (w.fix === "make_room") {
+      const next = makeRoom(model, w.bones);
+      if (next !== model) setModel(next);
+      else push("info", `Make room can't help ${w.bones.join(" and ")}: a circle's middle sits on the body's. Move one of them, or place the bone again.`);
+    } else {
+      placing = w.bones[0];
+      selected = w.bones[0];
+      edit("add");
+    }
+  }
   $effect(() => previewLook.set({ ...look }));
   let shown = $state<PreviewData | null>(null);
   let asked = 0;                 // the preview request answered last counts only if nothing changed meanwhile
@@ -143,6 +196,7 @@
       // no storage here: the rig isn't remembered
     }
     folder = at;
+    placing = null;                      // another rig: no bone of the last one is being placed
     rigHistory.clear();                  // another rig: its own undo
     model = o.model;
     saved = JSON.stringify(o.model);
@@ -234,7 +288,10 @@
   }
 
   // a game picture's size, decoded here (the picture itself isn't kept)
-  async function pictureSize(path: string): Promise<[number, number] | null> {
+  // with `withBox`, the part of it that shows after its size ([w, h, x0, y0, x1, y1]): a new rig starts on it (1.3)
+  async function pictureSize(path: string): Promise<[number, number] | null>;
+  async function pictureSize(path: string, withBox: true): Promise<number[] | null>;
+  async function pictureSize(path: string, withBox = false): Promise<number[] | null> {
     const r0 = await api.gamePicture(game, path);
     if (!r0.ok) {
       push("error", r0.error);
@@ -245,7 +302,19 @@
     img.src = u;
     try {
       await img.decode();
-      return [img.naturalWidth, img.naturalHeight];
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (withBox) {
+        const cv = document.createElement("canvas");
+        cv.width = w;
+        cv.height = h;
+        const ctx = cv.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0);
+          const box = visibleBox(ctx.getImageData(0, 0, w, h).data, w, h);
+          if (box) return [w, h, ...box];
+        }
+      }
+      return [w, h];
     } catch {
       push("error", `${path} can't be shown as a picture`);
       return null;
@@ -302,13 +371,13 @@
   }
 
   async function make() {
-    const size = await pictureSize(typed.trim());
+    const size = await pictureSize(typed.trim(), true);
     if (!size) return;
     const r = await api.rigNew(newFolder, { game: typed.trim() }, size);
     if (!r.ok) return push("error", r.error);
     making = false;
     took(r.value, newFolder);
-    push("ok", "Made the rig: one bone at the picture's centre. Add the others, then their reach circles.");
+    push("ok", "Made the rig: one bone on the figure. Add the others by dragging from each joint to the tip of its part.");
   }
 
   async function usePicture(p: Picture) {
@@ -353,6 +422,7 @@
     model = s.model;
     picture = s.picture;
     selected = keptSelection(s.model, selected);   // a bone the undo took away: nothing selected
+    placing = stillPlacing(s.model, placing, tool);
     told();
     if (again) await showPicture();
   }
@@ -365,6 +435,28 @@
   export function redo() {
     const s = rigHistory.redo({ model, picture });
     if (s) restore(s);
+  }
+
+  // the Add drag (1.3): a new bone from the joint to the tip, or the bone being placed again; one undo step
+  function addDragged(from: [number, number], to: [number, number]) {
+    if (!model) return;
+    try {
+      const name = placing ?? nextName();
+      const r = placing ? placeAgain(model, placing, from, to) : addBoneDragged(model, name, from, to);
+      setModel(r.model);
+      selected = name;
+      placing = null;
+      if (r.madeRoom.length) push("info", `Made room: ${r.madeRoom.join(" and ")}'s circle is smaller.`);
+      if ("clicked" in r && r.clicked) push("info", "Drag from the joint to the tip to place it all at once.");
+      // the new bone's Name field gets the cursor, untouched: Ctrl+Z still undoes the add until something is typed
+      setTimeout(() => {
+        if (!nameInput) return;
+        nameInput.defaultValue = nameInput.value;
+        nameInput.focus();
+      }, 0);
+    } catch (e) {
+      push("error", e instanceof Error ? e.message : String(e));
+    }
   }
 
   function nextName(): string {
@@ -422,6 +514,7 @@
     asked++;
     tool = t;
     look.view = "edit";
+    placing = stillPlacing(model, placing, t);   // another tool: the bone isn't being placed any more
   }
 
   function playPause() {
@@ -514,10 +607,13 @@
     {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"], ["mask", "Mask"]] as [id, label] (id)}
       <button class:on={look.view === "edit" && tool === id} onclick={() => edit(id as typeof tool)}>{label}</button>
     {/each}
+    <button class:on={whatMoves} title="Tint the picture by what each bone moves" onclick={() => (whatMoves = !whatMoves)}>What moves</button>
     <span class="sep"></span>
     <button class:on={look.view === "motion"} onclick={() => startPreview("motion")}>Motion</button>
     <button class:on={look.view === "preview"} onclick={() => startPreview()}>Preview</button>
-    {#if playing && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
+    {#if look.view === "edit" && whatMoves && pointSaid}<span class="note">{pointSaid}</span>
+    {:else if look.view === "edit" && tool === "add"}<span class="note">{placing ? `Drag from ${placing}'s joint to the tip of its part.` : "Drag from the joint it bends at to the tip of the part."}</span>
+    {:else if playing && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
   </div>
   <div class="work">
     <div class="left">
@@ -530,7 +626,8 @@
         {:else if playing}
           <p class="loading">Getting the preview…</p>
         {:else}
-          <RigCanvas {model} {url} {selected} {tool} {nextName} onchange={(m) => setModel(m, "canvas")}
+          <RigCanvas {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
+                     tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y))}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
                      onmask={(d) => (maskDraw = d)} />
@@ -567,7 +664,7 @@
     <aside class="side">
     {#if look.view === "motion"}
       <MotionPanel model={model} anim={manim} bone={selected} baked={shownFor === model ? baked : {}} error={motionError}
-                   onchange={(m) => setModel(m, "motion")} onanim={(n) => (look.anim = n)} onbone={(n) => (selected = n)}
+                   onchange={(m) => setModel(m, "motion")} onstep={(m) => setModel(m)} onanim={(n) => (look.anim = n)} onbone={(n) => (selected = n)}
                    onerror={(t) => push("error", t)} />
     {:else if look.view === "preview"}
       <section>
@@ -603,9 +700,9 @@
       <section>
         <h3 class="label">Bones</h3>
         <ul class="tree">
-          {#each model.bones as b (b.name)}
+          {#each model.bones as b, i (b.name)}
             <li><button class:on={b.name === selected} style="padding-left:{8 + depth(b.name) * 14}px"
-                        onclick={() => (selected = b.name)}>{b.name}</button></li>
+                        onclick={() => (selected = b.name)}><span class="swatch" style="background: {boneColour(i)}"></span>{b.name}</button></li>
           {/each}
         </ul>
       </section>
@@ -615,7 +712,7 @@
           <div class="grid">
             <span class="name">Name</span>
             {#if savedNames.includes(sel.name)}<span title="Its name is in the rig's files: scene.json and scripts may name it">{sel.name}</span>{:else}
-              <input value={sel.name} onchange={(e) => { const to = (e.currentTarget as HTMLInputElement).value.trim(); const from = sel.name;
+              <input bind:this={nameInput} value={sel.name} onchange={(e) => { const to = (e.currentTarget as HTMLInputElement).value.trim(); const from = sel.name;
                                                         change(() => renameBone(model!, from, to, savedNames)); if (model!.bones.some((b) => b.name === to)) selected = to; }} />
             {/if}
             <span class="name">Parent</span>
@@ -684,6 +781,17 @@
           <button class="small" onclick={async () => { await loadNames(); typed = ""; choosing = true; }}>Choose…</button>
         {/if}
       </section>
+      {#if warnings.length}
+        <section>
+          <h3 class="label">Check the rig</h3>
+          <ul class="warnings">
+            {#each warnings as w, i (i)}
+              <li>{w.text}
+                <button class="small" onclick={() => fix(w)}>{w.fix === "make_room" ? "Make room" : "Place it again"}</button></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
       {#if errors.length}
         <section>
           <h3 class="label">The kit says</h3>
@@ -911,5 +1019,24 @@
     display: flex;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  .warnings {
+    margin: 0;
+    padding-left: 18px;
+    color: var(--warn);
+  }
+  .warnings li {
+    margin-bottom: 6px;
+  }
+  .warnings button {
+    margin-left: 6px;
   }
 </style>

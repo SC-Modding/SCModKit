@@ -2,8 +2,11 @@
 // have, whole pixels, what a click hits, the picture's fit, and what the canvas says without its picture.
 import { describe, expect, it } from "vitest";
 
-import { addBone, fit, hit, keptSelection, moveBone, nameProblem, pictureNote, removeBone, setCircle, setParent,
-         type RigModel } from "./rig";
+import { readFileSync } from "node:fs";
+import { addBone, addBoneDragged, fit, hit, keptSelection, moveBone, nameProblem, pictureNote, placeAgain, removeBone,
+         setCircle, setParent, stillPlacing, visibleBox, addGesture, type RigModel } from "./rig";
+import { shares } from "./reach";
+import { rigWarnings } from "./rigcheck";
 
 function model(): RigModel {
   return {
@@ -172,5 +175,108 @@ describe("keptSelection", () => {
     expect(keptSelection(m, "bone2")).toBe(null);
     expect(keptSelection(null, name)).toBe(null);
     expect(keptSelection(m, null)).toBe(null);
+  });
+});
+
+// 1.3: adding a bone by dragging from the joint to the tip, and placing a bone again the same way
+describe("addBoneDragged", () => {
+  const body = (): RigModel => ({ size: [1920, 1080], root_floor: null, pin: {}, locked: null,
+    bones: [{ name: "root", parent: null, px: 800, py: 330, used: [] }],
+    skin: [{ bone: "root", x: 800, y: 330, r: 280, s: null }] });
+  const ownAt = (m: RigModel, b: string) => {
+    const c = m.skin.find((s) => s.bone === b)!;
+    return shares(m, m.skin.map((s) => s.bone), c.x, c.y)[b];
+  };
+
+  it("puts the pivot at the joint, the circle along the part, the body as parent, and makes room", () => {
+    const r = addBoneDragged(body(), "arm", [725, 237], [530, 147]);
+    expect(at(r.model, "arm")).toMatchObject({ parent: "root", px: 725, py: 237 });
+    expect(r.model.skin.find((c) => c.bone === "arm")).toEqual({ bone: "arm", x: 628, y: 192, r: 107, s: null });
+    expect(ownAt(r.model, "arm")).toBeGreaterThanOrEqual(0.8);
+    expect(r.madeRoom).toEqual(["root"]);
+  });
+
+  it("gives the second arm the body as parent, never the first arm", () => {
+    const one = addBoneDragged(body(), "arm_l", [725, 237], [530, 147]).model;
+    const two = addBoneDragged(one, "arm_r", [885, 237], [1090, 147]).model;
+    expect(at(two, "arm_r").parent).toBe("root");
+  });
+
+  it("takes a click (under 8 px) as a bone with a 40 px circle at it", () => {
+    const r = addBoneDragged(body(), "dot", [700, 300], [702, 302]);
+    expect(r.model.skin.find((c) => c.bone === "dot")).toEqual({ bone: "dot", x: 700, y: 300, r: 40, s: null });
+  });
+
+  it("keeps a drag that leaves the picture inside it", () => {
+    const r = addBoneDragged(body(), "leg", [700, 900], [-50, 2000]);
+    const b = at(r.model, "leg"), c = r.model.skin.find((s) => s.bone === "leg")!;
+    for (const [x, y] of [[b.px, b.py], [c.x, c.y]]) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(1920);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(1080);
+    }
+  });
+
+  it("changes the new bone and the body's circle in one model: one undo step", () => {
+    const before = body();
+    const r = addBoneDragged(before, "arm", [725, 237], [530, 147]);
+    expect(r.model.bones.length).toBe(before.bones.length + 1);
+    expect(r.model.skin[0].r).toBeLessThan(before.skin[0].r);
+    expect(before.skin[0].r).toBe(280);                    // the model before is left as it was
+  });
+});
+
+describe("placeAgain", () => {
+  const fx = JSON.parse(readFileSync(new URL("./fixtures/rig_models.json", import.meta.url), "utf-8"));
+
+  it("re-places a bone's pivot and circle by the drag, keeping its parent", () => {
+    const m = fx.testing_before as RigModel;
+    const r = placeAgain(m, "bone2", [725, 237], [530, 147]);
+    expect(at(r.model, "bone2")).toMatchObject({ parent: "root", px: 725, py: 237 });
+    expect(r.model.skin.find((c) => c.bone === "bone2")!.r).toBe(107);
+    expect(rigWarnings(r.model).some((w) => w.kind === "tiny" && w.bones[0] === "bone2")).toBe(false);
+  });
+});
+
+describe("visibleBox", () => {
+  it("finds the part of a picture that shows (1.3: a new rig starts on the figure)", () => {
+    const w = 100, h = 50, alpha = new Uint8ClampedArray(w * h * 4);
+    for (let y = 10; y < 20; y++) for (let x = 20; x < 40; x++) alpha[(y * w + x) * 4 + 3] = 255;
+    const box = visibleBox(alpha, w, h, 4)!;
+    expect(box[0]).toBeLessThanOrEqual(20);
+    expect(box[1]).toBeLessThanOrEqual(10);
+    expect(box[2]).toBeGreaterThanOrEqual(39);
+    expect(box[3]).toBeGreaterThanOrEqual(19);
+    expect(box[0]).toBeGreaterThan(20 - 4);
+    expect(box[2]).toBeLessThan(40 + 4);
+  });
+
+  it("is nothing for a picture with nothing showing", () => {
+    expect(visibleBox(new Uint8ClampedArray(10 * 10 * 4), 10, 10)).toBe(null);
+  });
+});
+
+describe("the Add drag's fixes from the review", () => {
+  it("a press on a bone that drags away still adds; a click on one picks it", () => {
+    expect(addGesture([0, 0], [3, 3], "root")).toBe("select");
+    expect(addGesture([0, 0], [60, 0], "root")).toBe("add");
+    expect(addGesture([0, 0], [3, 3], null)).toBe("add");
+  });
+
+  it("says when the drag was only a click (for its hint)", () => {
+    const m: RigModel = { size: [1920, 1080], root_floor: null, pin: {}, locked: null,
+      bones: [{ name: "root", parent: null, px: 800, py: 330, used: [] }],
+      skin: [{ bone: "root", x: 800, y: 330, r: 280, s: null }] };
+    expect(addBoneDragged(m, "a", [700, 300], [702, 301]).clicked).toBe(true);
+    expect(addBoneDragged(m, "b", [700, 300], [600, 300]).clicked).toBe(false);
+  });
+
+  it("lets go of a bone being placed again once the tool, the rig or the bone changes", () => {
+    const m = model();
+    expect(stillPlacing(m, "chest", "add")).toBe("chest");
+    expect(stillPlacing(m, "chest", "move")).toBe(null);
+    expect(stillPlacing(m, "gone", "add")).toBe(null);
+    expect(stillPlacing(null, "chest", "add")).toBe(null);
   });
 });

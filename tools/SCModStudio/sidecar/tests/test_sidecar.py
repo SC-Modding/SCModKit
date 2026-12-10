@@ -570,6 +570,17 @@ class Rigs(unittest.TestCase):
         with open(kitrig_fixture.OUT, encoding="utf-8") as f:
             self.assertEqual(json.loads(json.dumps(kitrig_fixture.fixture())), json.load(f))
 
+    def test_rig_models_fixture_is_current(self):
+        # 1.3: the Rigs page's checks (ui/src/lib/rigcheck.ts) are tested on real rigs: SC Motion's and a newcomer's
+        # (python -I tools/SCModStudio/sidecar/rig_models_fixture.py); without SC Motion's folder there's nothing to
+        # compare with (the committed file still feeds the window's tests)
+        sys.path.insert(0, SIDECAR)
+        import rig_models_fixture
+        if not os.path.isdir(rig_models_fixture.SCMOTION):
+            self.skipTest("no SC Motion folder beside the kit")
+        with open(rig_models_fixture.OUT, encoding="utf-8") as f:
+            self.assertEqual(json.loads(json.dumps(rig_models_fixture.build())), json.load(f))
+
 
 class LongJobs(unittest.TestCase):
     """Progress lines before the answer, and the model downloads (from a server on this PC)."""

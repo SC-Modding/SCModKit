@@ -669,18 +669,27 @@ def preview_rig(folder, model):
 
 def new_rig(folder, picture, size):
     _safe(picture)
-    if not (isinstance(size, list) and len(size) == 2 and all(_num(v) and v > 0 for v in size)):
+    # [width, height], or (1.3) with the picture's visible box after it: [width, height, x0, y0, x1, y1]
+    if not (isinstance(size, list) and len(size) in (2, 6) and all(_num(v) for v in size)
+            and size[0] > 0 and size[1] > 0):
         raise ValueError("the picture's size is [width, height] in pixels")
     w, h = int(round(size[0])), int(round(size[1]))
+    cx, cy, r = w // 2, h // 2, max(w, h)
+    if len(size) == 6:
+        x0, y0, x1, y1 = size[2:]
+        if not (0 <= x0 < x1 <= w and 0 <= y0 < y1 <= h):
+            raise ValueError("the picture's visible box is [x0, y0, x1, y1] inside the picture")
+        # the body bone on the figure, its circle over it (not over the whole canvas, which held every part still)
+        cx, cy, r = int(round((x0 + x1) / 2.0)), int(round((y0 + y1) / 2.0)), int(round(max(x1 - x0, y1 - y0) / 2.0))
     folder = os.path.abspath(folder)
     if os.path.exists(os.path.join(folder, "skeleton.json")):
         raise ValueError("{} has a rig already: open it".format(folder))
     os.makedirs(folder, exist_ok=True)
-    sk = rigfile.skeleton([("root", None, (w / 2.0, h / 2.0))], (w, h), json.loads(json.dumps(STILL)),
+    sk = rigfile.skeleton([("root", None, (float(cx), float(cy)))], (w, h), json.loads(json.dumps(STILL)),
                           made_by="SC Mod Studio")
     sk["bones"][0]["x"], sk["bones"][0]["y"] = _clean(sk["bones"][0]["x"]), _clean(sk["bones"][0]["y"])
     rigfile.write_json(os.path.join(folder, "skeleton.json"), sk)
-    rigfile.write_json(os.path.join(folder, "skin.json"), rigfile.skin((w, h), {"root": [w // 2, h // 2, max(w, h)]}))
+    rigfile.write_json(os.path.join(folder, "skin.json"), rigfile.skin((w, h), {"root": [cx, cy, r]}))
     rigfile.write_json(os.path.join(folder, "studio.json"), {"format": 1, "picture": picture})
 
 

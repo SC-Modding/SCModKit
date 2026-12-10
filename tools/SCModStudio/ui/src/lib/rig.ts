@@ -6,6 +6,8 @@ import type { Skeleton, Skin } from "./kitrig";
 import type { MaskRecipe } from "./masks";
 import { movedBy, renameInMotion, type Motion } from "./motion";
 import type { Shader } from "./skingl";
+import { shares } from "./reach";
+import { makeRoom } from "./rigcheck";
 
 export type Side = "left" | "right" | "top" | "bottom";
 export const SIDES: Side[] = ["left", "right", "top", "bottom"];
@@ -163,6 +165,86 @@ export function setParent(m: RigModel, name: string, parent: string): RigModel {
     throw new Error(`"${name}" can't go under "${parent}": ${moversText(movers)} in its turned frame (${was} degrees, not ${now}).`);
   }
   return { ...m, bones: m.bones.map((b) => (b.name === name ? { ...b, parent } : b)) };
+}
+
+/** The box of a picture's pixels that show (alpha over 8), from its RGBA bytes, sampling every `step` pixels and
+ *  widened by a step so it holds them all; null when nothing shows. A new rig starts on it (1.3). */
+export function visibleBox(rgba: Uint8ClampedArray, w: number, h: number, step = 4): [number, number, number, number] | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      if (rgba[(y * w + x) * 4 + 3] > 8) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return null;
+  return [Math.max(0, x0 - step + 1), Math.max(0, y0 - step + 1), Math.min(w, x1 + step - 1), Math.min(h, y1 + step - 1)];
+}
+
+// ---- placing a bone by a drag from the joint to the tip (1.3) -------------------------------------------------
+const CLICK = 8;          // a press and release closer than this (px) is a click
+const CLICK_R = 40;       // a clicked bone's circle (px)
+const MIN_R = 20;         // a dragged bone's smallest circle (px)
+
+type Point = [number, number];
+
+function inside(m: RigModel, [x, y]: Point): Point {
+  return [Math.min(m.size[0], Math.max(0, x)), Math.min(m.size[1], Math.max(0, y))];
+}
+
+// the pivot at the press, the circle halfway along with half the length as its radius (a click: 40 px at the press)
+function placed(m: RigModel, from: Point, to: Point): { pivot: Point; circle: { x: number; y: number; r: number } } {
+  const a = inside(m, from), b = inside(m, to);
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (len < CLICK) return { pivot: a, circle: { x: a[0], y: a[1], r: CLICK_R } };
+  return { pivot: a, circle: { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, r: Math.max(MIN_R, len / 2) } };
+}
+
+// the circles Make room shrank, by bone
+function shrunk(before: RigModel, after: RigModel): string[] {
+  return after.skin.filter((c) => before.skin.find((o) => o.bone === c.bone && o.r !== c.r)).map((c) => c.bone);
+}
+
+/** A new bone dragged from its joint (`from`) to the tip of its part (`to`): its pivot at the joint, its circle along
+ *  the part, its parent the bone that owns the most at the joint, and room made for it (one model: one undo step). */
+export function addBoneDragged(m: RigModel, name: string, from: Point, to: Point):
+    { model: RigModel; madeRoom: string[]; clicked: boolean } {
+  editable(m);
+  const why = nameProblem(m, name);
+  if (why) throw new Error(why);
+  const { pivot, circle } = placed(m, from, to);
+  const sh = m.skin.length ? shares(m, m.skin.map((c) => c.bone), pivot[0], pivot[1]) : {};
+  const parent = Object.entries(sh).sort((x, y) => y[1] - x[1])[0]?.[0] ?? m.bones[0].name;
+  let next = addBone(m, name, parent, pivot[0], pivot[1]);
+  next = setCircle(next, name, { ...circle, s: null });
+  const roomy = makeRoom(next, [name]);
+  return { model: roomy, madeRoom: shrunk(next, roomy), clicked: Math.hypot(to[0] - from[0], to[1] - from[1]) < CLICK };
+}
+
+/** What an Add press does on release: a click on a bone picks it; anything else (a drag, even from a bone) adds. */
+export function addGesture(from: Point, to: Point, hitBone: string | null): "select" | "add" {
+  return hitBone && Math.hypot(to[0] - from[0], to[1] - from[1]) < CLICK ? "select" : "add";
+}
+
+/** The bone being placed again, while that still makes sense: the Add tool on and the bone in this rig. */
+export function stillPlacing(m: RigModel | null, placing: string | null, tool: string): string | null {
+  return m && placing && tool === "add" && m.bones.some((b) => b.name === placing) ? placing : null;
+}
+
+/** An existing bone placed again by the same drag: its pivot and circle reset, its parent kept, room made. */
+export function placeAgain(m: RigModel, name: string, from: Point, to: Point): { model: RigModel; madeRoom: string[] } {
+  editable(m);
+  bone(m, name);
+  const { pivot, circle } = placed(m, from, to);
+  const old = m.skin.find((c) => c.bone === name);
+  let next: RigModel = { ...m, bones: m.bones.map((b) => (b.name === name ? { ...b, px: px(pivot[0]), py: px(pivot[1]) } : b)) };
+  next = setCircle(next, name, { ...circle, s: old?.s ?? null });
+  const roomy = makeRoom(next, [name]);
+  return { model: roomy, madeRoom: shrunk(next, roomy) };
 }
 
 /** Removes a bone that nothing uses; its children move to its parent, its reach circle goes. */
