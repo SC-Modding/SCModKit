@@ -16,7 +16,7 @@ use studio_core::project::{self, refuse_game, Busy, Project, StudioError, LONG_I
 use studio_core::sidecar::{Sidecar, SidecarCmd};
 use tauri::{Emitter, Manager};
 
-pub const VERSION: &str = "0.8.1";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");    // Cargo.toml's: one place to bump
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
