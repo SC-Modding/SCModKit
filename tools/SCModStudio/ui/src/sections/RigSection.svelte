@@ -19,6 +19,7 @@
   import Curves from "../lib/Curves.svelte";
   import MaskPanel from "../lib/MaskPanel.svelte";
   import { alphaFrom, type MaskDraw } from "../lib/masks";
+  import { mappedBones, mapsJson, mapsNotes, mapsOf } from "../lib/maps";
   import { fromBase64, paintChanges, paintSize, paintStroke, savedAfter, shownPaint, startPaint, stroke, toBase64,
            withoutPaint } from "../lib/paint";
   import { outsideLink } from "../lib/live";
@@ -184,6 +185,25 @@
     }
   }
 
+  // ---- the exact painting at High and up (1.3 D) ---------------------------------------------------------------------
+  // the model as the sidecar takes it: no paintings (big), the bones mapped from them (the "maps" key, the preview's
+  // mapped shaders)
+  function forSidecar(m: RigModel): RigModel {
+    return withoutPaint({ ...m, mapped: mappedBones(m) });
+  }
+
+  // maps.json written from the paintings after a save (or removed with none); the bones that can't have one said;
+  // 1 when it couldn't be written
+  async function saveMaps(at: string, m: RigModel): Promise<number> {
+    for (const line of mapsNotes(m)) push("info", line);
+    const maps = mapsOf(m);
+    const r = maps ? await api.rigMapsWrite(at, mapsJson(maps)) : await api.rigMapsRemove(at);
+    if (r.ok) return 0;
+    push("error", `maps.json couldn't be written: ${r.error}`);
+    savedPaint = {};                  // the paintings count as unsaved, so the rig stays to save and the next save retries
+    return 1;
+  }
+
   // after the sidecar's save: the paintings new or changed written, the ones gone removed (those on disk too, which
   // the window may not remember writing); how many couldn't be
   async function savePaint(at: string, m: RigModel): Promise<number> {
@@ -226,10 +246,10 @@
       tintUrl = null;
       return;
     }
-    const m = model, d = drawn;
+    const m = model, d = drawn, p = paintedNow;
     let gone = false;
     const t = setTimeout(async () => {
-      const u = await tintPicture(m, d);
+      const u = await tintPicture(m, d, 0.25, p);
       if (gone) {
         if (u) URL.revokeObjectURL(u);
         return;
@@ -294,6 +314,12 @@
   const mark = $derived(shown?.deep !== undefined ? deepMark(shown.deep, length) : null);
   const said = $derived(shown ? previewNote(shown, anim) : "");
   const playing = $derived(look.view === "preview" || look.view === "motion");
+
+  // the paintings' numbers for the preview while it plays, and the paintings for What moves at High
+  // (from the model the preview was made for, as its shader is: an undo meanwhile can't put them out of step)
+  const mapsNow = $derived(playing && shownFor ? mapsOf(shownFor) : null);
+  const paintedNow = $derived(tier === "high" && model
+    ? Object.fromEntries(mappedBones(model).map((b) => [b, fromBase64(model!.paint![b])])) : null);
   // the Motion view's animation: the one chosen, if the model has it (a new one before the preview knows it)
   const motionNames = $derived(model?.motion?.animations.map((a) => a.name) ?? []);
   const manim = $derived(look.anim && motionNames.includes(look.anim) ? look.anim
@@ -357,6 +383,7 @@
     if (!again) {
       savedPaint = {};
       loadPaint(at, model);
+      if (o.model.maps_problem) push("info", o.model.maps_problem);       // 1.3 D: a warning, the rig still plays
     }
     picture = o.picture;
     savedPicture = JSON.stringify(o.picture);
@@ -623,23 +650,23 @@
 
   async function save() {
     if (!model) return;
-    const r = await api.rigSave(folder, withoutPaint(model), picture);
+    const r = await api.rigSave(folder, forSidecar(model), picture);
     if (!r.ok) return push("error", r.error);
     errors = r.value;
-    const failed = await savePaint(folder, model);
+    const failed = (await savePaint(folder, model)) + (await saveMaps(folder, model));
     const again = await api.rigOpen(folder);
     if (again.ok) {
       took(again.value, folder, true);
       if (again.value.kit_note) push("info", again.value.kit_note);
     }
-    if (failed) return push("error", `Saved the rig, but ${failed} painting${failed === 1 ? "" : "s"} couldn't be written: still to save.`);
+    if (failed) return push("error", "Saved the rig, but its paintings or maps couldn't all be written: still to save.");
     push(errors.length ? "error" : "ok", errors.length ? `Saved the rig. The kit says: ${errors[0]}` : "Saved the rig");
     if (outsideLink(folder, liveDir)) push("info", "This rig isn't in the linked mod: it doesn't go to the game");
   }
 
   async function check() {
     if (!model) return;
-    const r = await api.rigCheck(folder, withoutPaint(model));
+    const r = await api.rigCheck(folder, forSidecar(model));
     if (!r.ok) return push("error", r.error);
     errors = r.value;
     push(errors.length ? "error" : "ok", errors.length ? `The kit says: ${errors[0]}` : "No mistakes");
@@ -649,7 +676,7 @@
   async function startPreview(view: "preview" | "motion" = "preview") {
     if (!model) return;
     const n = ++asked, m = model, at = folder;
-    const r = await api.rigPreview(at, withoutPaint(m));
+    const r = await api.rigPreview(at, forSidecar(m));
     if (n !== asked || model !== m || folder !== at) return;     // Move chosen, or another rig opened, meanwhile
     if (!r.ok) {
       if (view === "motion" && look.view === "motion" && shown) {
@@ -851,7 +878,7 @@
     <div class="left">
       <div class="canvas">
         {#if playing && shown && !shown.errors.length}
-          <RigPreview preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones}
+          <RigPreview preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow}
                       ontick={(p) => (phase = p)} {posing} {ghosts} pickable={look.view === "motion"}
                       onpick={(n) => (selected = n)} ondrag={poseDragged} />
         {:else if playing && shown}
@@ -860,7 +887,7 @@
           <p class="loading">Getting the preview…</p>
         {:else}
           <RigCanvas {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
-                     tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y))}
+                     tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y, paintedNow))}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
                      onmask={(d) => (maskDraw = d)} brush={tool === "paint" ? { size: brushSize } : null} {onpaint}

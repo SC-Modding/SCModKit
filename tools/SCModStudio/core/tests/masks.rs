@@ -168,3 +168,38 @@ fn paint_write_refusals() {
     assert!(!folder.join("paint").exists() && !in_game.join("paint").exists());
     assert!(rig::paint_remove(&ps, &in_game, "arm").is_err());
 }
+
+// ---- maps.json (1.3 D): the paintings at the grids' points, written by the window's save -----------------------
+#[test]
+fn maps_write_writes_and_removes_maps_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = a_rig(dir.path(), 1366, 768);
+    let text = "{\"format\": 1, \"size\": [1366, 768], \"grids\": {}}\n";
+    rig::maps_write(&[], &folder, text).unwrap();
+    assert_eq!(fs::read_to_string(folder.join("maps.json")).unwrap(), text);
+    rig::maps_remove(&[], &folder).unwrap();
+    assert!(!folder.join("maps.json").exists());
+    rig::maps_remove(&[], &folder).unwrap();                       // nothing there: fine
+}
+
+#[test]
+fn maps_write_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let folder = a_rig(dir.path(), 1366, 768);
+    let in_game = a_rig(&g.folder.join("game"), 1366, 768);
+    let ok = "{\"format\": 1, \"size\": [1366, 768], \"grids\": {}}";
+    let cases: Vec<(PathBuf, &str)> = vec![
+        (in_game.clone(), ok),                                                  // inside a game
+        (dir.path().join("NoRig"), ok),                                         // not a rig folder
+        (folder.clone(), "not json"),
+        (folder.clone(), "{\"format\": 2, \"size\": [1366, 768], \"grids\": {}}"),
+        (folder.clone(), "{\"format\": 1, \"size\": [1920, 1080], \"grids\": {}}"),   // not the skin's size
+    ];
+    for (f, text) in cases {
+        assert!(rig::maps_write(&ps, &f, text).is_err(), "{} {}", f.display(), text);
+    }
+    assert!(!folder.join("maps.json").exists() && !in_game.join("maps.json").exists());
+    assert!(rig::maps_remove(&ps, &in_game).is_err());
+}

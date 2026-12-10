@@ -137,6 +137,48 @@ pub fn paint_remove(profiles: &[Profile], folder: &Path, bone: &str) -> Result<(
     }
 }
 
+/// The rig's maps.json (1.3 D): the window's text, each painted bone's painting at the grids' points. Refused in a
+/// game folder, outside a rig folder, and for text that isn't JSON with `"format": 1` and the skin's `"size"`.
+/// Written aside, then moved into place.
+pub fn maps_write(profiles: &[Profile], folder: &Path, text: &str) -> Result<(), StudioError> {
+    let refused = |m: String| Err(StudioError { message: m });
+    refuse_game(folder, profiles)?;
+    let skin: Value = match std::fs::read(folder.join("skin.json")) {
+        Ok(b) if folder.join("skeleton.json").is_file() => serde_json::from_slice(&b).unwrap_or(Value::Null),
+        _ => return refused(format!("{} isn't a rig folder", folder.display())),
+    };
+    let maps: Value = match serde_json::from_str(text) {
+        Ok(v) => v,
+        Err(_) => return refused("maps.json isn't JSON".to_string()),
+    };
+    if maps["format"].as_i64() != Some(1) {
+        return refused("maps.json isn't {\"format\": 1, ...}".to_string());
+    }
+    let size = |v: &Value| (v[0].as_f64().map(f64::round), v[1].as_f64().map(f64::round));
+    if size(&maps["size"]) != size(&skin["size"]) || size(&skin["size"]).0.is_none() {
+        return refused(format!("maps.json's size isn't the rig's ({} x {})", skin["size"][0], skin["size"][1]));
+    }
+    let path = folder.join("maps.json");
+    let aside = folder.join(".maps.json.writing");
+    std::fs::write(&aside, text.as_bytes())
+        .and_then(|_| std::fs::rename(&aside, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&aside);
+            StudioError { message: format!("{} couldn't be written: {}", path.display(), e) }
+        })
+}
+
+/// The rig's maps.json removed (no painted bone left); none there is fine.
+pub fn maps_remove(profiles: &[Profile], folder: &Path) -> Result<(), StudioError> {
+    refuse_game(folder, profiles)?;
+    let path = folder.join("maps.json");
+    match std::fs::remove_file(&path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound =>
+            Err(StudioError { message: format!("{} couldn't be removed: {}", path.display(), e) }),
+        _ => Ok(()),
+    }
+}
+
 // a bone's name, as the Studio allows them: a to z first, then a to z, 0 to 9 and _
 fn paint_name(bone: &str) -> Result<(), StudioError> {
     let b = bone.as_bytes();

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { Clock } from "./clock";
 import { apply, KitRig, layoutKey, type Pose } from "./kitrig";
+import { parseMaps } from "./maps";
 import { skinUniforms } from "./skingl";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/kitrig.json", import.meta.url), "utf-8"));
@@ -27,10 +28,12 @@ describe("kit rig", () => {
 
   it("at_matches_the_kit", () => {
     const rig = new KitRig(fx.skeleton, fx.skin);
+    rig.setMaps(parseMaps(fx.maps));                                  // 1.3 D: the chest's map, drawn at High
     for (const a of fx.at) {
       const pose = rig.pose(a.t, a.anim, 1, null, false, false);
+      const grid: [number, number] | null = a.tier === "high" ? [65, 37] : null;
       a.points.forEach(([x, y]: number[], i: number) => {
-        const [ox, oy] = rig.at(pose, x, y, fx.drawn[a.tier]);
+        const [ox, oy] = rig.at(pose, x, y, fx.drawn[a.tier], grid);
         expect(Math.abs(ox - a.out[i][0]), `${a.tier} ${x},${y}`).toBeLessThan(1e-9);
         expect(Math.abs(oy - a.out[i][1]), `${a.tier} ${x},${y}`).toBeLessThan(1e-9);
       });
@@ -192,5 +195,18 @@ describe("dabs (1.3 C)", () => {
       expect(layoutKey(fx.drawn[tier], fx.skin.dabs)).toBe(key);
     }
     expect(layoutKey(["a", "b"], {})).toBe("2");
+  });
+});
+
+describe("maps (1.3 D)", () => {
+  it("skin uniforms leave out a mapped bone's circle and dabs", () => {
+    const rig = new KitRig(fx.skeleton, fx.skin);
+    const pose = rig.pose(0.27, "thrust", 1, null, false, false);
+    const chest = fx.drawn.high.indexOf("chest");
+    const u = skinUniforms(rig, fx.drawn.high, pose, [chest]);
+    expect(u[`u_c${chest}`]).toBeUndefined();
+    const others = fx.drawn.high.filter((b: string) => b !== "chest").flatMap((b: string) => fx.skin.dabs[b] ?? []);
+    expect(Object.keys(u).filter((k) => k.startsWith("u_d")).length).toBe(others.length);
+    expect(u[`u_m${chest}`]).toBeDefined();                            // its pose still drawn
   });
 });

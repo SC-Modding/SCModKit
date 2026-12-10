@@ -17,7 +17,7 @@
 
 ## api-section: Motion
 ## api: scmk.motion.rig(skeleton_path, skin_path, mod=None) -> Rig or None
-## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels (a fourth number, the bone's strength, 1 if left out: 40 makes the points near it follow it almost alone, as a head must), the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `dabs` {bone: [[x, y, radius, strength], ...]} for a bone's painting as soft circles added to its pull (SC Mod Studio's Paint makes them; 8 a bone and 32 a skin at most, each bone one with a circle in `skin`),`pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `springs` {bone: {"follow": bone, "k": stiffness, "c": damping, "scale": [x, y], "lag": seconds}} for secondary motion: at Extreme the bone swings live on a damped spring behind the sideways move of the bone it follows (its keys below Extreme; make the keys with the same spring), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
+## A rig (a picture bent by a skeleton, on the graphics card) from two files: `skeleton_path` (Spine-style JSON: `bones` with `name`, `parent`, `x`, `y`, `rotation`; `animations` with `translate` and `rotate` keys, straight or `"curve": "stepped"`) and `skin_path` (`size` [w, h] of the picture, `skin` {bone: [x, y, radius]} in the picture's pixels (a fourth number, the bone's strength, 1 if left out: 40 makes the points near it follow it almost alone, as a head must), the first bone holding what no other reaches, `root_floor` its least pull, 0.02 if left out, `dabs` {bone: [[x, y, radius, strength], ...]} for a bone's painting as soft circles added to its pull (SC Mod Studio's Paint makes them; 8 a bone and 32 a skin at most, each bone one with a circle in `skin`), `maps` (a file name beside the skin: each painted bone's painting at the points of the High, Ultra and Extreme grids, which those tiers draw it by instead of its dabs; SC Mod Studio writes it; a wrong one leaves the dabs, with one line in the log),`pin` {"left"/"right"/"top"/"bottom": pixels} for a picture cut off by the screen's edge (the bending fades out over that many pixels, so the edge never moves), `springs` {bone: {"follow": bone, "k": stiffness, "c": damping, "scale": [x, y], "lag": seconds}} for secondary motion: at Extreme the bone swings live on a damped spring behind the sideways move of the bone it follows (its keys below Extreme; make the keys with the same spring), `detail` [bone, ...] for skin bones a low quality tier may leave out (small moves: their points then follow the bones left), and `deep` if the deepest moment isn't where the skin moves furthest). The skeleton's origin is the picture's centre, y up as in Spine. None, with one line in `mod`'s log (the kit's if no mod), when a file is missing or wrong or the game can't draw shaders: show your old pictures then. Make it at init.
 ## api: Rig.pose(t, anim=None, amount=1.0, samples=240, smooth=None, springs=None) -> dict
 ## Each bone's skin matrix at `t` seconds into `anim` (the first animation if not given), looping, the animation's moves times `amount` (0 none, 1 as made: a force setting): {bone: (a, b, c, d, tx, ty)}, a point (x, y) of the picture goes to (a x + b y + tx, c x + d y + ty), y down. Read from tables of `samples` even steps a stroke, made once (None: from the keys themselves, exact; slower). The last pose is kept, so asking again for the same moment (every layer of one frame) costs nothing: don't change the dict it gives. `smooth`: curves through the keys instead of straight lines; `springs`: the skin's live springs; both as the quality tier says (Extreme) when not given.
 ## api: Rig.pose_mix(parts, amount=1.0, samples=240, smooth=None) -> dict
@@ -35,6 +35,7 @@
 
 init -880 python:
 
+    import base64 as _scmk_rig_base64
     import json as _scmk_rig_json
     import math as _scmk_rig_math
     import types as _scmk_rig_types
@@ -48,6 +49,7 @@ init -880 python:
     SCMK_RIG_MAX_BONES = 24              # bones in a skin: three uniforms each, kept under what small cards allow
     SCMK_RIG_BONE_DABS = 8               # dabs (1.3: a bone's painting as soft circles) a bone may have
     SCMK_RIG_MAX_DABS = 32               # and a skin: one uniform each, 24 x 3 + 32 + 3 under the 128 small cards have
+    SCMK_RIG_MAP_BONES = 16              # bones a maps.json may hold (1.3): four vec4 attributes, under the 8 cards have
     _SCMK_RIG_SHADERS = set()            # shaders registered (one skin shader per bone count and dab layout)
 
     # ---- 2x3 affines (a, b, c, d, tx, ty): x' = a x + b y + tx, y' = c x + d y + ty ----------------------------
@@ -107,17 +109,27 @@ init -880 python:
         return [val(keys[-1], f) for f in fields]
 
     # ---- the shaders -----------------------------------------------------------------------------------------
-    def _scmk_rig_skin_shader(n, layout=None):
+    def _scmk_rig_skin_shader(n, layout=None, mapped=None):
         # the skin's weights for n bones; the same sums as Rig.at. layout: the dabs each bone has (None: none), their
-        # uniforms u_d0, u_d1, ... counted over the bones in order, each added to its bone's pull
+        # uniforms u_d0, u_d1, ... counted over the bones in order, each added to its bone's pull. mapped (1.3): the
+        # bones (their indices) drawn by their painting, its value at each point in the attributes a_m0 to a_m3
+        # (bone q of them at a_m{q // 4}, x y z w), times 20: their circle and dabs aren't used
         layout = tuple(layout or (0,) * n)
+        mapped = tuple(mapped or ())
         var = "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\n"
+        for k in range((len(mapped) + 3) // 4):
+            var += "attribute vec4 a_m{};\n".format(k)
         code = "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\n"
         j = 0
         for i in range(n):
-            var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\nuniform vec4 u_c{0};\n".format(i)
-            code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i)
-            for _ in range(layout[i]):
+            var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\n".format(i)
+            if i in mapped:
+                q = mapped.index(i)
+                code += "w = a_m{}.{} * 20.0;\n".format(q // 4, "xyzw"[q % 4])
+            else:
+                var += "uniform vec4 u_c{0};\n".format(i)
+                code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i)
+            for _ in range(0 if i in mapped else layout[i]):
                 var += "uniform vec4 u_d{0};\n".format(j)
                 code += "d = p - u_d{0}.xy;\nw += exp(-dot(d, d) / (u_d{0}.z * u_d{0}.z)) * u_d{0}.w;\n".format(j)
                 j += 1
@@ -140,14 +152,20 @@ init -880 python:
         t = min(max(d / width, 0.0), 1.0)
         return t * t * (3.0 - 2.0 * t)
 
-    def _scmk_rig_shader_name(layout):
-        # the skin shader's name for n bones (an int) or a dab layout (each bone's dabs): as before when no dabs
+    def _scmk_rig_shader_name(layout, mapped=()):
+        # the skin shader's name for n bones (an int) or a dab layout (each bone's dabs), and the bones drawn by their
+        # painting (1.3): as before when no dabs and none mapped
         layout = (0,) * layout if isinstance(layout, int) else tuple(layout)
         name = "scmk.rig.skin{}".format(len(layout))
-        return name + "_d" + "_".join(str(c) for c in layout) if any(layout) else name
+        if any(layout):
+            name += "_d" + "_".join(str(c) for c in layout)
+        if mapped:
+            name += "_m" + "_".join(str(i) for i in mapped)
+        return name
 
-    def _scmk_rig_shaders(layout):
-        # register what a rig of n skin bones (or that dab layout) needs; False if this Ren'Py can't
+    def _scmk_rig_shaders(layout, mapped=()):
+        # register what a rig of n skin bones (or that dab layout, and those mapped bones) needs; False if this Ren'Py
+        # can't
         if getattr(renpy.config, "gl2", True) is False:
             raise ValueError("the renderer has no shaders (gl2 is off)")
         reg = getattr(renpy, "register_shader", None)
@@ -165,9 +183,9 @@ init -880 python:
                           "gl_Position = vec4(a_position.xy + u_t * k, gl_Position.z, gl_Position.w);\n")
             _SCMK_RIG_SHADERS.add("scmk.rig.slide")
         layout = (0,) * layout if isinstance(layout, int) else tuple(layout)
-        name = _scmk_rig_shader_name(layout)
+        name = _scmk_rig_shader_name(layout, mapped)
         if name not in _SCMK_RIG_SHADERS:
-            var, code = _scmk_rig_skin_shader(len(layout), layout)
+            var, code = _scmk_rig_skin_shader(len(layout), layout, mapped)
             reg(name, variables=var, vertex_50=code)
             _SCMK_RIG_SHADERS.add(name)
         return name
@@ -193,6 +211,8 @@ init -880 python:
 
     # ---- the rig ---------------------------------------------------------------------------------------------
     class SCMKRig(object):
+        maps, maps_file = {}, None               # (1.3) for a rig restored from a save made before maps
+
         def __init__(self, skeleton, skin):
             if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
                     or not skeleton["bones"]:
@@ -300,6 +320,11 @@ init -880 python:
                     self.dabs[bone] = tuple(out)
             if count > SCMK_RIG_MAX_DABS:
                 raise ValueError("the skin has {} dabs, {} at most".format(count, SCMK_RIG_MAX_DABS))
+            # maps (1.3): the file named here holds each painted bone's value at the grids' points (read by the loader:
+            # a wrong one leaves the rig on its dabs)
+            maps_file = skin.get("maps")
+            self.maps_file = maps_file if isinstance(maps_file, str) and maps_file else None
+            self.maps = {}
             self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
             if self.floor <= 0:
                 raise ValueError("root_floor is not above 0")
@@ -551,16 +576,79 @@ init -880 python:
                 skin = self._skins[key] = tuple(skin)
             return skin
 
-        def dab_layout(self, skin):
-            # the dabs each of these skin bones has, in their order: picks the skin shader
-            return tuple(len(self.dabs.get(b[0], ())) for b in skin)
+        def dab_layout(self, skin, mapped=()):
+            # the dabs each of these skin bones has, in their order (none for a bone drawn by its painting, 1.3): picks
+            # the skin shader
+            return tuple(0 if i in mapped else len(self.dabs.get(b[0], ())) for i, b in enumerate(skin))
+
+        # ---- maps (1.3): the painting's value at each point of a grid, from the rig's maps.json ------------------
+        def set_maps(self, data):
+            # the file's maps, checked; "" when fine, else why not (then no maps: the rig draws by its dabs)
+            self.maps = {}
+            try:
+                if not isinstance(data, _SCMK_RIG_DICT) or data.get("format") != 1:
+                    return 'it is not {"format": 1, ...}'
+                size = data.get("size")
+                if not isinstance(size, _SCMK_RIG_LIST) or len(size) != 2 or \
+                        (int(round(_scmk_rig_num(size[0], "size"))), int(round(_scmk_rig_num(size[1], "size")))) != self.size:
+                    return "its size is not the skin's ({} x {})".format(*self.size)
+                grids = data.get("grids")
+                if not isinstance(grids, _SCMK_RIG_DICT):
+                    return 'it has no "grids"'
+                maps, bones = {}, set()
+                drawn = set("{}x{}".format(*row["grid"]) for row in SCMK_TIER_KNOBS.values() if row.get("paint_maps"))
+                for key, by in grids.items():
+                    if key not in drawn:
+                        continue                         # a grid no tier here draws maps on (a later kit's): not read
+                    cols, rows = (int(p) for p in key.split("x"))
+                    if not isinstance(by, _SCMK_RIG_DICT):
+                        return "grid {} is not {{bone: values}}".format(key)
+                    maps[key] = {}
+                    for bone, text in by.items():
+                        if bone not in self.strength:
+                            return "it names {}, which has no circle in the skin".format(bone)
+                        values = _scmk_rig_base64.b64decode(text) if isinstance(text, str) else None
+                        if values is None or len(values) != cols * rows:
+                            return "{}'s values at {} are not {} bytes".format(bone, key, cols * rows)
+                        maps[key][bone] = values
+                        bones.add(bone)
+                if len(bones) > SCMK_RIG_MAP_BONES:
+                    return "it has {} bones, {} at most".format(len(bones), SCMK_RIG_MAP_BONES)
+            except (ValueError, TypeError) as e:
+                return str(e)
+            self.maps = maps
+            return ""
+
+        def map_layout(self, skin, grid):
+            # the skin bones (their indices) drawn by their painting on this grid, the first 16 in skin order
+            by = self.maps.get("{}x{}".format(grid[0], grid[1]), {})
+            return tuple(i for i, b in enumerate(skin) if b[0] in by)[:SCMK_RIG_MAP_BONES]
+
+        def _map_value(self, values, grid, x, y):
+            # a map's pull at (x, y): straight between the grid's points around it
+            cols, rows = grid
+            fx = min(max(x / float(self.size[0]) * (cols - 1), 0.0), cols - 1.0)
+            fy = min(max(y / float(self.size[1]) * (rows - 1), 0.0), rows - 1.0)
+            i, j = min(int(fx), cols - 2), min(int(fy), rows - 2)
+            u, v = fx - i, fy - j
+            a, b = values[j * cols + i], values[j * cols + i + 1]
+            c, d = values[(j + 1) * cols + i], values[(j + 1) * cols + i + 1]
+            return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 255.0 * 20.0
 
         def at(self, pose, x, y):
             ax = ay = tot = 0.0
-            for i, (bone, cx, cy, r) in enumerate(self.drawn_skin()):
-                w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * self.strength[bone]
-                for dx, dy, dr, ds in self.dabs.get(bone, ()):
-                    w += _scmk_rig_math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds
+            skin = self.drawn_skin()
+            row = _scmk_motion_knobs_now()
+            grid = row["grid"]
+            mapped = self.map_layout(skin, grid) if row.get("paint_maps") else ()
+            by = self.maps.get("{}x{}".format(grid[0], grid[1]), {})
+            for i, (bone, cx, cy, r) in enumerate(skin):
+                if i in mapped:
+                    w = self._map_value(by[bone], grid, x, y)
+                else:
+                    w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * self.strength[bone]
+                    for dx, dy, dr, ds in self.dabs.get(bone, ()):
+                        w += _scmk_rig_math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds
                 if i == 0:
                     w = max(w, self.floor)
                 px, py = _scmk_rig_apply(pose[bone], x, y)
@@ -659,6 +747,49 @@ init -880 python:
             return None
         return mesh if hasattr(mesh, "texture_grid_mesh") else None
 
+    def _scmk_rig_map_api():
+        # (1.3) Ren'Py's attribute layout and mesh for a grid whose points carry the maps' values; None if this
+        # Ren'Py's internals differ (the rig then draws by its dabs)
+        try:
+            layout, mesh = renpy.gl2.gl2mesh.AttributeLayout, renpy.gl2.gl2mesh2.Mesh2
+        except Exception:
+            return None
+        if not all(hasattr(mesh, f) for f in ("set_geometry_data", "set_attribute_data", "set_triangle_data")):
+            return None
+        return layout, mesh
+
+    def _scmk_rig_map_mesh(w, h, cols, rows, values):
+        # a cols x rows grid over a w x h picture (point j * cols + i at (i w / (cols - 1), j h / (rows - 1)), as the
+        # Studio's), each point carrying its texture place and the mapped bones' values (bytes, one a point) / 255
+        layout_cls, mesh_cls = _scmk_rig_map_api()
+        layout = layout_cls()
+        layout.add_attribute("a_tex_coord", 2)
+        vecs = (len(values) + 3) // 4
+        for k in range(vecs):
+            layout.add_attribute("a_m{}".format(k), 4)
+        n = cols * rows
+        mesh = mesh_cls(layout, n, (cols - 1) * (rows - 1) * 2)
+        us = [i / float(cols - 1) for i in range(cols)]
+        vs = [j / float(rows - 1) for j in range(rows)]
+        xy = [0.0] * (2 * n)
+        xy[0::2] = [u * w for v in vs for u in us]
+        xy[1::2] = [v * h for v in vs for u in us]
+        stride = 2 + 4 * vecs
+        data = [0.0] * (stride * n)
+        data[0::stride] = [u for v in vs for u in us]
+        data[1::stride] = [v for v in vs for u in us]
+        for q, vals in enumerate(values):
+            data[2 + q::stride] = [b / 255.0 for b in vals]
+        tri = []
+        for j in range(rows - 1):
+            for i in range(cols - 1):
+                a = j * cols + i
+                tri += [a, a + 1, a + cols, a + 1, a + cols + 1, a + cols]
+        mesh.set_geometry_data(xy)
+        mesh.set_attribute_data(data)
+        mesh.set_triangle_data(tri)
+        return mesh
+
     class SCMKRigLayer(renpy.Displayable, NoRollback):
         # one picture bent by a rig's skin: Ren'Py's Model, drawn the same way, but its grid mesh is made once and
         # kept, and a new pose only changes the bones' numbers (Model makes a new mesh each frame). Where Ren'Py's
@@ -668,8 +799,11 @@ init -880 python:
         # mesh). If a save still holds it, its mesh and texture (the graphics card's) stay out and are made again.
         nosave = list(getattr(renpy.Displayable, "nosave", [])) + ["_mesh", "_mesh_key", "_tex"]
 
+        _mapped, _maps_off = (), False          # (1.3) for a layer restored from a save made before maps
+
         def after_setstate(self):
             self._mesh = self._mesh_key = self._tex = None
+            self._tier = None                    # its tier's numbers worked out again (a save from an older kit)
 
         def __init__(self, rig, picture, grid=None, **properties):
             super(SCMKRigLayer, self).__init__(**properties)
@@ -690,11 +824,18 @@ init -880 python:
                 return False
             self._tier = tier
             rig = self.rig
-            self.grid = self._grid_given or _scmk_motion_knobs_now(tier)["grid"]
+            row = _scmk_motion_knobs_now(tier)
+            self.grid = self._grid_given or row["grid"]
             self._skin = rig.drawn_skin(tier)
+            # the bones drawn by their painting (1.3): at a tier that draws maps, on a grid the rig has them for, with
+            # Ren'Py's mesh internals there (the fallback Model can't carry them)
+            maps_here = row.get("paint_maps") and not self._use_model and not self._maps_off and _scmk_rig_map_api()
+            self._mapped = rig.map_layout(self._skin, self.grid) if maps_here else ()
             self.u = {"u_floor": rig.floor, "u_pin": rig.pin, "u_size": (float(rig.size[0]), float(rig.size[1]))}
             j = 0
             for i, (bone, cx, cy, r) in enumerate(self._skin):
+                if i in self._mapped:
+                    continue
                 self.u["u_c{}".format(i)] = (cx, cy, r, rig.strength[bone])
                 for dab in rig.dabs.get(bone, ()):
                     self.u["u_d{}".format(j)] = dab
@@ -707,7 +848,7 @@ init -880 python:
 
         @property
         def shaders(self):
-            return ["renpy.texture", _scmk_rig_shader_name(self.rig.dab_layout(self._skin))]
+            return ["renpy.texture", _scmk_rig_shader_name(self.rig.dab_layout(self._skin, self._mapped), self._mapped)]
 
         def _model(self):
             m = Model(self.rig.size).texture(self.picture).grid_mesh(*self.grid)
@@ -772,11 +913,21 @@ init -880 python:
             cr = renpy.display.im.render_for_texture(self._texture(), w, h, st, at)
             rv = renpy.display.render.Render(w, h)
             rv.blit(cr, (0, 0))
-            key = (w, h) + self.grid
+            key = (w, h) + self.grid + (self._mapped,)
             if self._mesh_key != key:
-                self._mesh = _scmk_rig_mesh_api().texture_grid_mesh(self.grid[0], self.grid[1], 0.0, 0.0, w, h,
-                                                                    0.0, 0.0, 1.0, 1.0)
-                self._mesh_key = key
+                if self._mapped:
+                    try:
+                        by = self.rig.maps["{}x{}".format(*self.grid)]
+                        self._mesh = _scmk_rig_map_mesh(w, h, self.grid[0], self.grid[1],
+                                                        [by[self._skin[i][0]] for i in self._mapped])
+                    except Exception:
+                        # this Ren'Py's mesh calls differ: maps off for this layer, its dabs drawn instead
+                        self._maps_off, self._tier = True, None
+                        self._sync()
+                if not self._mapped:
+                    self._mesh = _scmk_rig_mesh_api().texture_grid_mesh(self.grid[0], self.grid[1], 0.0, 0.0, w, h,
+                                                                        0.0, 0.0, 1.0, 1.0)
+                self._mesh_key = (w, h) + self.grid + (self._mapped,)
                 self.meshes_made += 1
             rv.mesh = self._mesh
             for s in self.shaders:
@@ -796,10 +947,36 @@ init -880 python:
             except ValueError as e:
                 raise ValueError("{} is not valid JSON: {}".format(path, e))
         rig = SCMKRig(texts[0], texts[1])
+        if rig.maps_file:
+            # the painted bones' maps (1.3): anything wrong leaves the rig on its dabs, said in one line
+            folder = skin_path.replace("\\", "/").rpartition("/")[0]
+            path = folder + "/" + rig.maps_file if folder else rig.maps_file
+            if not mod.loadable(path):
+                problem = "it is not there"
+            else:
+                try:
+                    text = mod.read(path).decode("utf-8-sig")
+                except Exception as e:                  # anything at all: the maps go, never the rig
+                    text, problem = None, "it couldn't be read ({})".format(e)
+                if text is not None:
+                    try:
+                        problem = rig.set_maps(_scmk_rig_json.loads(text))
+                    except ValueError as e:
+                        problem = "it is not valid JSON ({})".format(e)
+                    except Exception as e:
+                        problem = "it couldn't be used ({})".format(e)
+            if problem:
+                rig.maps = {}
+                mod.log("{}: {}; the rig draws its painted bones by their dabs".format(path, problem))
         try:
             rig.shader = _scmk_rig_shaders(rig.dab_layout(rig.skin))
             for tier in SCMK_TIERS:              # a smaller skin at a lower tier: its shader made now too
-                _scmk_rig_shaders(rig.dab_layout(rig.drawn_skin(tier)))
+                row = _scmk_motion_knobs_now(tier)
+                drawn = rig.drawn_skin(tier)
+                mapped = rig.map_layout(drawn, row["grid"]) if row.get("paint_maps") and _scmk_rig_map_api() else ()
+                _scmk_rig_shaders(rig.dab_layout(drawn), ())
+                if mapped:
+                    _scmk_rig_shaders(rig.dab_layout(drawn, mapped), mapped)
         except ValueError:
             raise
         except Exception as e:

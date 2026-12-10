@@ -410,7 +410,7 @@ class Preview(Rigs):
         n = len(p["drawn"]["high"])
         self.assertIn("uniform vec4 u_c{};".format(n - 1), p["shaders"][str(n)]["variables"])
         self.assertEqual(p["knobs"]["high"], {"grid": [65, 37], "max_bones": 24, "rate": 0, "samples": 240,
-                                              "smooth_keys": False, "springs": False})
+                                              "smooth_keys": False, "springs": False, "paint_maps": True})
         self.assertEqual(p["knobs"]["extreme"]["springs"], True)
         self.assertGreater(p["deep"], 0)
 
@@ -822,3 +822,106 @@ class Dabs(Rigs):
             note = self.rp.open_rig(folder)["kit_note"]
             self.assertEqual(note == "This rig's paint needs SC Mod Kit 1.3.0: raise the kit in mod.json's needs.",
                              said, need)
+
+
+class Maps(Rigs):
+    # 1.3 D: the painted bones' maps (maps.json, the window writes it), named by skin.json's "maps"
+    def mapped(self, bones=("pelvis",)):
+        folder = self.copy("bandit")
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        model["mapped"] = list(bones)
+        return folder, model
+
+    @staticmethod
+    def maps_text(bones, size=(1920, 1080)):
+        import base64
+        grids = {}
+        for cols, rows in ((65, 37), (97, 55), (129, 73)):
+            grids["{}x{}".format(cols, rows)] = {b: base64.b64encode(bytes(cols * rows)).decode() for b in bones}
+        return json.dumps({"format": 1, "size": list(size), "grids": grids})
+
+    def test_maps_key_round_trip(self):
+        folder, model = self.mapped()
+        self.assertEqual(self.rp.save_rig(folder, model)["errors"], [])
+        skin = json.loads(raw(folder, "skin.json"))
+        self.assertEqual(skin["maps"], "maps.json")
+        keys = list(skin)
+        self.assertEqual(keys[keys.index("skin") + 1], "maps")                     # no dabs: right after "skin"
+        model["mapped"] = []
+        self.rp.save_rig(folder, model)
+        self.assertNotIn("maps", json.loads(raw(folder, "skin.json")))
+
+    def test_maps_after_dabs(self):
+        folder, model = self.mapped()
+        model["dabs"] = {"pelvis": [[1500, 600, 60, 20]]}
+        self.rp.save_rig(folder, model)
+        keys = list(json.loads(raw(folder, "skin.json")))
+        self.assertEqual(keys[keys.index("dabs") + 1], "maps")
+
+    def test_open_lists_mapped_and_problems(self):
+        folder, model = self.mapped()
+        self.rp.save_rig(folder, model)
+        with open(os.path.join(folder, "maps.json"), "w", encoding="utf-8") as f:
+            f.write(self.maps_text(["pelvis"]))
+        o = self.rp.open_rig(folder)
+        self.assertEqual((o["model"]["mapped"], o["model"]["maps_problem"]), (["pelvis"], ""))
+        with open(os.path.join(folder, "maps.json"), "w", encoding="utf-8") as f:
+            f.write(self.maps_text(["pelvis", "nobone"]))
+        o = self.rp.open_rig(folder)
+        self.assertIn("nobone", o["model"]["maps_problem"])
+        self.assertEqual(o["errors"], [])                                         # a warning, never the kit's error
+
+    def test_preview_mapped_layouts(self):
+        folder, model = self.mapped()
+        p = json.loads(json.dumps(self.rp.preview_rig(folder, model)))
+        i = p["drawn"]["high"].index("pelvis")
+        self.assertTrue(p["layouts"]["high"].endswith("|m{}".format(i)))
+        self.assertNotIn("|m", p["layouts"]["light"])
+        self.assertEqual(p["mapped"]["high"], ["pelvis"])
+        self.assertEqual(p["mapped"]["light"], [])
+        self.assertIn("attribute vec4 a_m0;", p["shaders"][p["layouts"]["high"]]["variables"])
+        self.assertTrue(p["knobs"]["high"]["paint_maps"])
+        self.assertFalse(p["knobs"]["medium"]["paint_maps"])
+
+    def test_seventeen_painted(self):
+        # Review Focus 4: 17 named: the first 16 in skin order are mapped
+        folder = self.copy("bandit")
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        names = ["extra{}".format(i) for i in range(17)]
+        model["bones"] += [{"name": n, "parent": "root", "px": 100 + i, "py": 100, "used": []} for i, n in enumerate(names)]
+        detail = [c for c in model["skin"][1:] if c["bone"] in ("belly", "breast_u", "breast_l")]   # its "detail"
+        model["skin"] = model["skin"][:1] + detail + [{"bone": n, "x": 100 + i, "y": 100, "r": 20, "s": None}
+                                                      for i, n in enumerate(names)]
+        model["mapped"] = names
+        p = json.loads(json.dumps(self.rp.preview_rig(folder, model)))
+        self.assertEqual(p["errors"], [])
+        self.assertEqual(p["mapped"]["high"], names[:16])
+
+    def test_export_carries_paintings_and_maps(self):
+        folder, model = self.mapped()
+        self.rp.save_rig(folder, model)
+        with open(os.path.join(folder, "maps.json"), "w", encoding="utf-8") as f:
+            f.write(self.maps_text(["pelvis"]))
+        os.makedirs(os.path.join(folder, "paint"))
+        with open(os.path.join(folder, "paint", "pelvis.png"), "wb") as f:
+            f.write(b"png")
+        to = os.path.join(self.tmp, "out")
+        written = self.rp.export_rig(folder, to)["written"]
+        self.assertIn("maps.json", written)
+        self.assertIn("paint/pelvis.png", written)
+        self.assertEqual(raw(to, os.path.join("paint", "pelvis.png")), b"png")
+
+    def test_export_then_import_keeps_the_paintings(self):
+        # review of 1.3 D, Important 1: a rig exported and imported keeps its exact painting (paint/ comes along)
+        folder, model = self.mapped()
+        self.rp.save_rig(folder, model)
+        with open(os.path.join(folder, "maps.json"), "w", encoding="utf-8") as f:
+            f.write(self.maps_text(["pelvis"]))
+        os.makedirs(os.path.join(folder, "paint"))
+        with open(os.path.join(folder, "paint", "pelvis.png"), "wb") as f:
+            f.write(b"png")
+        out, back = os.path.join(self.tmp, "out"), os.path.join(self.tmp, "back")
+        self.rp.export_rig(folder, out)
+        self.rp.import_rig(out, back)
+        self.assertEqual(raw(back, os.path.join("paint", "pelvis.png")), b"png")
+        self.assertEqual(self.rp.open_rig(back)["model"]["painted"], ["pelvis"])

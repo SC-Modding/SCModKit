@@ -9,11 +9,14 @@
   import { KitRig } from "./kitrig";
   import type { PreviewData } from "./rig";
   import { fitTransform, SkinDrawer, skinUniforms } from "./skingl";
+  import { mapAttributes, type Maps } from "./maps";
   import { isDrag } from "./posing";
 
   let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick, posing = null, ghosts = [], pickable = false,
-        onpick, ondrag }: {
+        onpick, ondrag, maps = null }: {
     preview: PreviewData;
+    /** the paintings at the grids' points (1.3 D: what maps.json holds), from the model being edited */
+    maps?: Maps | null;
     url: string | null;
     note?: string;           // why the picture isn't there (a plain grid bends instead), shown on the canvas
     anim: string;
@@ -94,6 +97,9 @@
   const H = $derived(rig?.size[1] ?? 1);
   const knobs = $derived(preview.knobs?.[tier]);
   const drawn = $derived(preview.drawn?.[tier] ?? []);
+  // the drawn bones drawn by their painting at this tier (1.3 D: the kit's choice, from the preview), their indices
+  const mappedNames = $derived(knobs?.paint_maps ? (preview.mapped?.[tier] ?? []) : []);
+  const mapped = $derived(mappedNames.map((n) => drawn.indexOf(n)).filter((i) => i >= 0));
 
   onMount(() => {
     // a later failure (the graphics card lost the context) is said on the canvas, and the frozen bones go
@@ -131,6 +137,7 @@
     }
     drawer.setShader(sh);
     drawer.setGrid(W, H, knobs.grid[0], knobs.grid[1]);
+    drawer.setMaps(mappedNames.length && maps ? mapAttributes(maps, `${knobs.grid[0]}x${knobs.grid[1]}`, mappedNames) : null);
     message = drawer.error;
   });
 
@@ -171,11 +178,11 @@
       // the rig lines up with itself, so only the part shows doubled; under an opaque picture they'd never show)
       const r = rig, p = posing;
       pose = r.posed(p.bone, p.turn, p.dx, p.dy);
-      drawer.draw(skinUniforms(r, drawn, pose), fit);
-      for (const g of ghosts) drawer.draw(skinUniforms(r, drawn, r.posed(p.bone, g.turn, g.dx, g.dy)), fit, { clear: false, alpha: 0.3 });
+      drawer.draw(skinUniforms(r, drawn, pose, mapped), fit);
+      for (const g of ghosts) drawer.draw(skinUniforms(r, drawn, r.posed(p.bone, g.turn, g.dx, g.dy), mapped), fit, { clear: false, alpha: 0.3 });
     } else {
       pose = rig.pose(t, anim, amount, knobs.samples, knobs.smooth_keys, knobs.springs);
-      drawer.draw(skinUniforms(rig, drawn, pose), fit);
+      drawer.draw(skinUniforms(rig, drawn, pose, mapped), fit);
     }
     if (drawer.error) message = drawer.error;
     pivots = showBones || pickable ? rig.bones.map((name) => {

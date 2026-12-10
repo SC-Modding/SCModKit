@@ -52,10 +52,22 @@ SKIN = {
     "detail": ["tail"],
     "springs": {"tail": {"follow": "hip", "k": 300, "c": 12, "scale": [1, 0.3], "lag": 0.05}},
     "dabs": {"chest": [[420, 180, 60, 20], [380, 230, 40, 6]], "tail": [[270, 400, 30, 5]]},   # 1.3 C
+    "maps": "maps.json",                                                                            # 1.3 D
 }
 
+
+def _maps():
+    # (1.3 D) the chest's painting at the High grid: a slanted ramp, so the bilinear sampling between points shows
+    import base64
+    cols, rows = 65, 37
+    values = bytes(min(255, (i * 5 + j * 3) % 300) for j in range(rows) for i in range(cols))
+    return {"format": 1, "size": [800, 600], "grids": {"65x37": {"chest": base64.b64encode(values).decode("ascii")}}}
+
+
+MAPS = _maps()
+
 TIMES = [0, 0.1, 0.27, 0.55, 0.8, 1.3]
-POINTS = [[400, 300], [10, 10], [790, 590], [500, 350], [280, 390], [420, 180], [380, 230], [270, 400]]
+POINTS = [[400, 300], [10, 10], [790, 590], [500, 350], [280, 390], [420, 180], [380, 230], [270, 400], [433.3, 211.7]]
 
 
 def _pose(p):
@@ -64,6 +76,7 @@ def _pose(p):
 
 def fixture():
     rig = kitmath.Rig(json.loads(json.dumps(SKELETON)), json.loads(json.dumps(SKIN)))
+    assert rig.set_maps(MAPS) == ""
     cases = []
     for anim in ("thrust", "idle"):
         for t in TIMES:
@@ -92,7 +105,7 @@ def fixture():
     return {"skeleton": SKELETON, "skin": SKIN, "deep": rig.deep,
             "drawn": {t: [b[0] for b in rig.drawn_skin(t)] for t in ("light", "high")},
             "cases": cases, "at": at, "springs": springs, "shader3": {"variables": variables, "code": code},
-            "layouts": layouts, "shader_dabs": {"variables": dv, "code": dc}}
+            "layouts": layouts, "shader_dabs": {"variables": dv, "code": dc}, "maps": MAPS}
 
 
 def main():

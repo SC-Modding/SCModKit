@@ -65,6 +65,8 @@ export interface RigModel {
   dabs?: Record<string, Dab[]>;       // skin.json's "dabs" (1.3 C), by bone
   paint?: Record<string, string>;     // each painted bone's painting: its alpha, base64, a quarter of the picture's size
   painted?: string[];                 // the bones with a paint/<bone>.png when the rig opened (the sidecar's list)
+  mapped?: string[];                  // 1.3 D: the bones maps.json maps (the window sets it from the paintings to save)
+  maps_problem?: string;              // 1.3 D: why the kit would leave maps.json (a warning), "" when fine
   root_floor: number | null;
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at
@@ -82,6 +84,7 @@ export interface Knobs {
   samples: number | null;
   smooth_keys: boolean;
   springs: boolean;
+  paint_maps?: boolean;               // 1.3 D: painted bones drawn by their painting (maps.json) at this tier
 }
 
 /** What the kit would play after a save (the sidecar's rig.preview): only errors when the kit refuses the rig. */
@@ -95,7 +98,8 @@ export interface PreviewData {
   knobs?: Record<string, Knobs>;
   drawn?: Record<string, string[]>;
   shaders?: Record<string, Shader>;
-  layouts?: Record<string, string>;   // each tier's shader key (1.3 C): "n", or "n:c0,c1,..." with dabs
+  layouts?: Record<string, string>;   // each tier's shader key (1.3 C): "n", or "n:c0,c1,..." with dabs; "|m i,j" (1.3 D)
+  mapped?: Record<string, string[]>;  // each tier's bones drawn by their painting (1.3 D), in drawn order
 }
 
 export type Hit = { kind: "bone"; name: string } | { kind: "centre"; bone: string } | { kind: "edge"; bone: string };

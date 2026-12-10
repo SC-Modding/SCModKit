@@ -312,18 +312,24 @@ init -880 python:
     # grid, shaft_grid: mesh points across and down; max_bones: skin bones drawn; detail_bones: a skin's "detail"
     # bones drawn; rate: frames a second (0 = every frame the screen draws); samples: a pose table's samples a stroke
     # (None = the keys themselves); smooth_keys: curves through the keys; cum_skinned: layers on the body bent (or
-    # riding a bone); outline: fine outlines drawn; springs: live secondary motion
+    # riding a bone); outline: fine outlines drawn; springs: live secondary motion; paint_maps (1.3): painted bones drawn
+    # by their painting (a rig's maps.json) where the layer's grid has one, by their dabs otherwise
     SCMK_TIER_KNOBS = {
         "light": {"grid": (17, 10), "shaft_grid": (9, 3), "max_bones": 6, "detail_bones": False, "rate": 20,
-                  "samples": 60, "smooth_keys": False, "cum_skinned": False, "outline": False, "springs": False},
+                  "samples": 60, "smooth_keys": False, "cum_skinned": False, "outline": False, "springs": False,
+                  "paint_maps": False},
         "medium": {"grid": (33, 19), "shaft_grid": (17, 5), "max_bones": 9, "detail_bones": True, "rate": 30,
-                   "samples": 120, "smooth_keys": False, "cum_skinned": False, "outline": True, "springs": False},
+                   "samples": 120, "smooth_keys": False, "cum_skinned": False, "outline": True, "springs": False,
+                   "paint_maps": False},
         "high": {"grid": (65, 37), "shaft_grid": (33, 9), "max_bones": 24, "detail_bones": True, "rate": 0,
-                 "samples": 240, "smooth_keys": False, "cum_skinned": True, "outline": True, "springs": False},
+                 "samples": 240, "smooth_keys": False, "cum_skinned": True, "outline": True, "springs": False,
+                 "paint_maps": True},
         "ultra": {"grid": (97, 55), "shaft_grid": (49, 13), "max_bones": 24, "detail_bones": True, "rate": 0,
-                  "samples": None, "smooth_keys": False, "cum_skinned": True, "outline": True, "springs": False},
+                  "samples": None, "smooth_keys": False, "cum_skinned": True, "outline": True, "springs": False,
+                  "paint_maps": True},
         "extreme": {"grid": (129, 73), "shaft_grid": (65, 17), "max_bones": 24, "detail_bones": True, "rate": 0,
-                    "samples": None, "smooth_keys": True, "cum_skinned": True, "outline": True, "springs": True},
+                    "samples": None, "smooth_keys": True, "cum_skinned": True, "outline": True, "springs": True,
+                    "paint_maps": True},
     }
     SCMK_MOTION_AUTO = {"tier": None}       # Auto's pick for this PC (scmk_g_quality "auto"), once it has measured
 

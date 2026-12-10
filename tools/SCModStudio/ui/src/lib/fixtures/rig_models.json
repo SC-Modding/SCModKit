@@ -1188,6 +1188,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [
      "clip.png",
@@ -2692,6 +2694,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [
      "fold_line.png",
@@ -4738,6 +4742,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -5479,6 +5485,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -6307,6 +6315,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [
      "base_a.png",
@@ -8644,6 +8654,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -8950,6 +8962,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -9256,6 +9270,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -9870,6 +9886,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -10803,6 +10821,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [
      "clip_shaft.png",
@@ -11020,6 +11040,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -11332,6 +11354,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -12367,6 +12391,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -15508,6 +15534,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -19267,6 +19295,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [
      "clip_ass.png",
@@ -20751,6 +20781,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -21266,6 +21298,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -23523,6 +23557,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -23711,6 +23747,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -25152,6 +25190,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -26316,6 +26356,8 @@
    },
    "dabs": {},
    "painted": [],
+   "mapped": [],
+   "maps_problem": "",
    "masks": {
     "files": [],
     "recipes": {}
@@ -26699,6 +26741,8 @@
   },
   "dabs": {},
   "painted": [],
+  "mapped": [],
+  "maps_problem": "",
   "masks": {
    "files": [],
    "recipes": {}
@@ -26967,6 +27011,8 @@
   },
   "dabs": {},
   "painted": [],
+  "mapped": [],
+  "maps_problem": "",
   "masks": {
    "files": [],
    "recipes": {}

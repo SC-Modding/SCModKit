@@ -1,6 +1,8 @@
 // What each bone moves, as the kit draws it (1.3): the kit's weights over the Studio's rig model, the bones a quality
 // tier draws (the kit's drawn_skin), and which bones an animation moves. The What moves view, the rig's checks and the
 // Add bone drag read these; kitrig.ts does the same maths for the preview, from the rig's files.
+import { paintPull } from "./maps";
+import { paintSize } from "./paint";
 import type { RigModel } from "./rig";
 
 export type Tier = "light" | "medium" | "high";
@@ -30,13 +32,16 @@ export function drawnSkin(m: RigModel, tier: Tier): string[] {
 
 /** Each drawn bone's share of the picture's point (x, y), summing to 1: exp(-d^2 / r^2) times its strength, the
  *  first bone at least the floor (0.02 when the rig has none). */
-export function shares(m: RigModel, drawn: string[], x: number, y: number): Record<string, number> {
+export function shares(m: RigModel, drawn: string[], x: number, y: number,
+                       painted: Record<string, Uint8Array> | null = null): Record<string, number> {
   const floor = m.root_floor ?? 0.02;
   const at = Object.fromEntries(m.skin.map((c) => [c.bone, c]));
+  const [pw, ph] = paintSize(m.size[0], m.size[1]);
   const raw: [string, number][] = drawn.map((bone, i) => {
     const c = at[bone];
-    let w = c ? Math.exp(-((x - c.x) ** 2 + (y - c.y) ** 2) / (c.r * c.r)) * (c.s ?? 1) : 0;
-    for (const [dx, dy, dr, ds] of m.dabs?.[bone] ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;
+    const own = painted?.[bone];                        // 1.3 D: at High a painted bone's pull is its painting's
+    let w = own ? paintPull(own, pw, ph, x, y) : c ? Math.exp(-((x - c.x) ** 2 + (y - c.y) ** 2) / (c.r * c.r)) * (c.s ?? 1) : 0;
+    if (!own) for (const [dx, dy, dr, ds] of m.dabs?.[bone] ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;
     if (i === 0) w = Math.max(w, floor);
     return [bone, w];
   });
@@ -92,15 +97,18 @@ export function tintAt(sh: Record<string, number>, colours: Record<string, [numb
 }
 
 /** What a spot of the picture follows, in words: "Here: bone2 62%, root 38%" (shares of 1% or more, biggest first). */
-export function pointText(m: RigModel, drawn: string[], x: number, y: number): string {
-  const parts = Object.entries(shares(m, drawn, x, y)).filter(([, w]) => w >= 0.01).sort((a, b) => b[1] - a[1])
+export function pointText(m: RigModel, drawn: string[], x: number, y: number,
+                          painted: Record<string, Uint8Array> | null = null): string {
+  const parts = Object.entries(shares(m, drawn, x, y, painted)).filter(([, w]) => w >= 0.01).sort((a, b) => b[1] - a[1])
     .map(([bone, w]) => `${bone} ${Math.round(w * 100)}%`);
   return "Here: " + parts.join(", ");
 }
 
 /** The What moves pixels (RGBA) at `scale` of the picture's size: what shares and tintAt give for each spot, in one
  *  loop over plain arrays (no object per spot: a picture has 129,600 of them at a quarter size). */
-export function tintPixels(m: RigModel, drawn: string[], scale = 0.25): Uint8ClampedArray {
+export function tintPixels(m: RigModel, drawn: string[], scale = 0.25,
+                           painted: Record<string, Uint8Array> | null = null): Uint8ClampedArray {
+  const [pw, ph] = paintSize(m.size[0], m.size[1]);
   const w = Math.max(1, Math.round(m.size[0] * scale)), h = Math.max(1, Math.round(m.size[1] * scale));
   const at = Object.fromEntries(m.skin.map((c) => [c.bone, c]));
   const index = Object.fromEntries(m.bones.map((b, i) => [b.name, i]));
@@ -121,7 +129,8 @@ export function tintPixels(m: RigModel, drawn: string[], scale = 0.25): Uint8Cla
   });
   // each bone's dabs (1.3 C), flattened: bone i's are dx[d0[i]] up to before d0[i + 1]
   const d0 = new Int32Array(n + 1);
-  const dabs = list.map((bone) => m.dabs?.[bone] ?? []);
+  const dabs = list.map((bone) => (painted?.[bone] ? [] : m.dabs?.[bone] ?? []));
+  const pnt = list.map((bone) => painted?.[bone] ?? null);
   dabs.forEach((ds, i) => (d0[i + 1] = d0[i] + ds.length));
   const dx = new Float64Array(d0[n]), dy = new Float64Array(d0[n]), dk = new Float64Array(d0[n]), dsn = new Float64Array(d0[n]);
   dabs.forEach((ds, i) => ds.forEach(([x, y, r, st], j) => {
@@ -140,7 +149,8 @@ export function tintPixels(m: RigModel, drawn: string[], scale = 0.25): Uint8Cla
       const px = (x + 0.5) / scale;
       let total = 0;
       for (let i = 0; i < n; i++) {
-        let v = Math.exp(-((px - cx[i]) ** 2 + (py - cy[i]) ** 2) * k[i]) * s[i];
+        const own = pnt[i];
+        let v = own ? paintPull(own, pw, ph, px, py) : Math.exp(-((px - cx[i]) ** 2 + (py - cy[i]) ** 2) * k[i]) * s[i];
         for (let j = d0[i]; j < d0[i + 1]; j++) v += Math.exp(-((px - dx[j]) ** 2 + (py - dy[j]) ** 2) * dk[j]) * dsn[j];
         if (i === 0 && first && v < floor) v = floor;
         ws[i] = v;
@@ -166,13 +176,14 @@ export function tintPixels(m: RigModel, drawn: string[], scale = 0.25): Uint8Cla
 }
 
 /** The What moves picture as an object URL (revoke it when it's replaced): it needs a window, a canvas element. */
-export async function tintPicture(m: RigModel, drawn: string[], scale = 0.25): Promise<string | null> {
+export async function tintPicture(m: RigModel, drawn: string[], scale = 0.25,
+                                  painted: Record<string, Uint8Array> | null = null): Promise<string | null> {
   const w = Math.max(1, Math.round(m.size[0] * scale)), h = Math.max(1, Math.round(m.size[1] * scale));
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
-  ctx.putImageData(new ImageData(tintPixels(m, drawn, scale) as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+  ctx.putImageData(new ImageData(tintPixels(m, drawn, scale, painted) as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r));
   return blob ? URL.createObjectURL(blob) : null;
 }

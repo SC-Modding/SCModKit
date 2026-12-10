@@ -284,6 +284,7 @@ class _Rig(object):
                 "pin": {k: v for k, v in pin.items() if k in SIDES and _num(v)}, "locked": self.locked(),
                 "motion": json.loads(json.dumps(self.motion)),
                 "dabs": self._dabs_view(), "painted": self._painted(),
+                "mapped": self._maps_info()[0], "maps_problem": self._maps_info()[1],
                 "masks": {"files": sorted(n for n in os.listdir(self.folder) if n.lower().endswith(".png") and
                                           os.path.isfile(os.path.join(self.folder, n)) and
                                           n != (self.picture() or {}).get("file")),     # the rig's picture isn't one
@@ -297,6 +298,33 @@ class _Rig(object):
         return {b: [[_clean(v) for v in d] for d in ds] for b, ds in dabs.items()
                 if isinstance(ds, list) and all(isinstance(d, list) and len(d) == 4 and all(_num(v) for v in d)
                                                 for d in ds)}
+
+    def _maps_info(self):
+        # (1.3 D) the bones maps.json maps (its 65x37 grid, skin order) and, when the kit would leave it (the rig then
+        # draws by its dabs), why: a warning for the window, never the kit's error
+        if getattr(self, "_maps_cache", None) is not None:
+            return self._maps_cache
+        out = ([], "")
+        name = self.skin.get("maps")
+        if isinstance(name, str) and name:
+            path = os.path.join(self.folder, name)
+            if not os.path.isfile(path):
+                out = ([], "{} is not there: the painted bones are drawn by their dabs".format(name))
+            else:
+                from scrig_core import kitmath
+                try:
+                    rig = kitmath.Rig(self.sk, self.skin)
+                    problem = rig.set_maps(_load(path)[0])
+                except ValueError as e:
+                    problem = str(e) if "maps" in str(e) else ""
+                    rig = None
+                if problem:
+                    out = ([], "{}: {}; the painted bones are drawn by their dabs".format(name, problem))
+                elif rig is not None:
+                    by = rig.maps.get("65x37", {})
+                    out = ([b for b in self.skin.get("skin", {}) if b in by], "")
+        self._maps_cache = out
+        return out
 
     def _painted(self):
         # the bones with a painting (paint/<bone>.png; the window reads and writes them through the core)
@@ -527,6 +555,7 @@ class _Rig(object):
         if not _same_circles(circles, view["skin"]):
             skin["skin"] = sk if list(sk) != list(old) or any(sk[k] is not old[k] for k in sk) else old
         skin = self._build_dabs(model, names, sk, view, skin)
+        skin = self._build_maps(model, view, skin)
         floor = model.get("root_floor")
         if _same_number(floor, view["root_floor"]):
             pass
@@ -549,6 +578,20 @@ class _Rig(object):
             ordered = {k: _clean(pin[k]) for k in (list(oldpin or {}) + list(SIDES)) if k in pin}
             skin = _put_after(skin, "pin", ordered, "root_floor" if "root_floor" in skin else "skin")
         return skin
+
+    def _build_maps(self, model, view, skin):
+        # skin.json's "maps" (1.3 D): "maps.json" while the window maps some bone (it writes the file), after "dabs"
+        mapped = model.get("mapped", view["mapped"])
+        if not isinstance(mapped, list) or not all(isinstance(b, str) for b in mapped):
+            raise ValueError("mapped is a list of bones")
+        if not mapped:
+            if "maps" in skin:
+                skin = dict(skin)
+                skin.pop("maps")
+            return skin
+        if isinstance(skin.get("maps"), str) and skin["maps"]:
+            return skin
+        return _put_after(skin, "maps", "maps.json", "dabs" if "dabs" in skin else "skin")
 
     def _build_dabs(self, model, names, sk, view, skin):
         # the model's dabs (1.3 C) after "skin", the file's text kept when the model didn't change them; none: no key
@@ -721,7 +764,7 @@ def save_rig(folder, model, picture=None):
     return {"errors": _check(sk, skin)}
 
 
-PREVIEW_KNOBS = ("grid", "max_bones", "rate", "samples", "smooth_keys", "springs")
+PREVIEW_KNOBS = ("grid", "max_bones", "rate", "samples", "smooth_keys", "springs", "paint_maps")
 
 
 def preview_rig(folder, model):
@@ -738,21 +781,29 @@ def preview_rig(folder, model):
         return {"errors": [str(e)]}
     anim = r.scene.get("anim")
     drawn = {t: [b[0] for b in rig.drawn_skin(t)] for t in kitmath.SCMK_TIERS}
-    # each tier's skin shader by its layout (1.3 C): "n" without dabs, else "n:c0,c1,..." (each drawn bone's dabs)
-    shaders, layouts = {}, {}
+    # each tier's skin shader by its layout (1.3 C): "n" without dabs, else "n:c0,c1,..." (each drawn bone's dabs);
+    # (1.3 D) "|m i,j" after it for the drawn bones mapped there (the window's painted bones, the first 16)
+    mapped_names = model.get("mapped") if isinstance(model.get("mapped"), list) else []
+    rig.maps = {"{}x{}".format(*kitmath.knobs(t)["grid"]): {b: b"" for b in mapped_names}
+                for t in kitmath.SCMK_TIERS if kitmath.knobs(t).get("paint_maps")}
+    shaders, layouts, mapped = {}, {}, {}
     for t in kitmath.SCMK_TIERS:
-        layout = rig.dab_layout(rig.drawn_skin(t))
+        row, drawn_t = kitmath.knobs(t), rig.drawn_skin(t)
+        idx = rig.map_layout(drawn_t, row["grid"]) if row.get("paint_maps") else ()
+        layout = rig.dab_layout(drawn_t, idx)
         key = str(len(layout)) + (":" + ",".join(str(c) for c in layout) if any(layout) else "")
-        layouts[t] = key
+        if idx:
+            key += "|m" + ",".join(str(i) for i in idx)
+        layouts[t], mapped[t] = key, [drawn_t[i][0] for i in idx]
         if key not in shaders:
-            variables, code = kitmath._scmk_rig_skin_shader(len(layout), layout)
+            variables, code = kitmath._scmk_rig_skin_shader(len(layout), layout, idx)
             shaders[key] = {"variables": variables, "code": code}
     knobs = {t: {k: (list(v) if isinstance(v, tuple) else v) for k, v in kitmath.knobs(t).items() if k in PREVIEW_KNOBS}
              for t in kitmath.SCMK_TIERS}
     return {"errors": [], "skeleton": sk, "skin": skin,
             "anim": anim if isinstance(anim, str) and anim in rig.anims else rig.anim, "deep": rig.deep,
             "tiers": list(kitmath.SCMK_TIERS), "knobs": knobs, "drawn": drawn, "shaders": shaders,
-            "layouts": layouts}
+            "layouts": layouts, "mapped": mapped}
 
 
 def new_rig(folder, picture, size):
@@ -815,6 +866,13 @@ def import_rig(source, folder, picture=None, size=None):
         for n in sorted(os.listdir(source)):
             if os.path.isfile(os.path.join(source, n)):
                 shutil.copyfile(os.path.join(source, n), os.path.join(folder, n))
+        # (1.3 D) the paintings too, so an exported rig comes back with its exact painting
+        paint = os.path.join(source, "paint")
+        if os.path.isdir(paint):
+            for n in sorted(os.listdir(paint)):
+                if n.lower().endswith(".png") and os.path.isfile(os.path.join(paint, n)):
+                    os.makedirs(os.path.join(folder, "paint"), exist_ok=True)
+                    shutil.copyfile(os.path.join(paint, n), os.path.join(folder, "paint", n))
         if picture is not None:
             rigfile.write_json(os.path.join(folder, "studio.json"), {"format": 1, "picture": picture})
         return {"notes": []}
@@ -889,7 +947,15 @@ def export_rig(folder, to):
         if not os.path.isfile(os.path.join(r.folder, f)):
             raise ValueError("{} is named in scene.json but isn't in the rig folder".format(f))
         names.append(f)
+    # (1.3 D) the paintings and their maps: a rig exported and imported keeps its exact painting
+    if os.path.isfile(os.path.join(r.folder, "maps.json")) and "maps.json" not in names:
+        names.append("maps.json")
+    paint = os.path.join(r.folder, "paint")
+    if os.path.isdir(paint):
+        names += ["paint/" + f for f in sorted(os.listdir(paint))
+                  if f.lower().endswith(".png") and os.path.isfile(os.path.join(paint, f))]
     os.makedirs(to, exist_ok=True)
     for n in names:
+        os.makedirs(os.path.dirname(os.path.join(to, n)), exist_ok=True)
         shutil.copyfile(os.path.join(r.folder, n), os.path.join(to, n))
     return {"written": sorted(names)}

@@ -122,6 +122,7 @@ export class KitRig {
   circle: Record<string, [number, number, number]> = {};     // each skin bone's (cx, cy, radius); its order is the
   strength: Record<string, number> = {};                     // drawn list's (JSON keys that look like numbers move)
   dabs: Record<string, [number, number, number, number][]> = {};   // 1.3 C: added to their bone's pull
+  maps: Record<string, Record<string, Uint8Array>> = {};           // 1.3 D: by grid ("65x37"), each bone's bytes
   floor: number;
   pin: [number, number, number, number];
   springs: Record<string, Spring> = {};
@@ -364,12 +365,41 @@ export class KitRig {
 
   /** Where the picture's point (x, y) is in pose, weighted as the graphics card does over the drawn skin bones (the
    *  quality tier's, from rig.preview, in the kit's order: its first holds the rest). */
-  at(pose: Pose, x: number, y: number, drawn: string[]): [number, number] {
+  /** The rig's maps (1.3 D: maps.json's bytes by grid and bone). */
+  setMaps(maps: { grids: Record<string, Record<string, Uint8Array>> } | null): void {
+    this.maps = maps?.grids ?? {};
+  }
+
+  /** The drawn bones (their indices) drawn by their painting on this grid: the first 16 in drawn order. */
+  mapLayout(drawn: string[], grid: [number, number] | null): number[] {
+    const by = grid ? own(this.maps, `${grid[0]}x${grid[1]}`) : undefined;
+    return by ? drawn.map((b, i) => (Object.hasOwn(by, b) ? i : -1)).filter((i) => i >= 0).slice(0, 16) : [];
+  }
+
+  // a map's pull at (x, y): straight between the grid's points around it (the kit's _map_value)
+  private mapValue(values: Uint8Array, grid: [number, number], x: number, y: number): number {
+    const [cols, rows] = grid;
+    const fx = Math.min(Math.max((x / this.size[0]) * (cols - 1), 0), cols - 1);
+    const fy = Math.min(Math.max((y / this.size[1]) * (rows - 1), 0), rows - 1);
+    const i = Math.min(Math.trunc(fx), cols - 2), j = Math.min(Math.trunc(fy), rows - 2);
+    const u = fx - i, v = fy - j;
+    const a = values[j * cols + i], b = values[j * cols + i + 1], c = values[(j + 1) * cols + i], d = values[(j + 1) * cols + i + 1];
+    return (((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 255.0) * 20.0;
+  }
+
+  /** A point moved by the pose; `grid` (1.3 D): the tier's grid where it draws maps (High and up), else null. */
+  at(pose: Pose, x: number, y: number, drawn: string[], grid: [number, number] | null = null): [number, number] {
     let ax = 0.0, ay = 0.0, tot = 0.0;
+    const mapped = this.mapLayout(drawn, grid);
+    const by = grid ? own(this.maps, `${grid[0]}x${grid[1]}`) : undefined;
     drawn.forEach((bone, i) => {
       const [cx, cy, r] = this.circle[bone];
-      let w = Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * this.strength[bone];
-      for (const [dx, dy, dr, ds] of own(this.dabs, bone) ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;
+      let w: number;
+      if (mapped.includes(i)) w = this.mapValue(by![bone], grid!, x, y);
+      else {
+        w = Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * this.strength[bone];
+        for (const [dx, dy, dr, ds] of own(this.dabs, bone) ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;
+      }
       if (i === 0) w = Math.max(w, this.floor);
       const [px, py] = apply(pose[bone], x, y);
       ax += w * px;

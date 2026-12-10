@@ -213,7 +213,8 @@
      5
     ]
    ]
-  }
+  },
+  "maps": "maps.json"
  },
  "deep": 0.4,
  "drawn": {
@@ -4974,6 +4975,10 @@
     [
      270,
      400
+    ],
+    [
+     433.3,
+     211.7
     ]
    ],
    "out": [
@@ -5008,6 +5013,10 @@
     [
      290.25000139047813,
      406.74997728450177
+    ],
+    [
+     453.6866127282429,
+     216.21823075312102
     ]
    ]
   },
@@ -5047,40 +5056,48 @@
     [
      270,
      400
+    ],
+    [
+     433.3,
+     211.7
     ]
    ],
    "out": [
     [
-     420.262472690599,
-     306.49141496096155
+     420.2520714713799,
+     306.70705405314277
     ],
     [
-     30.250000000881343,
-     16.749999985602027
+     30.250000000406366,
+     16.749999993361484
     ],
     [
      790.8203125,
      590.2734375
     ],
     [
-     520.2500945125402,
-     356.7484302908663
+     520.2500131306697,
+     356.7497819196041
     ],
     [
-     295.81010587316155,
-     396.7499858486076
+     298.9169949047454,
+     396.7499957512775
     ],
     [
-     440.49203575029446,
-     182.7959910438001
+     440.5371179542185,
+     182.05950712411317
     ],
     [
-     400.34874775100354,
-     235.136551625035
+     400.3393307958141,
+     235.29041610187798
     ],
     [
-     285.6409766934873,
-     406.7499966726991
+     288.7213501293931,
+     406.74999889645204
+    ],
+    [
+     453.6841565397968,
+     216.25835536370508
     ]
    ]
   }
@@ -7179,5 +7196,17 @@
  "shader_dabs": {
   "variables": "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\nuniform vec4 u_m0;\nuniform vec2 u_t0;\nuniform vec4 u_c0;\nuniform vec4 u_m1;\nuniform vec2 u_t1;\nuniform vec4 u_c1;\nuniform vec4 u_m2;\nuniform vec2 u_t2;\nuniform vec4 u_c2;\nuniform vec4 u_d0;\nuniform vec4 u_d1;\nuniform vec4 u_m3;\nuniform vec2 u_t3;\nuniform vec4 u_c3;\nuniform vec4 u_m4;\nuniform vec2 u_t4;\nuniform vec4 u_c4;\nuniform vec4 u_d2;\n",
   "code": "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\nd = p - u_c0.xy;\nw = exp(-dot(d, d) / (u_c0.z * u_c0.z)) * u_c0.w;\nw = max(w, u_floor);\nacc += w * (mat2(u_m0.xy, u_m0.zw) * p + u_t0);\ntot += w;\nd = p - u_c1.xy;\nw = exp(-dot(d, d) / (u_c1.z * u_c1.z)) * u_c1.w;\nacc += w * (mat2(u_m1.xy, u_m1.zw) * p + u_t1);\ntot += w;\nd = p - u_c2.xy;\nw = exp(-dot(d, d) / (u_c2.z * u_c2.z)) * u_c2.w;\nd = p - u_d0.xy;\nw += exp(-dot(d, d) / (u_d0.z * u_d0.z)) * u_d0.w;\nd = p - u_d1.xy;\nw += exp(-dot(d, d) / (u_d1.z * u_d1.z)) * u_d1.w;\nacc += w * (mat2(u_m2.xy, u_m2.zw) * p + u_t2);\ntot += w;\nd = p - u_c3.xy;\nw = exp(-dot(d, d) / (u_c3.z * u_c3.z)) * u_c3.w;\nacc += w * (mat2(u_m3.xy, u_m3.zw) * p + u_t3);\ntot += w;\nd = p - u_c4.xy;\nw = exp(-dot(d, d) / (u_c4.z * u_c4.z)) * u_c4.w;\nd = p - u_d2.xy;\nw += exp(-dot(d, d) / (u_d2.z * u_d2.z)) * u_d2.w;\nacc += w * (mat2(u_m4.xy, u_m4.zw) * p + u_t4);\ntot += w;\nfloat k = 1.0;\nif (u_pin.x > 0.0) k *= smoothstep(0.0, u_pin.x, p.x);\nif (u_pin.y > 0.0) k *= smoothstep(0.0, u_pin.y, u_size.x - p.x);\nif (u_pin.z > 0.0) k *= smoothstep(0.0, u_pin.z, p.y);\nif (u_pin.w > 0.0) k *= smoothstep(0.0, u_pin.w, u_size.y - p.y);\ngl_Position = vec4(mix(p, acc / tot, k), gl_Position.z, gl_Position.w);\n"
+ },
+ "maps": {
+  "format": 1,
+  "size": [
+   800,
+   600
+  ],
+  "grids": {
+   "65x37": {
+    "chest": "AAUKDxQZHiMoLTI3PEFGS1BVWl9kaW5zeH2Ch4yRlpugpaqvtLm+w8jN0tfc4ebr8PX6////////////AAUKDxQDCA0SFxwhJiswNTo/RElOU1hdYmdscXZ7gIWKj5SZnqOorbK3vMHGy9DV2t/k6e7z+P3///////////8DCA0SFwYLEBUaHyQpLjM4PUJHTFFWW2Blam90eX6DiI2Sl5yhpquwtbq/xMnO09jd4ufs8fb7////////////AQYLEBUaCQ4TGB0iJywxNjtARUpPVFleY2htcnd8gYaLkJWan6SprrO4vcLHzNHW2+Dl6u/0+f7///////////8ECQ4TGB0MERYbICUqLzQ5PkNITVJXXGFma3B1en+EiY6TmJ2ip6yxtrvAxcrP1Nne4+jt8vf8////////////AgcMERYbIA8UGR4jKC0yNzxBRktQVVpfZGluc3h9goeMkZaboKWqr7S5vsPIzdLX3OHm6/D1+v///////////wAFCg8UGR4jEhccISYrMDU6P0RJTlNYXWJnbHF2e4CFio+UmZ6jqK2yt7zBxsvQ1drf5Onu8/j9////////////AwgNEhccISYVGh8kKS4zOD1CR0xRVltgZWpvdHl+g4iNkpecoaarsLW6v8TJztPY3eLn7PH2+////////////wEGCxAVGh8kKRgdIicsMTY7QEVKT1RZXmNobXJ3fIGGi5CVmp+kqa6zuL3Cx8zR1tvg5erv9Pn+////////////BAkOExgdIicsGyAlKi80OT5DSE1SV1xhZmtwdXp/hImOk5idoqessba7wMXKz9TZ3uPo7fL3/P///////////wIHDBEWGyAlKi8eIygtMjc8QUZLUFVaX2RpbnN4fYKHjJGWm6Clqq+0ub7DyM3S19zh5uvw9fr///////////8ABQoPFBkeIygtMiEmKzA1Oj9ESU5TWF1iZ2xxdnuAhYqPlJmeo6itsre8wcbL0NXa3+Tp7vP4/f///////////wMIDRIXHCEmKzA1JCkuMzg9QkdMUVZbYGVqb3R5foOIjZKXnKGmq7C1ur/Eyc7T2N3i5+zx9vv///////////8BBgsQFRofJCkuMzgnLDE2O0BFSk9UWV5jaG1yd3yBhouQlZqfpKmus7i9wsfM0dbb4OXq7/T5/v///////////wQJDhMYHSInLDE2OyovNDk+Q0hNUldcYWZrcHV6f4SJjpOYnaKnrLG2u8DFys/U2d7j6O3y9/z///////////8CBwwRFhsgJSovNDk+LTI3PEFGS1BVWl9kaW5zeH2Ch4yRlpugpaqvtLm+w8jN0tfc4ebr8PX6////////////AAUKDxQZHiMoLTI3PEEwNTo/RElOU1hdYmdscXZ7gIWKj5SZnqOorbK3vMHGy9DV2t/k6e7z+P3///////////8DCA0SFxwhJiswNTo/RDM4PUJHTFFWW2Blam90eX6DiI2Sl5yhpquwtbq/xMnO09jd4ufs8fb7////////////AQYLEBUaHyQpLjM4PUJHNjtARUpPVFleY2htcnd8gYaLkJWan6SprrO4vcLHzNHW2+Dl6u/0+f7///////////8ECQ4TGB0iJywxNjtARUo5PkNITVJXXGFma3B1en+EiY6TmJ2ip6yxtrvAxcrP1Nne4+jt8vf8////////////AgcMERYbICUqLzQ5PkNITTxBRktQVVpfZGluc3h9goeMkZaboKWqr7S5vsPIzdLX3OHm6/D1+v///////////wAFCg8UGR4jKC0yNzxBRktQP0RJTlNYXWJnbHF2e4CFio+UmZ6jqK2yt7zBxsvQ1drf5Onu8/j9////////////AwgNEhccISYrMDU6P0RJTlNCR0xRVltgZWpvdHl+g4iNkpecoaarsLW6v8TJztPY3eLn7PH2+////////////wEGCxAVGh8kKS4zOD1CR0xRVkVKT1RZXmNobXJ3fIGGi5CVmp+kqa6zuL3Cx8zR1tvg5erv9Pn+////////////BAkOExgdIicsMTY7QEVKT1RZSE1SV1xhZmtwdXp/hImOk5idoqessba7wMXKz9TZ3uPo7fL3/P///////////wIHDBEWGyAlKi80OT5DSE1SV1xLUFVaX2RpbnN4fYKHjJGWm6Clqq+0ub7DyM3S19zh5uvw9fr///////////8ABQoPFBkeIygtMjc8QUZLUFVaX05TWF1iZ2xxdnuAhYqPlJmeo6itsre8wcbL0NXa3+Tp7vP4/f///////////wMIDRIXHCEmKzA1Oj9ESU5TWF1iUVZbYGVqb3R5foOIjZKXnKGmq7C1ur/Eyc7T2N3i5+zx9vv///////////8BBgsQFRofJCkuMzg9QkdMUVZbYGVUWV5jaG1yd3yBhouQlZqfpKmus7i9wsfM0dbb4OXq7/T5/v///////////wQJDhMYHSInLDE2O0BFSk9UWV5jaFdcYWZrcHV6f4SJjpOYnaKnrLG2u8DFys/U2d7j6O3y9/z///////////8CBwwRFhsgJSovNDk+Q0hNUldcYWZrWl9kaW5zeH2Ch4yRlpugpaqvtLm+w8jN0tfc4ebr8PX6////////////AAUKDxQZHiMoLTI3PEFGS1BVWl9kaW5dYmdscXZ7gIWKj5SZnqOorbK3vMHGy9DV2t/k6e7z+P3///////////8DCA0SFxwhJiswNTo/RElOU1hdYmdscWBlam90eX6DiI2Sl5yhpquwtbq/xMnO09jd4ufs8fb7////////////AQYLEBUaHyQpLjM4PUJHTFFWW2Blam90Y2htcnd8gYaLkJWan6SprrO4vcLHzNHW2+Dl6u/0+f7///////////8ECQ4TGB0iJywxNjtARUpPVFleY2htcndma3B1en+EiY6TmJ2ip6yxtrvAxcrP1Nne4+jt8vf8////////////AgcMERYbICUqLzQ5PkNITVJXXGFma3B1emluc3h9goeMkZaboKWqr7S5vsPIzdLX3OHm6/D1+v///////////wAFCg8UGR4jKC0yNzxBRktQVVpfZGluc3h9bHF2e4CFio+UmZ6jqK2yt7zBxsvQ1drf5Onu8/j9////////////AwgNEhccISYrMDU6P0RJTlNYXWJnbHF2e4A="
+   }
+  }
  }
 }

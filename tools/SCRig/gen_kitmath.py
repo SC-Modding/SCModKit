@@ -19,7 +19,8 @@ OUT = os.path.join(HERE, "scrig_core", "kitmath.py")
 RIG_FILE, MOTION_FILE = "scmk_67_rig.rpy", "scmk_66_motion.rpy"
 RIG_NAMES = ["_SCMK_RIG_LIST", "SCMK_RIG_MAX_BONES", "_scmk_rig_mul", "_scmk_rig_inv", "_scmk_rig_local",
              "_scmk_rig_apply", "_scmk_rig_sample", "_scmk_rig_skin_shader", "_scmk_rig_smooth", "_scmk_rig_call",
-             "_scmk_rig_num", "SCMK_RIG_BONE_DABS", "SCMK_RIG_MAX_DABS", "_scmk_rig_shader_name",
+             "_scmk_rig_num", "SCMK_RIG_BONE_DABS", "SCMK_RIG_MAX_DABS", "SCMK_RIG_MAP_BONES",
+             "_scmk_rig_shader_name",
              "SCMKRig"]
 MOTION_NAMES = ["SCMK_TIERS", "SCMK_TIER_KNOBS"]
 DRAWING = {"skinned", "matrix", "rigid", "displayable"}        # SCMKRig's methods that make Ren'Py displayables

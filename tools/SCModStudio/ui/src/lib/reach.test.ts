@@ -152,3 +152,23 @@ describe("tintPixels with dabs (1.3 C review)", () => {
     }
   });
 });
+
+describe("What moves at High (1.3 D)", () => {
+  it("takes a painted bone's pull from its painting, in shares and the tint alike", () => {
+    const m: RigModel = { ...model([["root", 0, 0, 1000], ["arm", 70, 10, 5, 0.001]], 0.03), dabs: { arm: [[70, 10, 5, 20]] } };
+    m.size = [80, 40];
+    const a = new Uint8Array(20 * 10);
+    for (let j = 0; j < 10; j++) for (let i = 0; i < 10; i++) a[j * 20 + i] = 255;   // the left half painted
+    const painted = { arm: a };
+    const drawn = ["root", "arm"];
+    expect(shares(m, drawn, 10, 20, painted).arm).toBeGreaterThan(0.9);
+    expect(shares(m, drawn, 70, 10, painted).arm).toBeLessThan(0.05);       // its dabs not used at High
+    const px = tintPixels(m, drawn, 0.5, painted);
+    const colours = Object.fromEntries(m.bones.map((b, i) => [b.name, rgb(boneColour(i))]));
+    for (const [x, y] of [[5, 10], [35, 5], [20, 19]]) {
+      const want = tintAt(shares(m, drawn, (x + 0.5) / 0.5, (y + 0.5) / 0.5, painted), colours);
+      const o = (y * 40 + x) * 4;
+      for (let k = 0; k < 4; k++) expect(px[o + k], `${x},${y}`).toBeCloseTo(Math.round(want[k]), 0);
+    }
+  });
+});

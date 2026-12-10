@@ -522,6 +522,22 @@ pub fn rig_paint_remove(studio: tauri::State<Studio>, folder: PathBuf, bone: Str
     rig::paint_remove(&profiles, &folder, &bone)
 }
 
+/// The rig's maps.json (1.3 D), the window's text: the paintings at the High, Ultra and Extreme grids' points.
+#[tauri::command(async)]
+pub fn rig_maps_write(studio: tauri::State<Studio>, folder: PathBuf, text: String) -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::maps_write(&profiles, &folder, &text)
+}
+
+/// The rig's maps.json removed (no painted bone left).
+#[tauri::command(async)]
+pub fn rig_maps_remove(studio: tauri::State<Studio>, folder: PathBuf) -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::maps_remove(&profiles, &folder)
+}
+
 /// The rig's kit files exported into an empty folder: the names written.
 #[tauri::command(async)]
 pub fn rig_export(studio: tauri::State<Studio>, folder: PathBuf, to: PathBuf) -> Result<Vec<String>, StudioError> {

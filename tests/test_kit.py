@@ -5846,10 +5846,35 @@ class FakeRender(object):
         pass
 
 
+class FakeAttributeLayout(object):
+    """Ren'Py's AttributeLayout (renpy.gl2.gl2mesh), as part 1.3 D uses it: names and sizes in order."""
+
+    def __init__(self):
+        self.attributes = []
+
+    def add_attribute(self, name, length):
+        self.attributes.append((name, length))
+
+
 class FakeMesh2(object):
+    """Ren'Py's Mesh2: its grid mesh maker, and (1.3 D) a mesh made with an attribute layout, its data kept."""
+
+    def __init__(self, layout=None, points=0, triangles=0):
+        self.layout, self.points, self.triangles = layout, points, triangles
+        self.geometry = self.attributes = self.triangle_data = None
+
     @staticmethod
     def texture_grid_mesh(*args):
         return ("grid mesh",) + args
+
+    def set_geometry_data(self, data):
+        self.geometry = list(data)
+
+    def set_attribute_data(self, data):
+        self.attributes = list(data)
+
+    def set_triangle_data(self, data):
+        self.triangle_data = list(data)
 
 
 def spike_spring(lagged, stroke=0.8, k=180.0, c=11.0):
@@ -6325,7 +6350,8 @@ class Rig(unittest.TestCase):
         renpy.display.im.unoptimized_texture = lambda d: d
         renpy.display.im.render_for_texture = lambda d, w, h, st, at: ("texture", d)
         # the mesh Ren'Py's Model makes; mesh_api=False: a Ren'Py whose internals differ
-        renpy.gl2 = types.SimpleNamespace(gl2mesh2=types.SimpleNamespace(Mesh2=FakeMesh2 if mesh_api else object))
+        renpy.gl2 = types.SimpleNamespace(gl2mesh2=types.SimpleNamespace(Mesh2=FakeMesh2 if mesh_api else object),
+                                          gl2mesh=types.SimpleNamespace(AttributeLayout=FakeAttributeLayout))
         k["Fixed"] = lambda *children, **kw: types.SimpleNamespace(children=children, **kw)
         # as in the game's store: list and dict are Ren'Py's revertable kinds, and JSON gives the plain ones
 
@@ -6649,6 +6675,144 @@ class Rig(unittest.TestCase):
                      {"hand": [[1, 1, 0, 1]]}, {"hand": [[1, 1, 5, -1]]}, {"hand": [[1, 1, 5]]},
                      {"hand": [[1, 1, 5, "x"]]}, {"hand": [1, 1, 5, 1]}, {"hand": "x"}, [["hand", 1]]):
             self.assertIsNone(self.rig(skin=dict(self.SKIN, dabs=dabs))[1], dabs)
+
+    # ---- maps (1.3 D): the exact painting at High and up, sampled at the grid's points into maps.json --------------
+    @staticmethod
+    def maps(bones, grid=(65, 37), left=True, size=(400, 200)):
+        # each bone full (255) on the grid's left half (or everywhere but there), 0 elsewhere
+        import base64
+        cols, rows = grid
+        def one():
+            return bytes((255 if (i / float(cols - 1) < 0.5) == left else 0) for j in range(rows) for i in range(cols))
+        return {"format": 1, "size": list(size),
+                "grids": {"{}x{}".format(*grid): {b: base64.b64encode(one()).decode("ascii") for b in bones}}}
+
+    def mapped_rig(self, data, quality="high", **kw):
+        raw = {"rig/maps.json": (data if isinstance(data, bytes) else json.dumps(data).encode("utf-8"))}
+        k, motion = self.kit(skin=dict(self.SKIN, maps="maps.json"), raw=raw, **kw)
+        k["persistent"].scmk_g_quality = quality
+        logged = []
+        me = k["scmk"].me
+        me.log = logged.append
+        return k, motion.rig("rig/skeleton.json", "rig/skin.json"), logged
+
+    def test_maps_pull_at_high(self):
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]))
+        self.assertEqual(logged, [])
+        pose = rig.pose(1)
+        self.assertPoint(rig.at(pose, 100, 100), self.apply(pose["hand"], 100, 100), delta=0.5)    # the left half
+        self.assertPoint(rig.at(pose, 300, 100), self.apply(pose["root"], 300, 100), delta=0.5)    # not painted
+        k["persistent"].scmk_g_quality = "light"                                                     # dabs: as before
+        self.assertPoint(rig.at(pose, 100, 100), self.apply(pose["root"], 100, 100), delta=0.5)
+
+    def test_maps_mesh_and_shader(self):
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]))
+        layer = rig.skinned("body.png", rig.pose(1))
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin2_m1")
+        self.assertIn("scmk.rig.skin2_m1", dict(self.registered))
+        self.assertNotIn("u_c1", layer.u)
+        mesh = layer.render(400, 200, 0, 0).mesh
+        self.assertIsInstance(mesh, FakeMesh2)
+        self.assertEqual(mesh.layout.attributes, [("a_tex_coord", 2), ("a_m0", 4)])
+        self.assertEqual(mesh.points, 65 * 37)
+        self.assertEqual(len(mesh.attributes), 65 * 37 * 6)
+        self.assertEqual(mesh.attributes[:6], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])          # point 0: u, v, the hand's 255
+        last = mesh.attributes[-6:]
+        self.assertEqual(last, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+        self.assertEqual(mesh.geometry[-2:], [400.0, 200.0])
+        self.assertEqual(len(mesh.triangle_data), 64 * 36 * 6)
+
+    def test_maps_problems_leave_dabs(self):
+        import base64
+        good = self.maps(["hand"])
+        short = json.loads(json.dumps(good))
+        short["grids"]["65x37"]["hand"] = base64.b64encode(b"x" * 10).decode("ascii")
+        stranger = json.loads(json.dumps(good))
+        stranger["grids"]["65x37"]["arm"] = good["grids"]["65x37"]["hand"]        # arm has no circle in "skin"
+        many = self.maps(["hand"])
+        many["grids"]["65x37"].update({"b{}".format(i): good["grids"]["65x37"]["hand"] for i in range(16)})
+        sized = self.maps(["hand"], size=(800, 200))
+        for bad in (short, stranger, many, sized, b"not json"):
+            k, rig, logged = self.mapped_rig(bad)
+            self.assertIsNotNone(rig, bad if isinstance(bad, bytes) else "")
+            self.assertEqual(rig.maps, {})
+            self.assertEqual(len(logged), 1)
+            self.assertIn("maps.json", logged[0])
+            self.assertEqual(rig.skinned("body.png", rig.pose(1)).shaders[-1], "scmk.rig.skin2")
+
+    def test_maps_unknown_grid_ignored(self):
+        data = self.maps(["hand"])
+        data["grids"]["5x5"] = {"hand": "AAAA"}
+        k, rig, logged = self.mapped_rig(data)
+        self.assertEqual(logged, [])
+        self.assertEqual(sorted(rig.maps), ["65x37"])                                # not drawn here: not read
+        k["persistent"].scmk_g_quality = "ultra"                                    # 97x55 not in the file: dabs
+        self.assertEqual(rig.skinned("body.png", rig.pose(1)).shaders[-1], "scmk.rig.skin2")
+
+    def test_maps_grid_of_its_own(self):
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]))
+        layer = k["SCMKRigLayer"](rig, "body.png", (33, 9))
+        layer.set_pose(rig.pose(1))
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin2")
+        self.assertEqual(layer.render(400, 200, 0, 0).mesh[0], "grid mesh")
+
+    def test_maps_follow_the_tier(self):
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]))
+        layer = rig.skinned("body.png", rig.pose(1))
+        kinds = []
+        for q in ("high", "light", "high"):
+            k["persistent"].scmk_g_quality = q
+            layer.set_pose(rig.pose(1))
+            mesh = layer.render(400, 200, 0, 0).mesh
+            kinds.append((layer.shaders[-1], "maps" if isinstance(mesh, FakeMesh2) else mesh[0]))
+        self.assertEqual(kinds, [("scmk.rig.skin2_m1", "maps"), ("scmk.rig.skin2", "grid mesh"),
+                                 ("scmk.rig.skin2_m1", "maps")])
+
+    def test_maps_without_the_mesh_api_use_dabs(self):
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]), mesh_api=False)
+        self.assertEqual(rig.skinned("body.png", rig.pose(1)).shaders[-1], "scmk.rig.skin2")
+
+    def test_maps_any_failure_leaves_dabs(self):
+        # review of 1.3 D: anything in maps.json (here a size of Infinity, an OverflowError) costs the maps, not the rig
+        bad = self.maps(["hand"])
+        bad["size"] = [float("inf"), 200]
+        k, rig, logged = self.mapped_rig(bad)
+        self.assertIsNotNone(rig)
+        self.assertEqual(rig.maps, {})
+        self.assertEqual(len(logged), 1)
+
+    def test_maps_old_save_layer(self):
+        # review of 1.3 D: a layer (and rig) restored from a save made before 1.3 D has no _mapped or maps: it draws
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]))
+        layer = rig.skinned("body.png", rig.pose(1))
+        del layer.__dict__["_mapped"]
+        for name in ("maps", "maps_file"):
+            del rig.__dict__[name]
+        layer.after_setstate()
+        layer.set_pose(rig.pose(1))
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin2")
+        self.assertEqual(layer.render(400, 200, 0, 0).mesh[0], "grid mesh")
+
+    def test_maps_mesh_calls_that_differ_leave_dabs(self):
+        # review of 1.3 D: a Ren'Py whose Mesh2 takes other arguments: the layer draws by dabs, no error screen
+        class OtherMesh2(FakeMesh2):
+            def __init__(self, *a):
+                raise TypeError("Mesh2() takes other arguments here")
+        k, rig, logged = self.mapped_rig(self.maps(["hand"]))
+        k["renpy"].gl2.gl2mesh2.Mesh2 = OtherMesh2
+        layer = rig.skinned("body.png", rig.pose(1))
+        mesh = layer.render(400, 200, 0, 0).mesh
+        self.assertEqual(mesh[0], "grid mesh")
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin2")
+
+    def test_maps_mesh_time(self):
+        # 16 mapped bones at Extreme (129 x 73): the mesh's numbers made in under 50 ms
+        import time
+        k, rig, logged = self.mapped_rig(self.maps(["hand"], grid=(129, 73)), quality="extreme")
+        values = [b"\x80" * (129 * 73)] * 16
+        t = time.perf_counter()
+        k["_scmk_rig_map_mesh"](400, 200, 129, 73, values)
+        self.assertLess(time.perf_counter() - t, 0.05)
 
     def test_bones_capped_by_the_tier(self):
         # more skin bones than the tier allows: the detail bones go first, then the last ones; the root stays
@@ -7670,6 +7834,12 @@ class RigScene(unittest.TestCase):
                               "img/x/his.webp", "img/x/clip.webp", "rig/fold.png", "img/x/static.webp",
                               "img/x/f00.webp", "img/x/f02.webp", "img/x/big.webp"}, s.read_files())
         self.assertTrue(all(p == p.lower() for p in s.read_files()))
+
+    def test_read_files_lists_the_maps(self):
+        # 1.3 D: a skin naming a maps.json: the scene reads it too (a mod's packing and checks must carry it)
+        k, m, s = self.load_scene(skin=dict(self.SKIN, maps="maps.json"),
+                                  extra={"rig/maps.json": b'{"format": 1, "size": [400, 200], "grids": {}}'})
+        self.assertIn("rig/maps.json", s.read_files())
 
     def test_layer_polls_while_ready(self):
         # 0.9.17's review, minor: a layer drawn while the scene's phase is off asked for no redraw and stayed the game's

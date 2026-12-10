@@ -45,14 +45,16 @@ export function gridMesh(w: number, h: number, cols: number, rows: number): { po
 
 /** The skin shader's uniforms for a pose, as SCMKRigLayer writes them: the floor, the pinned edges, the size, and per
  *  drawn bone (in the drawn list's order, the kit's) its circle and strength, its matrix as (a, c, b, d) and its move. */
-export function skinUniforms(rig: KitRig, drawn: string[], pose: Pose): Record<string, number[]> {
+export function skinUniforms(rig: KitRig, drawn: string[], pose: Pose, mapped: number[] = []): Record<string, number[]> {
   const u: Record<string, number[]> = { u_floor: [rig.floor], u_pin: [...rig.pin], u_size: [rig.size[0], rig.size[1]] };
   let j = 0;
   drawn.forEach((bone, i) => {
-    for (const d of rig.dabs[bone] ?? []) u[`u_d${j++}`] = [...d];        // 1.3 C: its dabs, counted over the bones
-    const [cx, cy, r] = rig.circle[bone];
     const [a, b, c, d, tx, ty] = pose[bone];
-    u[`u_c${i}`] = [cx, cy, r, rig.strength[bone]];
+    if (!mapped.includes(i)) {                                             // 1.3 D: a mapped bone's pull is its map
+      for (const dab of rig.dabs[bone] ?? []) u[`u_d${j++}`] = [...dab];   // 1.3 C: its dabs, counted over the bones
+      const [cx, cy, r] = rig.circle[bone];
+      u[`u_c${i}`] = [cx, cy, r, rig.strength[bone]];
+    }
     u[`u_m${i}`] = [a, c, b, d];
     u[`u_t${i}`] = [tx, ty];
   });
@@ -107,6 +109,8 @@ export class SkinDrawer {
   private index: WebGLBuffer | null = null;
   private count = 0;
   private tex: WebGLTexture | null = null;
+  private maps: WebGLBuffer[] = [];          // 1.3 D: a_m0 to a_m3, the mapped bones' values at each point
+  private enabled: number[] = [];            // the attribute arrays the last draw turned on
   private readonly lost = (e: Event) => {
     e.preventDefault();
     this.fail(LOST);
@@ -184,6 +188,19 @@ export class SkinDrawer {
     this.count = m.index.length;
   }
 
+  /** The mapped bones' values (1.3 D, mapAttributes: one vec4 buffer per a_m{k}, a point each), or null for none. */
+  setMaps(bufs: Float32Array[] | null): void {
+    const gl = this.gl;
+    if (!gl) return;
+    for (const b of this.maps) gl.deleteBuffer(b);
+    this.maps = (bufs ?? []).map((data) => {
+      const b = gl.createBuffer()!;
+      gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      return b;
+    });
+  }
+
   /** The picture (stretched over the rig's size, as the kit does), or null for a plain grid. */
   setPicture(source: TexImageSource | null, w: number, h: number): void {
     const gl = this.gl;
@@ -212,15 +229,19 @@ export class SkinDrawer {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.prog);
-    const attr = (name: string, buf: WebGLBuffer | null) => {
+    for (const at of this.enabled) gl.disableVertexAttribArray(at);     // another shader's arrays left on: off
+    this.enabled = [];
+    const attr = (name: string, buf: WebGLBuffer | null, size = 2) => {
       const at = gl.getAttribLocation(this.prog!, name);
-      if (at < 0) return;
+      if (at < 0 || !buf) return;
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.enableVertexAttribArray(at);
-      gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+      gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0);
+      this.enabled.push(at);
     };
     attr("a_position", this.pos);
     attr("a_tex_coord", this.uv);
+    this.maps.forEach((b, k) => attr(`a_m${k}`, b, 4));
     gl.uniformMatrix4fv(gl.getUniformLocation(this.prog, "u_transform"), false, transform);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);

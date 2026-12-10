@@ -144,6 +144,37 @@ class KitMath(unittest.TestCase):
             self.assertAlmostEqual(pa[0], pb[0], delta=1e-6)
             self.assertAlmostEqual(pa[1], pb[1], delta=1e-6)
 
+    def test_map_shader_text(self):
+        # 1.3 D: no mapped bones, the text as part C; a mapped bone's pull from its attribute, its circle not declared
+        from scrig_core import kitmath
+        self.assertEqual(kitmath._scmk_rig_skin_shader(2, (0, 0), ()), kitmath._scmk_rig_skin_shader(2))
+        var, code = kitmath._scmk_rig_skin_shader(2, (0, 0), (1,))
+        self.assertIn("attribute vec4 a_m0;", var)
+        self.assertNotIn("u_c1", var + code)
+        self.assertIn("w = a_m0.x * 20.0;", code)
+        self.assertEqual(kitmath._scmk_rig_shader_name((0, 2), (1,)), "scmk.rig.skin2_d0_2_m1")
+
+    def test_map_parity_with_the_kit(self):
+        import base64
+        from scrig_core import kitmath
+        skeleton = {"bones": [{"name": "root"}, {"name": "arm", "parent": "root", "x": 100}],
+                    "animations": {"move": {"bones": {"arm": {"rotate": [{"time": 0, "value": 0},
+                                                                         {"time": 1, "value": 40},
+                                                                         {"time": 2, "value": 0}]}}}}}
+        skin = {"size": [400, 200], "skin": {"root": [200, 100, 300], "arm": [300, 100, 40]}, "maps": "maps.json"}
+        values = bytes((i * 7 + j * 3) % 256 for j in range(37) for i in range(65))
+        data = {"format": 1, "size": [400, 200], "grids": {"65x37": {"arm": base64.b64encode(values).decode()}}}
+        k, theirs = kit_rig(skeleton, skin, "high")
+        self.assertEqual(theirs.set_maps(data), "")
+        kitmath.set_tier("high")
+        mine = kitmath.Rig(skeleton, skin)
+        self.assertEqual(mine.set_maps(data), "")
+        a, b = theirs.pose(1), mine.pose(1)
+        for x, y in ((330, 60), (0, 0), (400, 200), (123.4, 77.7)):
+            pa, pb = theirs.at(a, x, y), mine.at(b, x, y)
+            self.assertAlmostEqual(pa[0], pb[0], delta=1e-6)
+            self.assertAlmostEqual(pa[1], pb[1], delta=1e-6)
+
     def test_set_tier(self):
         from scrig_core import kitmath
         with self.assertRaises(ValueError):

@@ -472,6 +472,10 @@ init -870 python:
             out = [self.path, self.folder + data["skeleton"], self.folder + data["skin"]]
             for spec in (data.get("rigs") or {}).values():
                 out += [self.folder + spec["skeleton"], self.folder + spec["skin"]]
+            # the maps a skin names (1.3): read too, so a mod's packing and checks carry them
+            for r in [self.rig] + list(getattr(self, "subrigs", {}).values()):
+                if getattr(r, "maps_file", None):
+                    out.append(self.folder + r.maps_file)
             for spec in self.pictures.values():
                 out += spec["frames"] if "frames" in spec else [spec["file"]]
             return set(p.replace("\\", "/").lower() for p in out)
