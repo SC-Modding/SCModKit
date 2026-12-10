@@ -39,6 +39,23 @@ export function paintPull(alpha: Uint8Array, pw: number, ph: number, x: number, 
   return (at(alpha, pw, ph, x, y) / 255) * FULL;
 }
 
+// the paintings decoded lately, by their text (a model change keeps the unchanged ones' text: no decoding again)
+const DECODED = new Map<string, Uint8Array>();
+const KEEP = 32;
+
+/** A painting's bytes from its text (base64), decoded once while it's among the last 32 asked for. Read only. */
+export function decodedPaint(text: string): Uint8Array {
+  let a = DECODED.get(text);
+  if (a) {
+    DECODED.delete(text);                // most recent last
+  } else {
+    a = fromBase64(text);
+    if (DECODED.size >= KEEP) DECODED.delete(DECODED.keys().next().value!);
+  }
+  DECODED.set(text, a);
+  return a;
+}
+
 /** The bones drawn by their painting: those with one, in skin order, the first 16. */
 export function mappedBones(m: RigModel): string[] {
   return m.skin.map((c) => c.bone).filter((b) => m.paint?.[b]).slice(0, MAP_BONES);
@@ -50,7 +67,7 @@ export function mapsOf(m: RigModel): Maps | null {
   if (!bones.length) return null;
   const [pw, ph] = paintSize(m.size[0], m.size[1]);
   const grids: Maps["grids"] = {};
-  const alphas = Object.fromEntries(bones.map((b) => [b, fromBase64(m.paint![b])]));
+  const alphas = Object.fromEntries(bones.map((b) => [b, decodedPaint(m.paint![b])]));
   for (const [cols, rows] of MAP_GRIDS) {
     grids[`${cols}x${rows}`] = Object.fromEntries(bones.map((b) => [b, sampleMap(alphas[b], pw, ph, m.size[0], m.size[1], cols, rows)]));
   }

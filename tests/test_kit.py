@@ -7983,6 +7983,15 @@ class RigScene(unittest.TestCase):
                  "rig/tongue/skin.json": json.dumps(self.TONGUE_SKIN).encode("utf-8")}
         return {p: v for p, v in files.items() if p not in drop}
 
+    def test_read_files_lists_a_small_rig_s_maps_beside_its_skin(self):
+        # review of 1.3 D (minor): a small rig whose skin sits in a subfolder: its maps file is listed there too
+        files = self.tongue_files()
+        files["rig/tongue/skin.json"] = json.dumps(dict(self.TONGUE_SKIN, maps="maps.json")).encode("utf-8")
+        files["rig/tongue/maps.json"] = b'{"format": 1, "size": [400, 200], "grids": {}}'
+        k, m, s = self.load_scene(scene=self.tongue_scene(), extra=files)
+        self.assertIn("rig/tongue/maps.json", s.read_files())
+        self.assertNotIn("rig/maps.json", s.read_files())
+
     def test_subrig_bends_its_picture(self):
         # a draw {"rig": name, "picture": ..., "ride": bone}: the picture bent by that rig's own skin, posed by its own
         # animation at the scene's clock ("offset" strokes on), riding the main rig's bone; held, held too

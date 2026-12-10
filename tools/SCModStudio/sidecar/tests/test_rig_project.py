@@ -925,3 +925,32 @@ class Maps(Rigs):
         self.rp.import_rig(out, back)
         self.assertEqual(raw(back, os.path.join("paint", "pelvis.png")), b"png")
         self.assertEqual(self.rp.open_rig(back)["model"]["painted"], ["pelvis"])
+
+    def test_maps_name_is_always_maps_json(self):
+        # review of 1.3 D (minor): the Studio always writes maps.json, so the skin names that, not a hand-set name
+        folder, model = self.mapped()
+        skin = json.loads(raw(folder, "skin.json"))
+        skin["maps"] = "weights.json"
+        with open(os.path.join(folder, "skin.json"), "w", encoding="utf-8") as f:
+            json.dump(skin, f)
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        model["mapped"] = ["pelvis"]
+        self.rp.save_rig(folder, model)
+        self.assertEqual(json.loads(raw(folder, "skin.json"))["maps"], "maps.json")
+
+    def test_maps_problem_of_any_file_name(self):
+        # review of 1.3 D (minor): a broken maps file is said whatever its name (not only when "maps" is in it)
+        folder, model = self.mapped()
+        skin = json.loads(raw(folder, "skin.json"))
+        skin["maps"] = "weights.json"
+        with open(os.path.join(folder, "skin.json"), "w", encoding="utf-8") as f:
+            json.dump(skin, f)
+        with open(os.path.join(folder, "weights.json"), "w", encoding="utf-8") as f:
+            f.write("not json")
+        self.assertIn("weights.json", self.rp.open_rig(folder)["model"]["maps_problem"])
+
+    def test_preview_placeholders_have_the_grids_size(self):
+        # review of 1.3 D (minor): the preview's stand-in maps are as long as real ones, so a lookup there can't fail
+        maps = self.rp._placeholder_maps(["pelvis"])
+        self.assertEqual(len(maps["129x73"]["pelvis"]), 129 * 73)
+        self.assertEqual(sorted(maps), ["129x73", "65x37", "97x55"])

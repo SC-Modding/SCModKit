@@ -313,11 +313,17 @@ class _Rig(object):
             else:
                 from scrig_core import kitmath
                 try:
-                    rig = kitmath.Rig(self.sk, self.skin)
-                    problem = rig.set_maps(_load(path)[0])
+                    data = _load(path)[0]
                 except ValueError as e:
-                    problem = str(e) if "maps" in str(e) else ""
-                    rig = None
+                    data, problem = None, "it is not valid JSON ({})".format(e)
+                try:
+                    rig = kitmath.Rig(self.sk, self.skin)
+                except ValueError:
+                    rig = None                      # the rig's own mistake: open's errors say it, not the maps
+                if data is not None and rig is not None:
+                    problem = rig.set_maps(data)
+                elif data is not None:
+                    problem = ""
                 if problem:
                     out = ([], "{}: {}; the painted bones are drawn by their dabs".format(name, problem))
                 elif rig is not None:
@@ -589,9 +595,9 @@ class _Rig(object):
                 skin = dict(skin)
                 skin.pop("maps")
             return skin
-        if isinstance(skin.get("maps"), str) and skin["maps"]:
+        if skin.get("maps") == "maps.json":
             return skin
-        return _put_after(skin, "maps", "maps.json", "dabs" if "dabs" in skin else "skin")
+        return _put_after(skin, "maps", "maps.json", "dabs" if "dabs" in skin else "skin")   # the file the Studio writes
 
     def _build_dabs(self, model, names, sk, view, skin):
         # the model's dabs (1.3 C) after "skin", the file's text kept when the model didn't change them; none: no key
@@ -612,6 +618,19 @@ def _has_trail(recipe):
     return any(isinstance(t, dict) and t.get("kind") == "trail"
                for chans in recipe.values() if isinstance(chans, dict)
                for terms in chans.values() if isinstance(terms, list) for t in terms)
+
+
+def _placeholder_maps(names):
+    # (1.3 D) maps standing in for the window's (which bones are mapped is all the preview's shaders need): zeros at
+    # each grid the tiers draw maps on, as long as real ones, so nothing reading them can fail
+    from scrig_core import kitmath
+    out = {}
+    for t in kitmath.SCMK_TIERS:
+        row = kitmath.knobs(t)
+        if row.get("paint_maps"):
+            cols, rows = row["grid"]
+            out["{}x{}".format(cols, rows)] = {b: bytes(cols * rows) for b in names}
+    return out
 
 
 def _parents(model):
@@ -784,8 +803,7 @@ def preview_rig(folder, model):
     # each tier's skin shader by its layout (1.3 C): "n" without dabs, else "n:c0,c1,..." (each drawn bone's dabs);
     # (1.3 D) "|m i,j" after it for the drawn bones mapped there (the window's painted bones, the first 16)
     mapped_names = model.get("mapped") if isinstance(model.get("mapped"), list) else []
-    rig.maps = {"{}x{}".format(*kitmath.knobs(t)["grid"]): {b: b"" for b in mapped_names}
-                for t in kitmath.SCMK_TIERS if kitmath.knobs(t).get("paint_maps")}
+    rig.maps = _placeholder_maps(mapped_names)
     shaders, layouts, mapped = {}, {}, {}
     for t in kitmath.SCMK_TIERS:
         row, drawn_t = kitmath.knobs(t), rig.drawn_skin(t)

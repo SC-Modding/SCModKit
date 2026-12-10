@@ -185,7 +185,7 @@ def _scmk_rig_num(v, what):
 
 class SCMKRig(object):
 
-    maps, maps_file = {}, None               # (1.3) for a rig restored from a save made before maps
+    maps, maps_file, maps_path = {}, None, None    # (1.3) for a rig restored from a save made before maps
 
     def __init__(self, skeleton, skin):
         if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \

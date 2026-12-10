@@ -1,7 +1,7 @@
 // The exact painting at High and up (maps.ts, 1.3 D): each painting sampled at the grid's points (maps.json, what the
 // kit loads), the bones mapped, the file's text, and the preview's attribute buffers.
 import { describe, expect, it } from "vitest";
-import { MAP_GRIDS, mapAttributes, mappedBones, mapsJson, mapsNotes, mapsOf, paintPull, parseMaps, sampleMap } from "./maps";
+import { decodedPaint, MAP_GRIDS, mapAttributes, mappedBones, mapsJson, mapsNotes, mapsOf, paintPull, parseMaps, sampleMap } from "./maps";
 import { paintSize, toBase64 } from "./paint";
 import type { RigModel } from "./rig";
 
@@ -79,5 +79,15 @@ describe("the preview's buffers and What moves", () => {
     const [pw, ph] = paintSize(1920, 1080);
     const a = new Uint8Array(pw * ph).fill(255);
     expect(paintPull(a, pw, ph, 500, 500)).toBeCloseTo(20, 6);
+  });
+});
+
+describe("decoded paintings (review of 1.3 D, minor)", () => {
+  it("decodes a painting once: the same text gives the same bytes back", () => {
+    const text = toBase64(new Uint8Array([1, 2, 3, 250]));
+    const a = decodedPaint(text);
+    expect(a).toEqual(new Uint8Array([1, 2, 3, 250]));
+    expect(decodedPaint(text)).toBe(a);
+    expect(decodedPaint(toBase64(new Uint8Array([9])))).not.toBe(a);
   });
 });

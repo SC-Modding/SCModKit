@@ -262,7 +262,8 @@ export class SkinDrawer {
     const gl = this.gl;
     this.canvas.removeEventListener?.("webglcontextlost", this.lost);
     if (!gl) return;
-    for (const b of [this.pos, this.uv, this.index]) if (b) gl.deleteBuffer(b);
+    for (const b of [this.pos, this.uv, this.index, ...this.maps]) if (b) gl.deleteBuffer(b);
+    this.maps = [];
     if (this.tex) gl.deleteTexture(this.tex);
     if (this.prog) gl.deleteProgram(this.prog);
     this.pos = this.uv = this.index = this.tex = this.prog = null;

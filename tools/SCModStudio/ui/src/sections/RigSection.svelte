@@ -19,7 +19,7 @@
   import Curves from "../lib/Curves.svelte";
   import MaskPanel from "../lib/MaskPanel.svelte";
   import { alphaFrom, type MaskDraw } from "../lib/masks";
-  import { mappedBones, mapsJson, mapsNotes, mapsOf } from "../lib/maps";
+  import { decodedPaint, mappedBones, mapsJson, mapsNotes, mapsOf } from "../lib/maps";
   import { fromBase64, paintChanges, paintSize, paintStroke, savedAfter, shownPaint, startPaint, stroke, toBase64,
            withoutPaint } from "../lib/paint";
   import { outsideLink } from "../lib/live";
@@ -319,7 +319,7 @@
   // (from the model the preview was made for, as its shader is: an undo meanwhile can't put them out of step)
   const mapsNow = $derived(playing && shownFor ? mapsOf(shownFor) : null);
   const paintedNow = $derived(tier === "high" && model
-    ? Object.fromEntries(mappedBones(model).map((b) => [b, fromBase64(model!.paint![b])])) : null);
+    ? Object.fromEntries(mappedBones(model).map((b) => [b, decodedPaint(model!.paint![b])])) : null);
   // the Motion view's animation: the one chosen, if the model has it (a new one before the preview knows it)
   const motionNames = $derived(model?.motion?.animations.map((a) => a.name) ?? []);
   const manim = $derived(look.anim && motionNames.includes(look.anim) ? look.anim

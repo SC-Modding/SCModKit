@@ -211,7 +211,7 @@ init -880 python:
 
     # ---- the rig ---------------------------------------------------------------------------------------------
     class SCMKRig(object):
-        maps, maps_file = {}, None               # (1.3) for a rig restored from a save made before maps
+        maps, maps_file, maps_path = {}, None, None    # (1.3) for a rig restored from a save made before maps
 
         def __init__(self, skeleton, skin):
             if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -951,6 +951,7 @@ init -880 python:
             # the painted bones' maps (1.3): anything wrong leaves the rig on its dabs, said in one line
             folder = skin_path.replace("\\", "/").rpartition("/")[0]
             path = folder + "/" + rig.maps_file if folder else rig.maps_file
+            rig.maps_path = path                         # where it was looked for, beside the skin (a scene lists it)
             if not mod.loadable(path):
                 problem = "it is not there"
             else:
