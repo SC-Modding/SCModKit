@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.8.1")
+        self.assertEqual(r["studio_sidecar"], "0.9.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -634,7 +634,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.8.1")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.9.0")
         finally:
             s.close()
 

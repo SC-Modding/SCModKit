@@ -1,4 +1,4 @@
-SC Mod Kit 1.2.0 by gAmb1t
+SC Mod Kit 1.3.0 by gAmb1t
 
 Install it first: it adds a few extra comforts to Saintly Corruption on its own, and it is the base other mods build on. Crash help that names the mod at fault and saves your game first, autosaves on the map and after sleeping, with quick save and load keys, an option to go on from the start warning with a click, shorter long pauses, and more memory for pictures. Every option is on its Game page (Modifications > SC Mod Kit > Options).
 

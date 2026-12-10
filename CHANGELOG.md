@@ -1,5 +1,50 @@
 # Changelog
 
+## 1.3.0 (2026-12-11, release)
+For modders: rigs anyone can make, in SC Mod Studio 0.9.0. Add a bone by dragging from the joint to the tip, see what
+each bone moves, let the Studio fix what's wrong, pose a part by dragging it, paint what each bone moves, and give a
+sleeve or hair a trail. At High and up the game bends a painted part exactly where it was painted. For players:
+fixes in SC Motion 0.4.1, Battle Motion 0.5.1 and Gallery Motion 1.7.1.
+
+**Downloads:** `SCModKit-1.3.0.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.3.0-modder.zip` for modders (this repo with SC Mod Studio 0.9.0 ready to run in `tools/SCModStudio/app`).
+The modder download is for making mods: unzip it into a folder of its own, never into the game.
+
+**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting, and your settings and saves are kept. Every
+rig made earlier opens, plays and saves as it did.
+
+**For players**
+- Fixed: one breathing drawn on two sprites at once (each shown at another time) jolted both; each keeps its own.
+- Rigs whose parts were painted in SC Mod Studio bend along the painting: at High, Ultra and Extreme exactly as
+  painted, at Light and Medium by soft circles made from it.
+
+**For modders: rig files**
+- `skin.json`'s `"dabs"`: a bone's painting as soft circles added to its pull (8 a bone, 32 a rig), on every card
+  and tier; a bone a tier leaves out takes its dabs with it.
+- `skin.json`'s `"maps"` (`maps.json`, which SC Mod Studio writes): each painted bone's painting at the points of the
+  High, Ultra and Extreme grids, which those tiers bend it by. A wrong or missing file only costs the exact painting:
+  the rig plays on its dabs, with one line in the log. Both need SC Mod Kit 1.3.0. Every key in
+  [Rig files](docs/code/RIG_FORMAT.md).
+
+**For modders: SC Mod Studio 0.9.0**
+- **Add bone is a drag from the joint to the tip of the part** (a shoulder to its hand): the pivot goes at the joint,
+  a reach circle covers the part, its parent is the bone that holds the joint, and the body's circle makes room for
+  it. A new rig starts on the figure, not the whole canvas.
+- **What moves**: the picture tinted by what each bone moves, each bone in its own colour; pointing at a spot says it
+  in words ("Here: bone2 62%, root 38%").
+- **Check the rig**: plain warnings with a fix each (Place it again, Make room), and **Fix all** for every fix at
+  once, one undo step.
+- **Add a move** in Motion: Swing up and down, Swing side to side, Slide, Bob, Wobble, and **Trail** (a part follows
+  its parent's turn a little late, swings past and settles: sleeves, hair), the direction worked out from the bone.
+- **Pose it by dragging**: in Motion, click a part's dot, drag it up, then down; it swings both sides of where it's
+  drawn. Shift + drag slides it instead. Faint ghosts show the two poses.
+- **Paint**: pick a bone, paint where it moves the picture, erase where it shouldn't. Each stroke becomes the bone's
+  soft dabs and is one undo step; the first stroke turns its reach circle into paint. The paintings are kept in the
+  rig folder (`paint/<bone>.png`); saving writes `maps.json` from them. The preview at High and up shows the exact
+  painting, as the game draws it. Export and import carry them.
+- Every field of every form says what it does (point at its name). Lists you type in show every choice. A Browse...
+  window for the game's pictures (folders, search, thumbnails). Undo and Redo everywhere (Ctrl+Z, Ctrl+Y).
+
 ## 1.2.0 (2026-12-09, release)
 For players: with SC Motion 0.4.0, Battle Motion 0.5.0 and Gallery Motion 1.7.0, motion that follows her arousal,
 sounds in step in fights and the gallery, her breathing in fights and on the map, and the gallery's photo mode,

@@ -129,30 +129,48 @@ At the top:
   rig a picture of your own instead, put it in the rig's folder, then **Its picture**, **Choose...**, **A file in the
   rig folder...** (the same size as the game's picture you started on).
 - **Import a rig...** and **Import Spine...**: a rig folder, or a Spine skeleton (`.json`) with the game picture it bends.
-  **Export...** copies the rig's files for the kit to an empty folder: `skeleton.json`, `skin.json`, `scene.json` and
-  the files `scene.json` names (pictures, masks). The Studio's own `studio.json`, `motion.json` and `masks.json` stay
-  behind: keep the rig folder itself to go on editing.
+  **Export...** copies the rig's files for the kit to an empty folder: `skeleton.json`, `skin.json`, `scene.json`,
+  the files `scene.json` names (pictures, masks), and the paintings with their `maps.json` (since 0.9.0).
+  The Studio's own `studio.json`, `motion.json` and `masks.json` stay behind: keep the rig folder itself to go on
+  editing.
 - **Check**: the kit's own check on the rig's files. **Save the rig**.
 
 The tools, over the canvas:
-- **Move**: drag a bone's pivot. **Add bone**: select the parent in **Bones**, then click where the new bone goes.
+- **Move**: drag a bone's pivot. **Add bone** (since 0.9.0): drag from the joint the part bends at to the tip of the
+  part (a shoulder to its hand). The pivot goes at the joint, a reach circle covers the part, its parent is the bone
+  that holds the joint, and the body's circle makes room for it. A click adds a bone where you click instead.
 - **Circle**: a bone's **reach circle** (**Centre x, y**, **Radius**, and **Strength**, empty for 1): the parts of the
   picture inside it follow that bone, weighed against the other bones' circles. The rig's own fields: **Floor** (the
   first bone's least pull) and **Pinned top / bottom / left / right (px)**, edges that never move.
 - **Mask**: a picture's shape, as polygons you click or from the picture's see-through parts, in one colour: for the
   parts that must not bend together (a hand over a body). The game's art is never copied: a mask is only its outline.
-- **Motion**: the animations. **New animation...**, its **Stroke length (s)** and **Keys a stroke**. Each bone's
-  channels (**x**, **y**, **turn**) take **generators**: **Push** (out and back once a stroke, with a **Lag**),
-  **Wobble** (a shake) and **Points** (values you type). **Edit its keys by hand** turns them into keys you change one by
-  one, as numbers in a table.
+- **Paint** (since 0.9.0): choose a bone, then paint where it moves the picture, or **Erase** where it shouldn't, with
+  the brush's **Size**. A sleeve on a bone of its own, painted to it, moves with that bone and not with the arm. The
+  first stroke turns the bone's reach circle into paint, so the eraser can take any of it away; each stroke is one
+  undo step. The game draws a painting two ways: at **High**, **Ultra** and **Extreme** exactly as painted (from
+  `maps.json`, which saving writes), at **Light** and **Medium** by soft circles made from it.
+- **What moves** (since 0.9.0): the picture tinted by what each bone moves, each bone in its own colour (its dot and
+  its row in **Bones** too). Point at a spot to read it in words ("Here: bone2 62%, root 38%").
+- **Check the rig** (since 0.9.0, beside **Bones**): plain warnings, each with its fix: a reach circle that moves only
+  a dot (**Place it again**) and a body circle that holds every part still (**Make room**). **Fix all** does every
+  fix at once, as one undo step, then says what it did.
+- **Motion**: the animations. **New animation...**, its **Stroke length (s)** and **Keys a stroke**. **Add a move**
+  (since 0.9.0) gives the selected bone a move by name: **Swing up and down**, **Swing side to side**, **Slide**,
+  **Bob**, **Wobble** and **Trail** (it follows its parent's turn a little late, swings past and settles: sleeves,
+  hair), the direction worked out from the bone. **Pose it by dragging** (since 0.9.0): click a part's dot on the
+  picture, drag it up, then drag it down, and it swings both sides of where it's drawn (**Shift** + drag slides it).
+  Under **Fine-tune** each bone's channels (**x**, **y**, **turn**) show the moves as **generators**: **Push** (out and
+  back once a stroke, with a **Lag**), **Wobble** (a shake), **Trail**, **Pose** and **Points** (values you type).
+  **Edit its keys by hand** turns them into keys you change one by one, as numbers in a table.
 - **Preview**: the rig played as the game plays it, with the kit's own shader and maths: the **Animation**, the
   **Quality** (Light to Extreme, as players choose), the scene's **Clock**, **Speed** and **Force**.
 
 ![The preview](../img/studio/studio_rig_preview.jpg)
 
-A rig's files: `skeleton.json` (the bones and the animations), `skin.json` (the picture's size, the reach circles and
-the pins), `motion.json` (the generators, the Studio's), `studio.json` (which picture it bends) and `masks.json`
-(the masks you drew). The rig keeps only the picture's path: a game picture is read from the game each time, so nothing
+A rig's files: `skeleton.json` (the bones and the animations), `skin.json` (the picture's size, the reach circles, the
+painted bones' soft circles and the pins), `maps.json` (the paintings at the grid's points, for High and up),
+`paint/<bone>.png` (each bone's painting, one colour, the paint in its see-through), `motion.json` (the generators,
+the Studio's), `studio.json` (which picture it bends) and `masks.json` (the masks you drew). The rig keeps only the picture's path: a game picture is read from the game each time, so nothing
 of the game's goes into your mod. To make a rig move in a scene, `scene.json` says which pictures it bends and when:
 step by step in [A new scene by reference](../tutorials/09_NEW_SCENE.md) and [Rigging a game scene for SC
 Motion](../tutorials/10_RIG_A_GAME_SCENE.md); every key in [Rig files](../code/RIG_FORMAT.md).
