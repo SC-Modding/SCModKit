@@ -122,7 +122,7 @@ Then pick `C:\mods\index\game_index.json`.
 
 ![A rig in the Studio: bones and reach circles](../img/studio/studio_rig.jpg)
 
-At the top, as icons (since 0.10.0; each one's name and what it does show when you point at it):
+At the top, as icons (since 0.11.0; each one's name and what it does show when you point at it):
 - **Open a rig...** (the folder): a rig's folder (it has `skeleton.json` and `skin.json`; SC Motion's are in its `rigs` folder).
 - **New rig...** (the plus): **Its folder** (a folder of yours without a rig in it: empty, or holding the picture you'll rig) and **The game's picture** it bends, by its name
   (`images/scenes/.../body.png`): choose the game in the toolbar first. One bone, **root**, starts in the middle. To
@@ -136,8 +136,8 @@ At the top, as icons (since 0.10.0; each one's name and what it does show when y
   editing.
 - **Check** (the tick): the kit's own check on the rig's files. **Save the rig**, in words.
 
-The tools, over the canvas, as icons too (since 0.10.0):
-- **Zoom** (since 0.10.0): the mouse wheel zooms in and out around the pointer (up to 1600%), a drag with the middle
+The tools, over the canvas, as icons too (since 0.11.0):
+- **Zoom** (since 0.11.0): the mouse wheel zooms in and out around the pointer (up to 1600%), a drag with the middle
   button, or with **Space** held, moves the view, and **Fit** (the four corners) or a double-click with the middle
   button brings back the whole picture. The zoom shows beside **Fit**. Every tool works zoomed in, the brush too (its
   size stays in the picture's pixels), and **Motion** and **Preview** keep the same view.
@@ -150,15 +150,15 @@ The tools, over the canvas, as icons too (since 0.10.0):
 - **Mask** (the outline): a picture's shape, as polygons you click or from the picture's see-through parts, in one colour: for the
   parts that must not bend together (a hand over a body). The game's art is never copied: a mask is only its outline.
 - **Paint** (the brush, since 0.9.0): choose a bone, then paint where it moves the picture, or **Erase** where it
-  shouldn't, with the brush's **Size** and **Hardness** (after 0.10.0: 0 is the soft brush, fading from its middle; 100
+  shouldn't, with the brush's **Size** and **Hardness** (since 0.11.0: 0 is the soft brush, fading from its middle; 100
   keeps full strength to 8 px from its rim, for an edge that bends cleanly: paint a sleeve's or a lock's edge hard). A sleeve on a bone of its own, painted to it, moves with that bone and not with
   the arm. The first stroke turns the bone's reach circle into paint, so the eraser can take any of it away: it clears
-  the middle half of the brush completely, a faint pull too, and fades out to its edge (since 0.10.0; before, it only
-  cleared the brush's very middle). Each stroke is one undo step. Saving builds the rig's mesh from the paintings (after 0.10.0), and the game draws a
+  the middle half of the brush completely, a faint pull too, and fades out to its edge (since 0.11.0; before, it only
+  cleared the brush's very middle). Each stroke is one undo step. Saving builds the rig's mesh from the paintings (since 0.11.0), and the game draws a
   painting from it as painted at every quality; a kit from before the mesh draws it from `maps.json` at **High**,
   **Ultra** and **Extreme** and by soft circles made from it at **Light** and **Medium**.
-- **Cut it out** (in Paint, for the chosen painted bone; after 0.10.0): the bone's part is cut out of the picture and
-  moves as a piece of its own, its edge where it was painted (paint it hard for a clean cut), over what was behind it,
+- **Cut it out** (in Paint, for the chosen painted bone; since 0.11.0): the bone's part is cut out of the picture and
+  moves as a piece of its own, its edge where it was painted over half strength (paint it hard for a clean cut; the bone's soft reach isn't cut), over what was behind it,
   which is filled. Her side no longer stretches after a sleeve that swings away. What fills the hole:
   - **Built-in** (the start): the game makes it from the pixels around the hole when the rig loads, in memory, never
     written: see-through where the background was, the art beside the hole carried in.
@@ -171,9 +171,9 @@ The tools, over the canvas, as icons too (since 0.10.0):
     folder (`scmk_fill_crop.png`, written over each time); what it draws goes to its temp folder, which it clears as
     it starts.
   Preview and Motion draw the cut as the game does. A fill picture is made from the game's art, so it never goes out
-  loose: **Make the zip** packs every rig's fills into `<mod id>_fills.rpa`. A kit from 1.3.1 or before plays the rig
+  loose: **Make the zip** packs every rig's fills into `<mod id>_fills.rpa`. A kit before 1.4.0 plays the rig
   uncut.
-- **Mesh** (the grid icon, after 0.10.0): the points the game bends the picture by, at the quality tier chosen in
+- **Mesh** (the grid icon, since 0.11.0): the points the game bends the picture by, at the quality tier chosen in
   Preview, drawn over it, with how many ("High: 3,120 points of 3,600"). With a bone painted, **Save the rig** builds
   a mesh a tier: the tier's grid, its squares split small along every painted edge, so the edge bends where you
   painted it, at every tier (Light too); nothing to place or tune. It's saved as `mesh.json` beside the rig; a kit from
@@ -181,7 +181,7 @@ The tools, over the canvas, as icons too (since 0.10.0):
 - **What moves** (the drop, since 0.9.0): the picture tinted by what each bone moves, each bone in its own colour (its dot and
   its row in **Bones** too). Point at a spot to read it in words ("Here: bone2 62%, root 38%").
 - **Check the rig** (since 0.9.0, beside **Bones**): plain warnings, each with its fix: a reach circle that moves only
-  a dot (**Place it again**), a body circle that holds every part still (**Make room**) and, since 0.10.0, an arm
+  a dot (**Place it again**), a body circle that holds every part still (**Make room**) and, since 0.11.0, an arm
   whose soft reach swings what the body holds, her head or her chest, when it turns ("bone2 pulls a little on what the
   body holds (up to 8%): it wobbles when bone2 moves"; **Fade it** fades that pull out over the body, never cutting
   it, so nothing tears; a bone drawn by its circle becomes painted, and the rig then needs SC Mod Kit 1.3.0). **Fix
@@ -194,7 +194,7 @@ The tools, over the canvas, as icons too (since 0.10.0):
   Under **Fine-tune** each bone's channels (**x**, **y**, **turn**) show the moves as **generators**: **Push** (out and
   back once a stroke, with a **Lag**), **Wobble** (a shake), **Trail**, **Pose** and **Points** (values you type).
   **Edit its keys by hand** turns them into keys you change one by one, as numbers in a table. **The key bar** (since
-  0.10.0), at the top of Motion's panel: a row for each bone the animation moves, its keys along the stroke. Drag a
+  0.11.0), at the top of Motion's panel: a row for each bone the animation moves, its keys along the stroke. Drag a
   key sideways to change its time (to the hundredth of a second, never past its neighbours; the keys at the stroke's
   start and end stay: change the length in **Stroke length**), double-click a row for a key that holds the pose there (exactly at Light to Ultra; at Extreme, which plays a smooth
   curve through the keys, a new key bends that curve a little),
@@ -207,7 +207,7 @@ The tools, over the canvas, as icons too (since 0.10.0):
 
 A rig's files: `skeleton.json` (the bones and the animations), `skin.json` (the picture's size, the reach circles, the
 painted bones' soft circles and the pins), `maps.json` (the paintings at the grid's points, for High and up),
-`mesh.json` (a mesh a tier that follows the paintings, after 0.10.0),
+`mesh.json` (a mesh a tier that follows the paintings, since 0.11.0),
 `paint/<bone>.png` (each bone's painting, one colour, the paint in its see-through), `motion.json` (the generators,
 the Studio's), `studio.json` (which picture it bends) and `masks.json` (the masks you drew). The rig keeps only the picture's path: a game picture is read from the game each time, so nothing
 of the game's goes into your mod. To make a rig move in a scene, `scene.json` says which pictures it bends and when:

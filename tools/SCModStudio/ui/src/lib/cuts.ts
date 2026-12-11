@@ -30,7 +30,8 @@ function cutCols(pw: number, box: Box): [number, number, number, number][] {
   return cols;
 }
 
-/** The cut's alpha over box, one byte a pixel: the painting sampled bilinearly at each pixel's centre, rounded. */
+/** The cut's alpha over box, one byte a pixel: the painting sampled bilinearly at each pixel's centre, rounded, then
+ *  only where it's over half (128 to 255 painted -> 1 to 255 cut): a bone's soft reach isn't cut out with the part. */
 export function cutAlpha(paint: Uint8Array, pw: number, ph: number, box: Box): Uint8Array {
   const cols = cutCols(pw, box);
   const across = new Map<number, number[]>();
@@ -52,7 +53,7 @@ export function cutAlpha(paint: Uint8Array, pw: number, ph: number, box: Box): U
     const f = v - j;
     const r0 = row(clamp(j, 0, ph - 1)), r1 = row(clamp(j + 1, 0, ph - 1));
     const g = 1 - f;
-    for (let x = 0; x < bw; x++) out[n++] = Math.floor(g * r0[x] + f * r1[x] + 0.5);
+    for (let x = 0; x < bw; x++) out[n++] = Math.max(0, 2 * Math.floor(g * r0[x] + f * r1[x] + 0.5) - 255);
   }
   return out;
 }

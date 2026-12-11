@@ -135,13 +135,13 @@ class AiFill(unittest.TestCase):
         self.assertEqual(by["CheckpointLoaderSimple"]["ckpt_name"], "noobaiXL_v10.safetensors")
         k = by["KSampler"]
         self.assertEqual((k["seed"], k["steps"], k["cfg"], k["sampler_name"], k["scheduler"], k["denoise"]),
-                         (7, 32, 6.0, "euler_ancestral", "normal", 0.6))
+                         (7, 32, 6.0, "euler_ancestral", "normal", 0.9))
         self.assertTrue(by["InpaintModelConditioning"]["noise_mask"])
         self.assertEqual(by["LoadImageMask"]["channel"], "red")
         self.assertEqual(by["PreviewImage"]["images"], ["9", 0])
         texts = [n["inputs"]["text"] for n in wf.values() if n["class_type"] == "CLIPTextEncode"]
         self.assertTrue(texts[0].startswith("masterpiece, best quality, newest, absurdres, highres, "), texts[0])   # noob
-        self.assertIn("a stone wall, simple background, white background", texts[0])
+        self.assertIn("a stone wall, simple background, green background", texts[0])
         self.assertTrue(texts[1].startswith("worst quality, low quality, old, early, lowres"), texts[1])
         uploads = [b for m, p, b in self.fake.requests if p == "/upload/image"]
         self.assertEqual(len(uploads), 2)

@@ -9652,10 +9652,22 @@ class RigCut(unittest.TestCase):
         a = self.f("_scmk_rig_cut_alpha")(bytearray([255, 0, 0, 0]), 2, 2, (0, 0, 8, 8))
         self.assertEqual(len(a), 64)
         self.assertEqual(a[0 * 8 + 0], 255)
-        self.assertEqual(a[0 * 8 + 4], int(255 * 0.375 + 0.5))   # pixel (4, 0): u = 0.625 -> 255 * (1 - 0.625) = 96
+        # pixel (3, 0): u = 0.375 -> 255 * 0.625 = 159 painted: over half, so cut, 2 * 159 - 255 = 63 (a part's cut is
+        # where its painting is strong: a bone's soft reach, its circle turned into paint, isn't cut out with it)
+        self.assertEqual(a[0 * 8 + 3], 2 * int(255 * 0.625 + 0.5) - 255)
+        self.assertEqual(a[0 * 8 + 4], 0)                       # pixel (4, 0): 96 painted, under half: not cut
         self.assertEqual(a[7 * 8 + 7], 0)                       # u = v = 1.375 -> clamped to 1 -> the 0 corner
-        part = self.f("_scmk_rig_cut_alpha")(bytearray([255, 0, 0, 0]), 2, 2, (4, 0, 6, 1))
-        self.assertEqual(list(part), [a[4], a[5]])
+        part = self.f("_scmk_rig_cut_alpha")(bytearray([255, 0, 0, 0]), 2, 2, (3, 0, 5, 1))
+        self.assertEqual(list(part), [a[3], a[4]])
+
+    def test_soft_reach_is_not_cut(self):
+        # a bone's painting: a soft disk (its reach circle, 60) with a hard stroke (255) in it: only the stroke is cut
+        paint = bytearray(60 for _ in range(20 * 20))
+        for y in range(8, 12):
+            for x in range(8, 12):
+                paint[y * 20 + x] = 255
+        box = self.f("_scmk_rig_cut_box")(paint, 20, 20, 80, 80)
+        self.assertTrue(28 <= box[0] and box[2] <= 52 and 28 <= box[1] and box[3] <= 52, box)
 
     def test_cut_box_holds_every_cut_pixel(self):
         paint = bytearray(25 * 25)
@@ -9743,7 +9755,7 @@ class RigCut(unittest.TestCase):
                     self.assertEqual(part[i + 3], int(rgba[i + 3] * c / 255.0 + 0.5))
                     self.assertTrue(box[0] <= x < box[2] and box[1] <= y < box[3])
                 else:
-                    self.assertEqual(part[i:i + 4], bytearray(4))
+                    self.assertEqual(part[i + 3], 0)              # nothing of the part drawn there
                     self.assertEqual(base[i:i + 4], rgba[i:i + 4])
         # the hole filled from its edge: no pixel of the hole keeps its own colour where it differs from the fill's
         # source (the middle of the hole is an average of what's around it, opaque)

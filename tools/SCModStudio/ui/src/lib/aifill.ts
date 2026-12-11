@@ -1,8 +1,10 @@
-// Stage 2, AI fill: what the window sends the person's own ComfyUI, and how its picture comes back into the hole. The
-// 1.1.5 add-on's recipe: the picture around the hole (the cut's box grown by half its larger side) over white, the hole
-// pre-filled the built-in way, drawn larger (at least 1024 px on its short side, a multiple of 8, as SDXL wants); the mask the hole grown
-// 8 px and softened (sigma 6). Back: scaled to the crop, only inside the hole, its alpha the built-in fill's there (what
-// was see-through stays so), its colour taken off the white it was drawn over.
+// Stage 2, AI fill: what the window sends the person's own ComfyUI, and how its picture comes back into the hole. After
+// the 1.1.5 add-on's recipe: the picture around the hole (the cut's box grown by half its larger side) over green, the
+// hole pre-filled the built-in way, drawn larger (at least 1024 px on its short side, a multiple of 8, as SDXL wants);
+// the mask the hole grown 8 px and softened (sigma 6). Back: scaled to the crop, only inside the hole, see-through where
+// the AI drew the green background (keyed out, the green tint taken out of what's kept), so what it draws stays sharp
+// and where it leaves background the hole shows through (tried on the hero sleeve: tools\SCModKit\check_cuts\ai_trials.py;
+// the built-in fill's alpha kept a blurry blob, a white key left white blobs).
 import type { Api } from "./api";
 import { holeFiles } from "./cutfiles";
 import type { Box } from "./cuts";
@@ -17,6 +19,9 @@ export interface AiPlace { x: number; y: number; w: number; h: number; sw: numbe
 // 1024 px, and much smaller they draw garish garbage (tried on the hero sleeve: a 448 px crop came back in cyan and
 // magenta streaks; 1024 px, the art carried on)
 const GROW = 8, SIGMA = 6, SCALE = 1.25, SHORT = 1024;
+// the key colour, and how green a pixel must be to be background: see-through from 120 over its red and blue, solid
+// under 40 (green clothes in the hole would go too: rare, and a picture of your own does it then)
+const KEY = [0, 255, 0], KEY_SOLID = 40, KEY_SPAN = 80;
 
 /** Bilinear resize of RGBA floats or bytes (pixel centres), w x h to ow x oh. */
 function resize(src: ArrayLike<number>, w: number, h: number, ow: number, oh: number): Float64Array {
@@ -86,7 +91,7 @@ export function aiInputs(picture: Pixels, box: Box, start: Uint8ClampedArray, ho
     const filled = inBox && hole[k + 3] > 0;
     const src = filled ? start : picture.data, at = filled ? k : (py * W + px) * 4;
     const a = src[at + 3] / 255;
-    for (let c = 0; c < 3; c++) over[(y * w + x) * 4 + c] = src[at + c] * a + 255 * (1 - a);
+    for (let c = 0; c < 3; c++) over[(y * w + x) * 4 + c] = src[at + c] * a + KEY[c] * (1 - a);
     over[(y * w + x) * 4 + 3] = 255;
     m[y * w + x] = filled ? 255 : 0;
   }
@@ -101,20 +106,25 @@ export function aiInputs(picture: Pixels, box: Box, start: Uint8ClampedArray, ho
   };
 }
 
-/** ComfyUI's picture (sw x sh) placed into the cut's box: the box's RGBA, filled only in the hole, see-through where
- *  the built-in fill is, its colour taken off the white it was drawn over. */
-export function aiPlace(result: Pixels, place: AiPlace, start: Uint8ClampedArray, hole: Uint8ClampedArray): Uint8ClampedArray {
+/** ComfyUI's picture (sw x sh) placed into the cut's box: the box's RGBA, filled only in the hole, see-through where it
+ *  drew the green background, the green tint taken out of what's kept. */
+export function aiPlace(result: Pixels, place: AiPlace, hole: Uint8ClampedArray): Uint8ClampedArray {
   const back = resize(result.data, result.width, result.height, place.w, place.h);
   const box = place.box;
   const [bw, bh] = [box[2] - box[0], box[3] - box[1]];
   const out = new Uint8ClampedArray(bw * bh * 4);
   for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
     const i = (y * bw + x) * 4;
-    const a = start[i + 3];
-    if (!hole[i + 3] || !a) continue;
-    const t = a / 255;
+    if (!hole[i + 3]) continue;
     const j = ((box[1] + y - place.y) * place.w + (box[0] + x - place.x)) * 4;
-    for (let c = 0; c < 3; c++) out[i + c] = Math.round(Math.min(Math.max((back[j + c] - 255 * (1 - t)) / t, 0), 255));
+    const green = back[j + 1] - Math.max(back[j], back[j + 2]);
+    const t = Math.min(Math.max(1 - (green - KEY_SOLID) / KEY_SPAN, 0), 1);
+    const a = Math.round(t * 255);
+    if (!a) continue;
+    // the colour as drawn, the key's green tint taken out (never divided by a small alpha: that pushed a half-green
+    // edge to magenta)
+    for (let c = 0; c < 3; c++) out[i + c] = Math.round(Math.min(Math.max(back[j + c], 0), 255));
+    out[i + 1] = Math.min(out[i + 1], Math.max(out[i], out[i + 2]));
     out[i + 3] = a;
   }
   return out;
@@ -146,7 +156,7 @@ export async function aiFillJob(props: AiJobProps, deps: AiJobDeps):
   if (!r.ok) return { ok: false, error: r.error };
   const back = await deps.pixelsOfBytes(fromBase64(r.value.png_b64));
   if (!back) return { ok: false, error: "ComfyUI's picture couldn't be read." };
-  const px = aiPlace(back, place, f.start, f.hole);
+  const px = aiPlace(back, place, f.hole);
   const [w, h] = [f.box[2] - f.box[0], f.box[3] - f.box[1]];
   const path = fillPath(model, bone);                 // never over a file another cut names
   const wrote = await deps.rigFillWrite(folder, path.slice("fill/".length), w, h, toBase64(new Uint8Array(px.buffer, px.byteOffset, px.byteLength)));

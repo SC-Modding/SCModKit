@@ -1,16 +1,41 @@
 # Changelog
 
-## 1.3.1 (release)
-For modders: SC Mod Studio 0.10.0, the small things making 1.3.0's video showed. Nothing changes in the game: every
-rig plays as it did.
+## 1.4.0 (2026-12-11, release)
+For modders: rigs from one picture, closer to what Spine and Live2D give you, in SC Mod Studio 0.11.0. A painted part
+now bends exactly where it was painted at every quality, and can be cut out of the picture so it moves as a piece of
+its own over what was behind it, which is filled: by the game, by a picture of your own, or by your own ComfyUI. With
+zoom, a key bar in Motion, an eraser that erases and a check for an arm that wobbles the body. Nothing changes for
+players: every rig made earlier plays as it did.
 
-**Downloads:** `SCModKit-1.3.1.zip` for players (the same kit as 1.3.0, its version only) and
-`SCModKit-1.3.1-modder.zip` for modders (this repo with SC Mod Studio 0.10.0 ready to run in
-`tools/SCModStudio/app`). Unzip the modder download into a folder of its own, never into the game.
+**Downloads:** `SCModKit-1.4.0.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.4.0-modder.zip` for modders (this repo with SC Mod Studio 0.11.0 ready to run in `tools/SCModStudio/app`).
+The modder download is for making mods: unzip it into a folder of its own, never into the game.
 
-**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting.
+**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting, and your settings and saves are kept. Every
+rig made earlier opens, plays and saves as it did.
 
-**For modders: SC Mod Studio 0.10.0**
+**For modders: rig files**
+- `skin.json`'s `"mesh"` (`mesh.json`, which SC Mod Studio writes when you save): a mesh a quality tier that follows
+  the paintings, with many points along a painted edge and few elsewhere. Every tier draws a painted part on it,
+  Light too, so its edge bends where it was painted, within a few pixels (before: up to 124 px at Light). A wrong or
+  missing file leaves the rig as it was, with one line in the log.
+- `skin.json`'s `"cuts"`: painted parts cut out of the rig's own picture. The game draws the picture with each part's
+  area filled, bent without the cut bones, then each part on top, bent by the whole skin, at every tier: a sleeve
+  swings away from her body and her side stays whole. A part is where its painting is over half, so the bone's soft
+  reach stays on the body. The fill is made from the pixels around the hole when the rig
+  loads, in memory, never written; or `"fill"` names a prepared picture beside the skin. A fill is made from the
+  game's art, so it ships only packed in the mod's .rpa. Anything wrong leaves that part uncut, with one line in the
+  log. Both keys need SC Mod Kit 1.4.0; an older kit ignores them. Every key in [Rig files](docs/code/RIG_FORMAT.md).
+
+**For modders: SC Mod Studio 0.11.0**
+- **Cut it out**, in Paint, for the chosen painted bone. What fills the hole: **Built-in** (the game makes it), **a
+  picture of your own** (**Export the hole...** writes the hole and a start picture for any paint program, **Use a
+  picture...** takes the result), or **AI fill** through your own ComfyUI (**List** its checkpoints, **Make it**,
+  **Again**, **Stop**; the Studio works on meanwhile and never downloads a model; a few words steer it, as "bare
+  arm"). Preview and Motion draw the cut as
+  the game does. **Make the zip** packs every rig's fills into `<mod id>_fills.rpa`, never loose.
+- **Hardness** for the brush: 0 is the soft brush as before, 100 keeps full strength almost to its rim, for an edge
+  that bends cleanly. Saving builds the rig's mesh from the paintings; the **Mesh** icon shows it at each tier.
 - **The eraser erases.** One stroke clears the middle half of the brush completely, a faint pull too, then fades out
   to its edge. Before, it only cleared the brush's very middle, so an arm's soft reach on the body stayed.
 - **Check the rig catches an arm that wobbles the body.** An arm's soft reach on what the body holds (her head, her

@@ -1,4 +1,4 @@
-// AI fill (stage 2): what the window sends ComfyUI (the picture around the hole over white, the hole pre-filled, scaled
+// AI fill (stage 2): what the window sends ComfyUI (the picture around the hole over green, the hole pre-filled, scaled
 // 1.25 times to a multiple of 8; the mask grown and softened) and how its picture comes back into the hole.
 import { describe, expect, it } from "vitest";
 
@@ -26,14 +26,14 @@ describe("aiInputs", () => {
     expect([crop.width, crop.height]).toEqual([1024, 1120]);
     expect([place.sw, place.sh]).toEqual([1024, 1120]);
     expect([mask.width, mask.height]).toEqual([1024, 1120]);
-    for (let i = 3; i < crop.data.length; i += 4) expect(crop.data[i]).toBe(255);      // opaque, over white
+    for (let i = 3; i < crop.data.length; i += 4) expect(crop.data[i]).toBe(255);      // opaque, over green
   });
 
-  it("puts the picture over white and pre-fills the hole", () => {
+  it("puts the picture over green (keyed out of what comes back) and pre-fills the hole", () => {
     const { crop, place } = aiInputs({ ...picture, data: new Uint8ClampedArray(W * H * 4) }, box, start, hole);
-    // a see-through picture over white: white far from the hole
+    // a see-through picture over green: green far from the hole
     const corner = 0;
-    expect([...crop.data.subarray(corner, corner + 3)]).toEqual([255, 255, 255]);
+    expect([...crop.data.subarray(corner, corner + 3)]).toEqual([0, 255, 0]);
     // the hole's solid half shows the built-in fill's colour at the crop's middle-left of the hole (scaled)
     const sx = Math.round((26 - place.x) * place.sw / place.w), sy = Math.round((30 - place.y) * place.sh / place.h);
     const j = (sy * place.sw + sx) * 4;
@@ -50,27 +50,40 @@ describe("aiInputs", () => {
 });
 
 describe("aiPlace", () => {
-  it("keeps see-through where the built-in fill is see-through and only fills the hole", () => {
+  it("takes the see-through from the AI's picture: its green keyed out, only inside the hole", () => {
+    // (not the built-in fill's alpha, which kept a blurry blob wherever the built-in fill was solid)
     const { place } = aiInputs(picture, box, start, hole);
-    const result = { width: place.sw, height: place.sh, data: new Uint8ClampedArray(place.sw * place.sh * 4).fill(150) };
-    const out = aiPlace(result, place, start, hole);
+    const data = new Uint8ClampedArray(place.sw * place.sh * 4);
+    for (let i = 0; i < place.sw * place.sh; i++) data.set((i % place.sw) < place.sw / 2 ? [0, 255, 0, 255] : [150, 150, 150, 255], 4 * i);
+    const out = aiPlace({ width: place.sw, height: place.sh, data }, place, hole);
     expect(out.length).toBe(bw * bh * 4);
+    let drawn = 0;
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
-      const i = (y * bw + x) * 4;
-      if (!hole[i + 3] || !start[i + 3]) expect([...out.subarray(i, i + 4)]).toEqual([0, 0, 0, 0]);
-      else expect([...out.subarray(i, i + 4)]).toEqual([150, 150, 150, 255]);
+      const i = (y * bw + x) * 4, px = [...out.subarray(i, i + 4)];
+      if (!hole[i + 3]) expect(px).toEqual([0, 0, 0, 0]);
+      else if (px[3]) { drawn++; expect(px).toEqual([150, 150, 150, 255]); }
     }
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThan(12 * 16);                          // the green half keyed out
   });
 
-  it("un-keys colour from white", () => {
-    const half = new Uint8ClampedArray(start);
-    half.set([200, 100, 50, 128], (6 * bw + 6) * 4);
-    const { place } = aiInputs(picture, box, half, hole);
-    const result = { width: place.sw, height: place.sh, data: new Uint8ClampedArray(place.sw * place.sh * 4).fill(191) };
-    const out = aiPlace(result, place, half, hole);
+  it("a half-green edge goes half see-through, its colour kept with the green taken out, never pushed to magenta", () => {
+    const { place } = aiInputs(picture, box, start, hole);
+    const data = new Uint8ClampedArray(place.sw * place.sh * 4);
+    for (let i = 0; i < place.sw * place.sh; i++) data.set([60, 200, 90, 255], 4 * i);
+    const out = aiPlace({ width: place.sw, height: place.sh, data }, place, hole);
     const i = (6 * bw + 6) * 4;
-    // a = 128, ai = 191: c = (191 - 255 * (1 - 128 / 255)) / (128 / 255) = 127.5 -> 128
-    expect([...out.subarray(i, i + 4)]).toEqual([128, 128, 128, 128]);
+    // greenness 110: a = 1 - (110 - 40) / 80 = 0.125 (32); the colour its own, green clamped to its blue: 60, 90, 90
+    expect([...out.subarray(i, i + 4)]).toEqual([60, 90, 90, 32]);
+  });
+
+  it("takes the green tint out of what it keeps (a dark green shade of the background is no green line)", () => {
+    const { place } = aiInputs(picture, box, start, hole);
+    const data = new Uint8ClampedArray(place.sw * place.sh * 4);
+    for (let i = 0; i < place.sw * place.sh; i++) data.set([20, 50, 25, 255], 4 * i);     // greenness 25: kept, solid
+    const out = aiPlace({ width: place.sw, height: place.sh, data }, place, hole);
+    const i = (6 * bw + 6) * 4;
+    expect([...out.subarray(i, i + 4)]).toEqual([20, 25, 25, 255]);                      // green no more than red or blue
   });
 });
 

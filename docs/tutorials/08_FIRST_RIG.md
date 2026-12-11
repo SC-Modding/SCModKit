@@ -21,7 +21,7 @@ with yours.
   game's pictures from there; it never writes in the game's folder.
 
 ## 2. A new rig
-**Rigs** (under Scenes), then **New rig...** (the plus at the top; since SC Mod Studio 0.10.0 the Rigs page's buttons
+**Rigs** (under Scenes), then **New rig...** (the plus at the top; since SC Mod Studio 0.11.0 the Rigs page's buttons
 are icons: point at one to see its name):
 
 ![New rig](../img/tutorials/t08_new.jpg)

@@ -1,6 +1,6 @@
 """AI fill (rigs stage 2): the picture behind a cut part, made by the person's own ComfyUI at the address they set.
 
-The window prepares the crop (the picture around the hole over white, the hole pre-filled the built-in way, at least
+The window prepares the crop (the picture around the hole over green, the hole pre-filled the built-in way, at least
 1024 px on its short side) and the mask (the hole grown a little and softened); this sends both to ComfyUI's HTTP API
 as an inpaint job, the 1.1.5 add-on's recipe without its style reference, waits for it (a stop file ends the wait and
 interrupts ComfyUI), and brings the picture back. The Studio never downloads a model: the checkpoint is one ComfyUI lists.
@@ -72,18 +72,19 @@ def models(address):
 
 def words(checkpoint, own):
     """The positive and negative prompts: quality words (NoobAI's own when the checkpoint is one, as 1.1.5), the
-    person's words, and a plain background to key out."""
+    person's words, and a plain green background, which the window keys out."""
     noob = "noob" in checkpoint.lower()
     own = own.strip().strip(",").strip()
     pos = "masterpiece, best quality, " + ("newest, absurdres, highres, " if noob else "") + \
-          (own + ", " if own else "") + "simple background, white background"
+          (own + ", " if own else "") + "simple background, green background"
     neg = ("worst quality, low quality, old, early, " if noob else "") + \
           "lowres, bad anatomy, text, watermark, blurry, sketch, 3d, extra arms"
     return pos, neg
 
 
-# strength 0.6: the hole comes pre-filled the built-in way; 0.5 to 0.6 carried the art around it on (tried on the hero
-# sleeve, tools\SCModKit\check_cuts\ai_trials.py), 0.85 invented a sleeve or cloth of its own
+# strength 0.9, over a green background the window keys out: the hole comes pre-filled the built-in way for its colours,
+# and the AI draws it anew, sharp (tried on the hero sleeve, tools\SCModKit\check_cuts\ai_trials.py: three seeds drew
+# her bare arm under the sleeve; 0.6 kept the pre-fill's blur)
 def workflow(checkpoint, own, seed, image_name, mask_name):
     pos, neg = words(checkpoint, own)
     return {
@@ -99,7 +100,7 @@ def workflow(checkpoint, own, seed, image_name, mask_name):
         "8": {"class_type": "KSampler",
               "inputs": {"model": ["2", 0], "seed": seed, "steps": 32, "cfg": 6.0, "sampler_name": "euler_ancestral",
                          "scheduler": "normal", "positive": ["7", 0], "negative": ["7", 1], "latent_image": ["7", 2],
-                         "denoise": 0.6}},
+                         "denoise": 0.9}},
         "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["1", 2]}},
         # PreviewImage, not SaveImage: the picture goes to ComfyUI's temp folder (cleared as it starts), so no copy
         # of the game's art stays in its output folder

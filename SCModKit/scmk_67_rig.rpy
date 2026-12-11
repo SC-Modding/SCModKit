@@ -171,7 +171,9 @@ init -880 python:
 
     def _scmk_rig_cut_alpha(paint, pw, ph, box):
         # the cut's alpha over box, one byte a pixel: the painting sampled bilinearly at each pixel's centre, rounded
-        # (every weight is a multiple of 1/8, so the sums are exact and the rounding the same everywhere)
+        # (every weight is a multiple of 1/8, so the sums are exact and the rounding the same everywhere), then only
+        # where it's over half: 128 to 255 painted -> 1 to 255 cut. A bone's soft reach (its circle turned into paint,
+        # a soft brush's fringe) pulls the picture as before but isn't cut out with the part
         cols = _scmk_rig_cut_rows(paint, pw, ph, box)
         across = {}
 
@@ -188,7 +190,7 @@ init -880 python:
             f = v - j
             r0, r1 = row(min(max(j, 0), ph - 1)), row(min(max(j + 1, 0), ph - 1))
             g = 1.0 - f
-            out += bytes(int(g * a + f * b + 0.5) for a, b in zip(r0, r1))
+            out += bytes(max(0, 2 * int(g * a + f * b + 0.5) - 255) for a, b in zip(r0, r1))
         return out
 
     def _scmk_rig_cut_box(paint, pw, ph, w, h, margin=0):
