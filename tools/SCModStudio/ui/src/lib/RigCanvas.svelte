@@ -9,10 +9,12 @@
   import { addGesture, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
 
   let { model, url, selected, tool, placing = null, onadd, onchange, onselect, onerror, mask = null, overlay = null,
-        onmask, tint = null, onpoint, brush = null, onpaint, paintOverlay = null, view = null }: {
+        onmask, tint = null, onpoint, brush = null, onpaint, paintOverlay = null, view = null, meshLines = null }: {
     model: RigModel;
     /** the zoomed view of the picture (1.3.1), null for all of it */
     view?: View | null;
+    /** the mesh step: the Mesh view's edges (meshPath), drawn over the picture; null when off */
+    meshLines?: string | null;
     url: string | null;
     selected: string | null;
     tool: "move" | "add" | "circle" | "mask" | "paint";
@@ -214,6 +216,7 @@
   {#if tint}<image href={tint} x="0" y="0" width={W} height={H} preserveAspectRatio="none" />{/if}
   {#if paintOverlay}<image class="paint" href={paintOverlay.url} x="0" y="0" width={paintOverlay.w} height={paintOverlay.h}
                            preserveAspectRatio="none" />{/if}
+  {#if meshLines}<path class="mesh" d={meshLines} vector-effect="non-scaling-stroke" />{/if}
   {#if model.pin.left}<rect class="pin" x="0" y="0" width={model.pin.left} height={H} />{/if}
   {#if model.pin.right}<rect class="pin" x={W - model.pin.right} y="0" width={model.pin.right} height={H} />{/if}
   {#if model.pin.top}<rect class="pin" x="0" y="0" width={W} height={model.pin.top} />{/if}
@@ -315,6 +318,12 @@
   }
   .paint {
     opacity: 0.6;
+    pointer-events: none;
+  }
+  .mesh {
+    fill: none;
+    stroke: rgba(80, 200, 255, 0.55);
+    stroke-width: 1;
     pointer-events: none;
   }
   .brush {

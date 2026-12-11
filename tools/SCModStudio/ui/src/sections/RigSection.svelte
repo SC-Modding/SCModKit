@@ -26,6 +26,7 @@
   import MaskPanel from "../lib/MaskPanel.svelte";
   import { alphaFrom, type MaskDraw } from "../lib/masks";
   import { decodedPaint, mappedBones, mapsJson, mapsNotes, mapsOf } from "../lib/maps";
+  import { MESH_TIERS, meshJson, meshNote, meshOf, meshPath, needsMesh, paintingsDrawn, previewMesh, TIER_NAMES, type TierName } from "../lib/mesh";
   import { fromBase64, paintChanges, paintSize, paintStroke, savedAfter, shownPaint, startPaint, stroke, toBase64,
            withoutPaint } from "../lib/paint";
   import { outsideLink } from "../lib/live";
@@ -95,6 +96,7 @@
   // a stroke works on the bone's painting here (`working`) and lands as one undo step on release; the paintings are
   // read from paint/<bone>.png when a rig opens and written (or removed) after the sidecar's save
   let brushSize = $state(60);
+  let hardness = $state(0);          // the mesh step: 0 soft (as before), 100 hard; kept for the session as Size is
   let erasing = $state(false);
   let working: { bone: string; alpha: Uint8Array } | null = null;
   let paintTick = $state(0);
@@ -105,7 +107,7 @@
     if (!model || !selected) return;
     const [pw, ph] = paintSize(model.size[0], model.size[1]);
     if (!working || working.bone !== selected) working = { bone: selected, alpha: startPaint(model, selected) };
-    if (points.length) stroke(working.alpha, pw, ph, points, brushSize, erasing);
+    if (points.length) stroke(working.alpha, pw, ph, points, brushSize, erasing, hardness);
     paintTick++;
     if (!done) return;
     const w = working;
@@ -172,6 +174,11 @@
     } finally {
       if (folder === at) paintReady = true;
     }
+    // the mesh step: a rig painted before it has no mesh yet: Save builds it (until then the game draws it as before)
+    if (folder === at && model && needsMesh(model)) {
+      saved = "";
+      push("info", "This rig was painted before meshes: save it to build its mesh, so its painted edges bend where they're painted.");
+    }
   }
   async function readPaint(at: string, m: RigModel) {
     const paint: Record<string, string> = {};
@@ -219,8 +226,11 @@
     for (const line of mapsNotes(m)) push("info", line);
     const maps = mapsOf(m);
     const r = maps ? await api.rigMapsWrite(at, mapsJson(maps)) : await api.rigMapsRemove(at);
-    if (r.ok) return 0;
-    push("error", `maps.json couldn't be written: ${r.error}`);
+    // the mesh step: the mesh that follows the paintings, beside the maps (removed with them)
+    const mesh = maps ? meshOf(m) : null;
+    const r2 = r.ok ? (mesh ? await api.rigMeshWrite(at, meshJson(mesh)) : await api.rigMeshRemove(at)) : r;
+    if (r.ok && r2.ok) return 0;
+    push("error", `${r.ok ? "mesh.json" : "maps.json"} couldn't be written: ${r.ok ? (r2 as { error: string }).error : r.error}`);
     savedPaint = {};                  // the paintings count as unsaved, so the rig stays to save and the next save retries
     return 1;
   }
@@ -346,8 +356,17 @@
   // the paintings' numbers for the preview while it plays, and the paintings for What moves at High
   // (from the model the preview was made for, as its shader is: an undo meanwhile can't put them out of step)
   const mapsNow = $derived(playing && shownFor ? mapsOf(shownFor) : null);
-  const paintedNow = $derived(tier === "high" && model
-    ? Object.fromEntries(mappedBones(model).map((b) => [b, decodedPaint(model!.paint![b])])) : null);
+  // the Mesh view (the mesh step): the shown tier's mesh over the picture, and how many points
+  let showMesh = $state(false);
+  const meshTier = $derived((TIER_NAMES.includes(look.tier as TierName) ? look.tier : "high") as TierName);
+  const meshShown = $derived(showMesh && model ? previewMesh(model, meshTier) : null);
+  const meshLines = $derived(meshShown ? meshPath(meshShown) : null);
+  const meshSaid = $derived(meshShown ? meshNote(meshTier, meshShown, Math.max(MESH_TIERS[meshTier].cap, MESH_TIERS[meshTier].grid[0] * MESH_TIERS[meshTier].grid[1]))
+                                      : "No mesh: nothing is painted; the game bends this rig on its grid.");
+  // the mesh step: the previewed tier's mesh, from the paintings the preview was made from
+  const meshNow = $derived(playing && shownFor && TIER_NAMES.includes(look.tier as TierName) ? previewMesh(shownFor, look.tier as TierName) : null);
+  // What moves reads the paintings at every tier: the game draws them from the mesh there (the mesh step)
+  const paintedNow = $derived(model ? paintingsDrawn(model) : null);
   // the Motion view's animation: the one chosen, if the model has it (a new one before the preview knows it)
   const motionNames = $derived(model?.motion?.animations.map((a) => a.name) ?? []);
   const manim = $derived(look.anim && motionNames.includes(look.anim) ? look.anim
@@ -902,6 +921,8 @@
     {#each RIG_TOOLS as t (t.id)}
       {#if t.id === "whatmoves"}
         <button class="icon" class:on={whatMoves} aria-label={t.label} title={t.hint} onclick={() => (whatMoves = !whatMoves)}><Icon name={t.icon} size={18} /></button>
+      {:else if t.id === "mesh"}
+        <button class="icon" class:on={showMesh} aria-label={t.label} title={t.hint} onclick={() => (showMesh = !showMesh)}><Icon name={t.icon} size={18} /></button>
         <span class="sep"></span>
       {:else if t.id === "motion" || t.id === "preview"}
         <button class="icon" class:on={look.view === t.id} aria-label={t.label} title={t.hint}
@@ -914,8 +935,9 @@
     <span class="sep"></span>
     <button class="icon" aria-label={FIT.label} title={FIT.hint} disabled={!view} onclick={() => (view = null)}><Icon name={FIT.icon} size={18} /></button>
     <span class="zoom" title="The zoom, as much of Fit">{zoomPercent(view ?? fitView(model.size[0], model.size[1]), model.size[0])}%</span>
-    {#if look.view === "edit" && whatMoves && pointSaid}<span class="note">{pointSaid}</span>
-    {:else if look.view === "edit" && tool === "paint"}<span class="note">{selected ? `Painting ${selected}: paint where it moves the picture, erase where it shouldn't.` : "Select a bone, then paint where it moves the picture."}</span>
+    {#if look.view === "edit" && showMesh && tool !== "paint"}<span class="note">{meshSaid}</span>
+    {:else if look.view === "edit" && whatMoves && pointSaid}<span class="note">{pointSaid}</span>
+    {:else if look.view === "edit" && tool === "paint"}<span class="note">{selected ? `Painting ${selected}: paint where it moves the picture, erase where it shouldn't.` : "Select a bone, then paint where it moves the picture."}{showMesh ? ` ${meshSaid}` : ""}</span>
     {:else if look.view === "edit" && tool === "add"}<span class="note">{placing ? `Drag from ${placing}'s joint to the tip of its part.` : "Drag from the joint it bends at to the tip of the part."}</span>
     {:else if playing && said && !shown?.errors.length}<span class="note">{said}</span>{:else if model.locked}<span class="locked">{model.locked}</span>{:else if note}<span class="note">{note}</span>{/if}
   </div>
@@ -924,7 +946,7 @@
       <div class="canvas" use:zoomPan={{ W: model.size[0], H: model.size[1], get: () => view ?? fitView(model!.size[0], model!.size[1]),
                                           set: (v) => (view = v.w >= model!.size[0] ? null : v) }}>
         {#if playing && shown && !shown.errors.length}
-          <RigPreview {view} preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow}
+          <RigPreview {view} preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow} mesh={meshNow}
                       ontick={(p) => (phase = p)} {posing} {ghosts} pickable={look.view === "motion"}
                       onpick={(n) => (selected = n)} ondrag={poseDragged} />
         {:else if playing && shown}
@@ -932,7 +954,7 @@
         {:else if playing}
           <p class="loading">Getting the preview…</p>
         {:else}
-          <RigCanvas {view} {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
+          <RigCanvas {view} {meshLines} {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
                      tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y, paintedNow))}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
@@ -1018,9 +1040,12 @@
             <button class="small" class:on={erasing} onclick={() => (erasing = true)}>Erase</button></span>
           <span class="name">Size {brushSize} px</span>
           <input type="range" min="10" max="300" step="5" bind:value={brushSize} aria-label="Brush size" />
+          <span class="name" title="Soft fades from the brush's middle; hard keeps full strength almost to its rim, for an edge that bends cleanly">Hardness {hardness}</span>
+          <input type="range" min="0" max="100" step="5" bind:value={hardness} aria-label="Brush hardness" />
         </div>
-        <p class="muted">Paint where the bone moves the picture, erase where it shouldn't. Each stroke becomes the
-          bone's soft dabs, which the game draws on every machine. The first stroke turns its reach circle into paint,
+        <p class="muted">Paint where the bone moves the picture, erase where it shouldn't. Each stroke goes into the
+          rig's mesh when you save, which the game bends the picture by at every quality (an older kit draws the
+          bone's soft dabs instead). Paint an edge hard to have it bend cleanly. The first stroke turns its reach circle into paint,
           so the eraser can take any of it away. What moves shows who moves what.</p>
       </section>
     {:else if tool === "mask"}

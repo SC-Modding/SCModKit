@@ -19,12 +19,17 @@ export function paintSize(w: number, h: number): [number, number] {
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
-/** A stroke of the soft round brush (its diameter `size` picture pixels, 10 to 300) through `points` (picture
- *  pixels): paint toward full by the brush's falloff from its middle to its edge, or erase: nothing left in the
- *  brush's middle half, a smooth fade out to its edge. */
+/** A stroke of the round brush (its diameter `size` picture pixels, 10 to 300) through `points` (picture pixels):
+ *  paint toward full, or erase toward nothing. `hardness` (0 to 100, mesh step): the brush is full out to that share
+ *  of its radius, then fades to its rim (at 100 over its last 8 px, half the radius for a tiny brush); 0 is the soft
+ *  brush, fading from its middle. Erasing takes everything at least in the brush's middle half. */
 export function stroke(alpha: Uint8Array, pw: number, ph: number, points: [number, number][], size: number,
-                       erase: boolean): void {
+                       erase: boolean, hardness = 0): void {
   const R = Math.min(300, Math.max(10, size)) / 2;
+  const h = Math.min(100, Math.max(0, hardness)) / 100;
+  const fade = h > 0 ? Math.max(R * (1 - h), Math.min(8, R / 2)) : R;     // the soft rim's width
+  const full = R - fade;                                                   // full strength out to here
+  const erased = Math.max(R / 2, full);                                    // erased entirely out to here
   const dabAt = (x: number, y: number) => {
     const i0 = Math.max(0, Math.floor((x - R) / SCALE)), i1 = Math.min(pw - 1, Math.ceil((x + R) / SCALE));
     const j0 = Math.max(0, Math.floor((y - R) / SCALE)), j1 = Math.min(ph - 1, Math.ceil((y + R) / SCALE));
@@ -33,11 +38,11 @@ export function stroke(alpha: Uint8Array, pw: number, ph: number, points: [numbe
         const d = Math.hypot(i * SCALE + SCALE / 2 - x, j * SCALE + SCALE / 2 - y);
         if (d >= R) continue;
         const k = j * pw + i;
-        // painting goes toward full by the brush's soft falloff; erasing takes away all of the middle half, whatever
-        // was there (a faint pull too), then less and less to the edge (1.3.1: it used to cap at the falloff, which
-        // left a bone's usual pull everywhere but the brush's very middle)
-        if (erase) alpha[k] = Math.round(alpha[k] * smooth(2 * d / R - 1));
-        else alpha[k] = Math.max(alpha[k], Math.round((1 - smooth(d / R)) * 255));
+        // painting goes toward full by the brush's falloff past its full part; erasing takes away everything inside
+        // its erased part, whatever was there (a faint pull too), then less and less to the edge (1.3.1: it used to cap
+        // at the falloff, which left a bone's usual pull everywhere but the brush's very middle)
+        if (erase) alpha[k] = Math.round(alpha[k] * smooth((d - erased) / (R - erased)));
+        else alpha[k] = Math.max(alpha[k], Math.round((1 - smooth((d - full) / (R - full))) * 255));
       }
     }
   };

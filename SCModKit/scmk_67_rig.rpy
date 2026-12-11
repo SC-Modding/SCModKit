@@ -36,6 +36,7 @@
 init -880 python:
 
     import base64 as _scmk_rig_base64
+    import struct as _scmk_rig_struct
     import json as _scmk_rig_json
     import math as _scmk_rig_math
     import types as _scmk_rig_types
@@ -212,6 +213,7 @@ init -880 python:
     # ---- the rig ---------------------------------------------------------------------------------------------
     class SCMKRig(object):
         maps, maps_file, maps_path = {}, None, None    # (1.3) for a rig restored from a save made before maps
+        meshes, mesh_file, mesh_path = {}, None, None  # (the mesh step) for one from a save made before meshes
 
         def __init__(self, skeleton, skin):
             if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -325,6 +327,11 @@ init -880 python:
             maps_file = skin.get("maps")
             self.maps_file = maps_file if isinstance(maps_file, str) and maps_file else None
             self.maps = {}
+            # the mesh step: the file named here holds a mesh a tier that follows the paintings (read by the loader: a
+            # wrong one leaves the rig as before; an older kit ignores the key and draws its grid)
+            mesh_file = skin.get("mesh")
+            self.mesh_file = mesh_file if isinstance(mesh_file, str) and mesh_file else None
+            self.meshes = {}
             self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
             if self.floor <= 0:
                 raise ValueError("root_floor is not above 0")
@@ -619,6 +626,108 @@ init -880 python:
             self.maps = maps
             return ""
 
+        # ---- the mesh step: a mesh a tier that follows the paintings, from the rig's mesh.json -------------------
+        def set_mesh(self, data):
+            # the file's meshes, checked; "" when fine, else why not (then no mesh: the rig draws as before)
+            self.meshes = {}
+            try:
+                if not isinstance(data, _SCMK_RIG_DICT) or data.get("format") != 1:
+                    return 'it is not {"format": 1, ...}'
+                size = data.get("size")
+                if not isinstance(size, _SCMK_RIG_LIST) or len(size) != 2 or \
+                        (int(round(_scmk_rig_num(size[0], "size"))), int(round(_scmk_rig_num(size[1], "size")))) != self.size:
+                    return "its size is not the skin's ({} x {})".format(*self.size)
+                tiers = data.get("tiers")
+                if not isinstance(tiers, _SCMK_RIG_DICT):
+                    return 'it has no "tiers"'
+                meshes = {}
+                for tier, one in tiers.items():
+                    if tier not in SCMK_TIER_KNOBS:
+                        continue                         # a tier this kit doesn't have (a later kit's): not read
+                    if not isinstance(one, _SCMK_RIG_DICT):
+                        return "its {} mesh is not an object".format(tier)
+                    # points: little-endian uint16 pairs in eighths of a pixel; triangles: uint16 (or uint32 with
+                    # "index": 32) point indices, three a triangle
+                    pb = _scmk_rig_base64.b64decode(one.get("points") or "")
+                    tb = _scmk_rig_base64.b64decode(one.get("triangles") or "")
+                    wide = one.get("index") == 32
+                    if not pb or len(pb) % 4 or not tb or len(tb) % (12 if wide else 6):
+                        return "its {} mesh is cut short".format(tier)
+                    flat = _scmk_rig_struct.unpack("<{}H".format(len(pb) // 2), pb)
+                    points = tuple(zip([v / 8.0 for v in flat[0::2]], [v / 8.0 for v in flat[1::2]]))
+                    n = len(points)
+                    if n > 65535:
+                        return "its {} mesh has {} points, 65535 at most".format(tier, n)
+                    idx = _scmk_rig_struct.unpack("<{}{}".format(len(tb) // (4 if wide else 2), "I" if wide else "H"), tb)
+                    if max(idx) >= n:
+                        return "its {} mesh names a point it doesn't have".format(tier)
+                    tris = tuple(zip(idx[0::3], idx[1::3], idx[2::3]))
+                    area = 0.0
+                    for a, b, c in tris:
+                        (ax, ay), (bx, by), (cx, cy) = points[a], points[b], points[c]
+                        area += abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2.0
+                    if abs(area - self.size[0] * self.size[1]) > 0.01 * self.size[0] * self.size[1]:
+                        return "its {} mesh doesn't cover the picture".format(tier)
+                    bones = one.get("bones")
+                    if not isinstance(bones, _SCMK_RIG_LIST) or len(bones) > SCMK_RIG_MAP_BONES or len(set(bones)) != len(bones):
+                        return "its {} mesh has a wrong list of bones ({} at most)".format(tier, SCMK_RIG_MAP_BONES)
+                    values = {}
+                    for bone in bones:
+                        if bone not in self.strength:
+                            return "it names {}, which has no circle in the skin".format(bone)
+                        text = (one.get("values") or {}).get(bone)
+                        v = _scmk_rig_base64.b64decode(text) if isinstance(text, str) else None
+                        if v is None or len(v) != n:
+                            return "{}'s values in its {} mesh are not one a point".format(bone, tier)
+                        values[bone] = v
+                    meshes[tier] = (points, tris, tuple(bones), values, self._mesh_cells(points, tris))
+            except (ValueError, TypeError, _scmk_rig_struct.error) as e:
+                return str(e)
+            self.meshes = meshes
+            return ""
+
+        def _mesh_cells(self, points, tris):
+            # which triangles touch each of 32 x 32 cells over the picture: a point's triangle found among few
+            w, h = self.size
+            cells = {}
+            for t, (a, b, c) in enumerate(tris):
+                xs = (points[a][0], points[b][0], points[c][0])
+                ys = (points[a][1], points[b][1], points[c][1])
+                for i in range(max(0, int(min(xs) / w * 32)), min(31, int(max(xs) / w * 32)) + 1):
+                    for j in range(max(0, int(min(ys) / h * 32)), min(31, int(max(ys) / h * 32)) + 1):
+                        cells.setdefault((i, j), []).append(t)
+            return cells
+
+        def mesh_layout(self, skin, tier):
+            # the skin bones (their indices) drawn by the tier's mesh values, the first 16 in skin order
+            mesh = getattr(self, "meshes", {}).get(tier)
+            if not mesh:
+                return ()
+            return tuple(i for i, b in enumerate(skin) if b[0] in mesh[3])[:SCMK_RIG_MAP_BONES]
+
+        def mesh_value(self, tier, bone, x, y):
+            # a painted bone's pull at (x, y) on the tier's mesh: straight between its triangle's three points
+            points, tris, bones, values, cells = self.meshes[tier]
+            w, h = self.size
+            i, j = min(31, max(0, int(x / w * 32))), min(31, max(0, int(y / h * 32)))
+            v = values[bone]
+            best = None
+            for t in cells.get((i, j), ()):
+                a, b, c = tris[t]
+                (ax, ay), (bx, by), (cx, cy) = points[a], points[b], points[c]
+                den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+                if den == 0:
+                    continue
+                la = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den
+                lb = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den
+                lc = 1.0 - la - lb
+                worst = min(la, lb, lc)
+                if best is None or worst > best[0]:
+                    best = (worst, la * v[a] + lb * v[b] + lc * v[c])
+                if worst >= -1e-9:
+                    break
+            return (best[1] if best else 0.0) / 255.0 * 20.0
+
         def map_layout(self, skin, grid):
             # the skin bones (their indices) drawn by their painting on this grid, the first 16 in skin order
             by = self.maps.get("{}x{}".format(grid[0], grid[1]), {})
@@ -640,10 +749,14 @@ init -880 python:
             skin = self.drawn_skin()
             row = _scmk_motion_knobs_now()
             grid = row["grid"]
-            mapped = self.map_layout(skin, grid) if row.get("paint_maps") else ()
+            tier = _scmk_rig_tier_of(row)
+            meshed = tier in getattr(self, "meshes", {})
+            mapped = self.mesh_layout(skin, tier) if meshed else self.map_layout(skin, grid) if row.get("paint_maps") else ()
             by = self.maps.get("{}x{}".format(grid[0], grid[1]), {})
             for i, (bone, cx, cy, r) in enumerate(skin):
-                if i in mapped:
+                if i in mapped and meshed:
+                    w = self.mesh_value(tier, bone, x, y)
+                elif i in mapped:
                     w = self._map_value(by[bone], grid, x, y)
                 else:
                     w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * self.strength[bone]
@@ -758,6 +871,36 @@ init -880 python:
             return None
         return layout, mesh
 
+    def _scmk_rig_tier_of(row):
+        # the tier a knobs row is (the kit's rows are themselves, not copies)
+        for name, r in SCMK_TIER_KNOBS.items():
+            if r is row:
+                return name
+        return None
+
+    def _scmk_rig_mesh_from(mesh, w, h, values):
+        # (the mesh step) a tier's mesh as Ren'Py's mesh: its points, each with its texture place and the drawn mapped
+        # bones' values (bytes) / 255, and its triangles
+        layout_cls, mesh_cls = _scmk_rig_map_api()
+        points, tris = mesh[0], mesh[1]
+        layout = layout_cls()
+        layout.add_attribute("a_tex_coord", 2)
+        vecs = (len(values) + 3) // 4
+        for k in range(vecs):
+            layout.add_attribute("a_m{}".format(k), 4)
+        n = len(points)
+        out = mesh_cls(layout, n, len(tris))
+        stride = 2 + 4 * vecs
+        data = [0.0] * (stride * n)
+        data[0::stride] = [x / float(w) for x, y in points]
+        data[1::stride] = [y / float(h) for x, y in points]
+        for q, vals in enumerate(values):
+            data[2 + q::stride] = [b / 255.0 for b in vals]
+        out.set_geometry_data([c for p in points for c in p])
+        out.set_attribute_data(data)
+        out.set_triangle_data([i for t in tris for i in t])
+        return out
+
     def _scmk_rig_map_mesh(w, h, cols, rows, values):
         # a cols x rows grid over a w x h picture (point j * cols + i at (i w / (cols - 1), j h / (rows - 1)), as the
         # Studio's), each point carrying its texture place and the mapped bones' values (bytes, one a point) / 255
@@ -800,6 +943,7 @@ init -880 python:
         nosave = list(getattr(renpy.Displayable, "nosave", [])) + ["_mesh", "_mesh_key", "_tex"]
 
         _mapped, _maps_off = (), False          # (1.3) for a layer restored from a save made before maps
+        _meshed = False                          # (the mesh step) for a layer restored from a save made before it
 
         def after_setstate(self):
             self._mesh = self._mesh_key = self._tex = None
@@ -830,7 +974,14 @@ init -880 python:
             # the bones drawn by their painting (1.3): at a tier that draws maps, on a grid the rig has them for, with
             # Ren'Py's mesh internals there (the fallback Model can't carry them)
             maps_here = row.get("paint_maps") and not self._use_model and not self._maps_off and _scmk_rig_map_api()
-            self._mapped = rig.map_layout(self._skin, self.grid) if maps_here else ()
+            # the mesh step: a tier the rig has a mesh for draws on it, its painted bones by its values (at every tier;
+            # not a layer given a grid of its own)
+            self._meshed = bool(tier in getattr(rig, "meshes", {}) and self._grid_given is None and not self._use_model
+                                and not self._maps_off and _scmk_rig_map_api())
+            if self._meshed:
+                self._mapped = rig.mesh_layout(self._skin, tier)
+            else:
+                self._mapped = rig.map_layout(self._skin, self.grid) if maps_here else ()
             self.u = {"u_floor": rig.floor, "u_pin": rig.pin, "u_size": (float(rig.size[0]), float(rig.size[1]))}
             j = 0
             for i, (bone, cx, cy, r) in enumerate(self._skin):
@@ -913,7 +1064,18 @@ init -880 python:
             cr = renpy.display.im.render_for_texture(self._texture(), w, h, st, at)
             rv = renpy.display.render.Render(w, h)
             rv.blit(cr, (0, 0))
-            key = (w, h) + self.grid + (self._mapped,)
+            key = (w, h) + self.grid + (self._mapped, self._meshed and self._tier)
+            if self._mesh_key != key and self._meshed:
+                try:
+                    mesh = self.rig.meshes[self._tier]
+                    self._mesh = _scmk_rig_mesh_from(mesh, w, h, [mesh[3][self._skin[i][0]] for i in self._mapped])
+                    self._mesh_key = key
+                    self.meshes_made += 1
+                except Exception:
+                    # this Ren'Py's mesh calls differ: maps off for this layer (the mesh too), its dabs drawn instead
+                    self._maps_off, self._tier = True, None
+                    self._sync()
+                    key = (w, h) + self.grid + (self._mapped, False)
             if self._mesh_key != key:
                 if self._mapped:
                     try:
@@ -927,7 +1089,7 @@ init -880 python:
                 if not self._mapped:
                     self._mesh = _scmk_rig_mesh_api().texture_grid_mesh(self.grid[0], self.grid[1], 0.0, 0.0, w, h,
                                                                         0.0, 0.0, 1.0, 1.0)
-                self._mesh_key = (w, h) + self.grid + (self._mapped,)
+                self._mesh_key = (w, h) + self.grid + (self._mapped, False)
                 self.meshes_made += 1
             rv.mesh = self._mesh
             for s in self.shaders:
@@ -969,6 +1131,23 @@ init -880 python:
             if problem:
                 rig.maps = {}
                 mod.log("{}: {}; the rig draws its painted bones by their dabs".format(path, problem))
+        if rig.mesh_file:
+            # the mesh step: anything wrong leaves the rig as before (maps at High and up, dabs below), in one line
+            folder = skin_path.replace("\\", "/").rpartition("/")[0]
+            path = folder + "/" + rig.mesh_file if folder else rig.mesh_file
+            rig.mesh_path = path
+            if not mod.loadable(path):
+                problem = "it is not there"
+            else:
+                try:
+                    problem = rig.set_mesh(_scmk_rig_json.loads(mod.read(path).decode("utf-8-sig")))
+                except ValueError as e:
+                    problem = "it is not valid JSON ({})".format(e)
+                except Exception as e:                  # anything at all: the mesh goes, never the rig
+                    problem = "it couldn't be used ({})".format(e)
+            if problem:
+                rig.meshes = {}
+                mod.log("{}: {}; the rig draws as it did without it".format(path, problem))
         try:
             rig.shader = _scmk_rig_shaders(rig.dab_layout(rig.skin))
             for tier in SCMK_TIERS:              # a smaller skin at a lower tier: its shader made now too
@@ -978,6 +1157,9 @@ init -880 python:
                 _scmk_rig_shaders(rig.dab_layout(drawn), ())
                 if mapped:
                     _scmk_rig_shaders(rig.dab_layout(drawn, mapped), mapped)
+                meshed = rig.mesh_layout(drawn, tier) if _scmk_rig_map_api() else ()
+                if meshed:
+                    _scmk_rig_shaders(rig.dab_layout(drawn, meshed), meshed)
         except ValueError:
             raise
         except Exception as e:

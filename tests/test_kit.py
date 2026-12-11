@@ -6781,6 +6781,88 @@ class Rig(unittest.TestCase):
         self.assertEqual(rig.maps, {})
         self.assertEqual(len(logged), 1)
 
+    # ---- the mesh step: a mesh a tier that follows the painting, from mesh.json beside the skin ----------------
+    @staticmethod
+    def mesh(bones=("hand",), size=(400, 200), tiers=("light", "medium", "high", "ultra", "extreme")):
+        # two squares (left, right) of four triangles each round its centre; each bone full on the left square's points
+        import base64, struct
+        w, h = size
+        pts = [(0, 0), (w / 2.0, 0), (w, 0), (0, h), (w / 2.0, h), (w, h), (w / 4.0, h / 2.0), (3 * w / 4.0, h / 2.0)]
+        tris = [(6, 0, 1), (6, 1, 4), (6, 4, 3), (6, 3, 0), (7, 1, 2), (7, 2, 5), (7, 5, 4), (7, 4, 1)]
+        vals = bytes([255, 255, 0, 255, 255, 0, 255, 0])
+        one = {"points": base64.b64encode(struct.pack("<{}H".format(2 * len(pts)), *[int(round(c * 8)) for p in pts for c in p])).decode(),
+               "triangles": base64.b64encode(struct.pack("<{}H".format(3 * len(tris)), *[i for t in tris for i in t])).decode(),
+               "index": 16, "bones": list(bones), "values": {b: base64.b64encode(vals).decode() for b in bones}}
+        return {"format": 1, "size": list(size), "tiers": {t: dict(one) for t in tiers}}
+
+    def meshed_rig(self, data, quality="high", **kw):
+        raw = {"rig/mesh.json": (data if isinstance(data, bytes) else json.dumps(data).encode("utf-8"))}
+        k, motion = self.kit(skin=dict(self.SKIN, mesh="mesh.json"), raw=raw, **kw)
+        k["persistent"].scmk_g_quality = quality
+        logged = []
+        k["scmk"].me.log = logged.append
+        return k, motion.rig("rig/skeleton.json", "rig/skin.json"), logged
+
+    def test_mesh_pulls_at_every_tier(self):
+        k, rig, logged = self.meshed_rig(self.mesh())
+        self.assertEqual(logged, [])
+        pose = rig.pose(1)
+        for q in ("light", "medium", "high", "ultra", "extreme"):
+            k["persistent"].scmk_g_quality = q
+            self.assertPoint(rig.at(pose, 100, 100), self.apply(pose["hand"], 100, 100), delta=0.5)   # painted, left
+            self.assertPoint(rig.at(pose, 398, 100), self.apply(pose["root"], 398, 100), delta=1.0)   # not painted
+
+    def test_mesh_drawn_as_it_is(self):
+        k, rig, logged = self.meshed_rig(self.mesh(), quality="light")
+        layer = rig.skinned("body.png", rig.pose(1))
+        self.assertEqual(layer.shaders[-1], "scmk.rig.skin2_m1")
+        mesh = layer.render(400, 200, 0, 0).mesh
+        self.assertIsInstance(mesh, FakeMesh2)
+        self.assertEqual(mesh.layout.attributes, [("a_tex_coord", 2), ("a_m0", 4)])
+        self.assertEqual(mesh.points, 8)
+        self.assertEqual(mesh.geometry[:6], [0.0, 0.0, 200.0, 0.0, 400.0, 0.0])
+        self.assertEqual(mesh.attributes[:6], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0])          # point 0: u, v, the hand's 255
+        self.assertEqual(mesh.triangle_data[:3], [6, 0, 1])
+        self.assertEqual(len(mesh.triangle_data), 24)
+
+    def test_mesh_problems_draw_as_before(self):
+        import base64
+        good = self.mesh()
+        sized = self.mesh(size=(800, 200))
+        stranger = self.mesh(bones=("hand", "arm"))                                   # arm has no circle in "skin"
+        short = json.loads(json.dumps(good))
+        short["tiers"]["high"]["values"]["hand"] = base64.b64encode(b"x" * 3).decode()
+        outside = json.loads(json.dumps(good))
+        import struct
+        outside["tiers"]["high"]["triangles"] = base64.b64encode(struct.pack("<3H", 0, 1, 99)).decode()
+        cut = json.loads(json.dumps(good))
+        cut["tiers"]["high"]["points"] = cut["tiers"]["high"]["points"][:10]
+        for bad in (sized, stranger, short, outside, cut, b"not json"):
+            k, rig, logged = self.meshed_rig(bad)
+            self.assertIsNotNone(rig)
+            self.assertEqual(rig.meshes, {})
+            self.assertEqual(len(logged), 1)
+            self.assertIn("mesh.json", logged[0])
+            self.assertEqual(rig.skinned("body.png", rig.pose(1)).shaders[-1], "scmk.rig.skin2")
+
+    def test_mesh_beside_maps(self):
+        raw = {"rig/mesh.json": json.dumps(self.mesh()).encode("utf-8"),
+               "rig/maps.json": json.dumps(self.maps(["hand"])).encode("utf-8")}
+        k, motion = self.kit(skin=dict(self.SKIN, maps="maps.json", mesh="mesh.json"), raw=raw)
+        k["persistent"].scmk_g_quality = "high"
+        rig = motion.rig("rig/skeleton.json", "rig/skin.json")
+        self.assertEqual(rig.skinned("body.png", rig.pose(1)).render(400, 200, 0, 0).mesh.points, 8)   # the mesh's
+
+    def test_mesh_old_save_rig(self):
+        # a rig restored from a save made before the mesh step has no meshes: it draws as it did
+        k, rig, logged = self.meshed_rig(self.mesh())
+        layer = rig.skinned("body.png", rig.pose(1))
+        for name in ("meshes", "mesh_file"):
+            del rig.__dict__[name]
+        layer.after_setstate()
+        layer.set_pose(rig.pose(1))
+        self.assertEqual(layer.render(400, 200, 0, 0).mesh[0], "grid mesh")
+
     def test_maps_old_save_layer(self):
         # review of 1.3 D: a layer (and rig) restored from a save made before 1.3 D has no _mapped or maps: it draws
         k, rig, logged = self.mapped_rig(self.maps(["hand"]))

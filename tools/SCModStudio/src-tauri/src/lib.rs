@@ -54,6 +54,8 @@ pub fn run() {
             commands::rig_paint_write,
             commands::rig_paint_remove,
             commands::rig_maps_write,
+            commands::rig_mesh_write,
+            commands::rig_mesh_remove,
             commands::rig_maps_remove,
         ])
         .build(tauri::generate_context!())

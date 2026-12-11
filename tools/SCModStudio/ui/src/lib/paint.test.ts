@@ -89,6 +89,41 @@ describe("the eraser", () => {
   });
 });
 
+// a brush's Hardness (0 soft, today's; 100 hard: full strength to 8 px from its rim)
+describe("hardness", () => {
+  const W = 480, H = 320;
+  const dab = (value: number, erase: boolean, hardness?: number) => {
+    const [pw, ph] = paintSize(W, H);
+    const a = new Uint8Array(pw * ph).fill(value);
+    if (hardness === undefined) stroke(a, pw, ph, [[240, 160]], 160, erase);
+    else stroke(a, pw, ph, [[240, 160]], 160, erase, hardness);
+    return { a, pw, ph };
+  };
+  const cells = (pw: number, ph: number) =>
+    Array.from({ length: pw * ph }, (_, k) => ({ k, d: Math.hypot((k % pw) * 4 + 2 - 240, Math.floor(k / pw) * 4 + 2 - 160) }));
+
+  it("a hard brush paints full strength almost to its rim", () => {
+    const { a, pw, ph } = dab(0, false, 100);
+    for (const { k, d } of cells(pw, ph)) {
+      if (d <= 72) expect(a[k]).toBe(255);
+      if (d > 80) expect(a[k]).toBe(0);
+    }
+  });
+
+  it("hardness 0 is today's brush", () => {
+    expect(Array.from(dab(0, false, 0).a)).toEqual(Array.from(dab(0, false).a));
+    expect(Array.from(dab(13, true, 0).a)).toEqual(Array.from(dab(13, true).a));
+  });
+
+  it("a hard eraser clears almost to its rim", () => {
+    const { a, pw, ph } = dab(13, true, 100);
+    for (const { k, d } of cells(pw, ph)) {
+      if (d <= 72) expect(a[k]).toBe(0);
+      if (d > 80) expect(a[k]).toBe(13);
+    }
+  });
+});
+
 describe("circleToPaint", () => {
   it("is the circle's soft shape, full paint being strength 20", () => {
     const [pw, ph] = paintSize(800, 800);

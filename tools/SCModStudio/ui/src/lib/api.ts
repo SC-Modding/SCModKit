@@ -167,6 +167,8 @@ export function makeApi(invoke: Invoke, push: Push) {
     rigPaintRemove: (folder: string, bone: string) => attempt<null>("rig_paint_remove", { folder, bone }),
     rigMapsWrite: (folder: string, text: string) => attempt<null>("rig_maps_write", { folder, text }),
     rigMapsRemove: (folder: string) => attempt<null>("rig_maps_remove", { folder }),
+    rigMeshWrite: (folder: string, text: string) => attempt<null>("rig_mesh_write", { folder, text }),
+    rigMeshRemove: (folder: string) => attempt<null>("rig_mesh_remove", { folder }),
     rigPicture: (profileId: string | null, folder: string, picture: Picture) =>
       attempt<ArrayBuffer | number[]>("rig_picture", { profileId, folder, picture }),
     modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),

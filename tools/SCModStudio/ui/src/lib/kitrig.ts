@@ -2,6 +2,7 @@
 // so the window poses a rig as the game does. The sidecar's rig.preview has the kit itself read the rig first (its
 // refusals, the deepest moment, each tier's drawn bones), so nothing is checked again here. The numbers are pinned by
 // fixtures/kitrig.json, which the kit's own maths wrote (sidecar/kitrig_fixture.py): keep the order of operations.
+import type { MeshFile, TierMesh } from "./mesh";
 
 export type Affine = [number, number, number, number, number, number];   // (a, b, c, d, tx, ty): x' = a x + b y + tx
 export type Pose = Record<string, Affine>;
@@ -363,8 +364,58 @@ export class KitRig {
     return [lx, -ly];
   }
 
-  /** Where the picture's point (x, y) is in pose, weighted as the graphics card does over the drawn skin bones (the
-   *  quality tier's, from rig.preview, in the kit's order: its first holds the rest). */
+  /** The rig's meshes (the mesh step: mesh.json, a mesh a tier), each with the triangles touching each of 32 x 32
+   *  cells, as the kit finds a point's triangle. */
+  meshes: Record<string, TierMesh & { cells: Map<number, number[]> }> = {};
+
+  setMesh(f: MeshFile | null): void {
+    this.meshes = {};
+    if (!f) return;
+    const [w, h] = this.size;
+    for (const [tier, m] of Object.entries(f.tiers)) {
+      const cells = new Map<number, number[]>();
+      for (let t = 0; t < m.triangles.length / 3; t++) {
+        const [a, b, c] = [m.triangles[3 * t], m.triangles[3 * t + 1], m.triangles[3 * t + 2]];
+        const xs = [m.points[2 * a], m.points[2 * b], m.points[2 * c]], ys = [m.points[2 * a + 1], m.points[2 * b + 1], m.points[2 * c + 1]];
+        for (let i = Math.max(0, Math.trunc((Math.min(...xs) / w) * 32)); i <= Math.min(31, Math.trunc((Math.max(...xs) / w) * 32)); i++) {
+          for (let j = Math.max(0, Math.trunc((Math.min(...ys) / h) * 32)); j <= Math.min(31, Math.trunc((Math.max(...ys) / h) * 32)); j++) {
+            const k = i * 32 + j;
+            (cells.get(k) ?? cells.set(k, []).get(k)!).push(t);
+          }
+        }
+      }
+      this.meshes[tier] = { ...m, cells };
+    }
+  }
+
+  /** The drawn bones (their indices) drawn by the tier's mesh values: the first 16 in drawn order. */
+  meshLayout(drawn: string[], tier: string | null): number[] {
+    const m = tier ? own(this.meshes, tier) : undefined;
+    return m ? drawn.map((b, i) => (m.bones.includes(b) ? i : -1)).filter((i) => i >= 0).slice(0, 16) : [];
+  }
+
+  // a painted bone's pull at (x, y) on the tier's mesh: straight between its triangle's three points (the kit's
+  // mesh_value: the triangle the point is most inside, among those touching its cell)
+  private meshValue(tier: string, bone: string, x: number, y: number): number {
+    const m = this.meshes[tier], P = m.points, v = m.values[bone];
+    const [w, h] = this.size;
+    const i = Math.min(31, Math.max(0, Math.trunc((x / w) * 32))), j = Math.min(31, Math.max(0, Math.trunc((y / h) * 32)));
+    let best: [number, number] | null = null;
+    for (const t of m.cells.get(i * 32 + j) ?? []) {
+      const a = m.triangles[3 * t], b = m.triangles[3 * t + 1], c = m.triangles[3 * t + 2];
+      const ax = P[2 * a], ay = P[2 * a + 1], bx = P[2 * b], by = P[2 * b + 1], cx = P[2 * c], cy = P[2 * c + 1];
+      const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (den === 0) continue;
+      const la = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den;
+      const lb = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den;
+      const lc = 1.0 - la - lb;
+      const worst = Math.min(la, lb, lc);
+      if (best === null || worst > best[0]) best = [worst, la * v[a] + lb * v[b] + lc * v[c]];
+      if (worst >= -1e-9) break;
+    }
+    return ((best ? best[1] : 0) / 255.0) * 20.0;
+  }
+
   /** The rig's maps (1.3 D: maps.json's bytes by grid and bone). */
   setMaps(maps: { grids: Record<string, Record<string, Uint8Array>> } | null): void {
     this.maps = maps?.grids ?? {};
@@ -387,15 +438,19 @@ export class KitRig {
     return (((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 255.0) * 20.0;
   }
 
-  /** A point moved by the pose; `grid` (1.3 D): the tier's grid where it draws maps (High and up), else null. */
-  at(pose: Pose, x: number, y: number, drawn: string[], grid: [number, number] | null = null): [number, number] {
+  /** A point moved by the pose; `grid` (1.3 D): the tier's grid where it draws maps (High and up), else null; `tier`
+   *  (the mesh step): the tier, whose mesh (if the rig has one) gives its painted bones' values. */
+  at(pose: Pose, x: number, y: number, drawn: string[], grid: [number, number] | null = null,
+     tier: string | null = null): [number, number] {
     let ax = 0.0, ay = 0.0, tot = 0.0;
-    const mapped = this.mapLayout(drawn, grid);
+    const meshed = !!tier && Object.hasOwn(this.meshes, tier);
+    const mapped = meshed ? this.meshLayout(drawn, tier) : this.mapLayout(drawn, grid);
     const by = grid ? own(this.maps, `${grid[0]}x${grid[1]}`) : undefined;
     drawn.forEach((bone, i) => {
       const [cx, cy, r] = this.circle[bone];
       let w: number;
-      if (mapped.includes(i)) w = this.mapValue(by![bone], grid!, x, y);
+      if (mapped.includes(i) && meshed) w = this.meshValue(tier!, bone, x, y);
+      else if (mapped.includes(i)) w = this.mapValue(by![bone], grid!, x, y);
       else {
         w = Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * this.strength[bone];
         for (const [dx, dy, dr, ds] of own(this.dabs, bone) ?? []) w += Math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds;

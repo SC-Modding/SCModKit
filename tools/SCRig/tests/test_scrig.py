@@ -175,6 +175,98 @@ class KitMath(unittest.TestCase):
             self.assertAlmostEqual(pa[0], pb[0], delta=1e-6)
             self.assertAlmostEqual(pa[1], pb[1], delta=1e-6)
 
+    # ---- the mesh step: a mesh a tier from mesh.json --------------------------------------------------------------
+    @staticmethod
+    def _mesh(bones, values, size=(400, 200)):
+        import base64, struct
+        w, h = size
+        pts = [(0, 0), (w, 0), (w, h), (0, h), (w / 2.0, h / 2.0)]
+        tris = [(4, 0, 1), (4, 1, 2), (4, 2, 3), (4, 3, 0)]
+        one = {"points": base64.b64encode(struct.pack("<10H", *[int(round(c * 8)) for p in pts for c in p])).decode(),
+               "triangles": base64.b64encode(struct.pack("<12H", *[i for t in tris for i in t])).decode(), "index": 16,
+               "bones": list(bones), "values": {b: base64.b64encode(bytes(values)).decode() for b in bones}}
+        return {"format": 1, "size": [w, h], "tiers": {t: dict(one) for t in ("light", "medium", "high", "ultra", "extreme")}}
+
+    def _arm(self):
+        skeleton = {"bones": [{"name": "root"}, {"name": "arm", "parent": "root", "x": 100}],
+                    "animations": {"move": {"bones": {"arm": {"rotate": [{"time": 0, "value": 0},
+                                                                         {"time": 1, "value": 40},
+                                                                         {"time": 2, "value": 0}]}}}}}
+        skin = {"size": [400, 200], "skin": {"root": [200, 100, 300], "arm": [300, 100, 40]}, "mesh": "mesh.json"}
+        return skeleton, skin
+
+    def test_mesh_read_and_refused(self):
+        from scrig_core import kitmath
+        skeleton, skin = self._arm()
+        rig = kitmath.Rig(skeleton, skin)
+        self.assertEqual(rig.mesh_file, "mesh.json")
+        self.assertEqual(rig.set_mesh(self._mesh(["arm"], [255, 0, 0, 255, 128])), "")
+        self.assertEqual(len(rig.meshes["high"][0]), 5)
+        bad = [self._mesh(["arm"], [255, 0, 0, 255, 128], size=(800, 200)), self._mesh(["leg"], [0] * 5),
+               self._mesh(["arm"], [0] * 4), {"format": 2}, "nothing"]
+        many = self._mesh(["arm"], [0] * 5)
+        many["tiers"]["high"]["bones"] = ["arm"] * 17
+        cut = self._mesh(["arm"], [0] * 5)
+        cut["tiers"]["high"]["points"] = cut["tiers"]["high"]["points"][:12]
+        outside = self._mesh(["arm"], [0] * 5)
+        import base64, struct
+        outside["tiers"]["high"]["triangles"] = base64.b64encode(struct.pack("<3H", 0, 1, 9)).decode()
+        empty = self._mesh(["arm"], [0] * 5)
+        empty["tiers"]["high"]["triangles"] = ""
+        holed = self._mesh(["arm"], [0] * 5)                 # one triangle of four gone: a quarter of the picture uncovered
+        holed["tiers"]["high"]["triangles"] = base64.b64encode(struct.pack("<9H", 4, 0, 1, 4, 1, 2, 4, 2, 3)).decode()
+        huge = self._mesh(["arm"], [0] * 5)
+        huge["tiers"]["high"]["points"] = base64.b64encode(bytes(4 * 65536)).decode()
+        for data in bad + [many, cut, outside, empty, holed, huge]:
+            rig = kitmath.Rig(skeleton, skin)
+            self.assertNotEqual(rig.set_mesh(data), "", str(data)[:60])
+            self.assertEqual(rig.meshes, {})
+
+    def test_mesh_value_from_its_triangle(self):
+        # straight between the triangle's three points (barycentric), exactly the point's value at a point
+        from scrig_core import kitmath
+        skeleton, skin = self._arm()
+        rig = kitmath.Rig(skeleton, skin)
+        rig.set_mesh(self._mesh(["arm"], [255, 0, 0, 255, 128]))
+        self.assertAlmostEqual(rig.mesh_value("high", "arm", 0, 0), 20.0)
+        self.assertAlmostEqual(rig.mesh_value("high", "arm", 200, 100), 128 / 255.0 * 20.0)
+        # (100, 40) in the top triangle (centre, (0,0), (400,0)): weights from its corners
+        x, y = 100.0, 40.0
+        a, b, c = (200.0, 100.0), (0.0, 0.0), (400.0, 0.0)
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        la = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den
+        lb = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den
+        lc = 1 - la - lb
+        self.assertAlmostEqual(rig.mesh_value("high", "arm", x, y), (la * 128 + lb * 255 + lc * 0) / 255.0 * 20.0)
+
+    def test_mesh_parity_with_the_kit(self):
+        from scrig_core import kitmath
+        skeleton, skin = self._arm()
+        data = self._mesh(["arm"], [255, 0, 0, 255, 128])
+        for tier in ("light", "high"):
+            k, theirs = kit_rig(skeleton, skin, tier)
+            self.assertEqual(theirs.set_mesh(data), "")
+            kitmath.set_tier(tier)
+            mine = kitmath.Rig(skeleton, skin)
+            mine.set_mesh(data)
+            a, b = theirs.pose(1), mine.pose(1)
+            for x, y in ((330, 60), (0, 0), (400, 200), (123.4, 77.7), (200, 100)):
+                pa, pb = theirs.at(a, x, y), mine.at(b, x, y)
+                self.assertAlmostEqual(pa[0], pb[0], delta=1e-6)
+                self.assertAlmostEqual(pa[1], pb[1], delta=1e-6)
+        kitmath.set_tier("high")
+
+    def test_mesh_tier_drops_bones(self):
+        # Light draws 6 bones: the mesh's values for the bones it leaves out aren't laid out
+        from scrig_core import kitmath
+        skeleton, skin = self._many(8)
+        skin["mesh"] = "mesh.json"
+        rig = kitmath.Rig(skeleton, skin)
+        names = ["b{}".format(i) for i in range(1, 8)]
+        self.assertEqual(rig.set_mesh(self._mesh(names, [10] * 5)), "")
+        self.assertEqual(rig.mesh_layout(rig.drawn_skin("light"), "light"), tuple(range(1, 6)))
+        self.assertEqual(rig.mesh_layout(rig.drawn_skin("high"), "high"), tuple(range(1, 8)))
+
     def test_set_tier(self):
         from scrig_core import kitmath
         with self.assertRaises(ValueError):

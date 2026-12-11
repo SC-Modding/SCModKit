@@ -851,6 +851,45 @@ class Maps(Rigs):
         self.rp.save_rig(folder, model)
         self.assertNotIn("maps", json.loads(raw(folder, "skin.json")))
 
+    def test_mesh_named_with_maps(self):
+        # the mesh step: skin.json names mesh.json right after maps.json while a bone is mapped, neither when none is
+        folder, model = self.mapped()
+        self.rp.save_rig(folder, model)
+        keys = list(json.loads(raw(folder, "skin.json")))
+        self.assertEqual(keys[keys.index("maps") + 1], "mesh")
+        self.assertEqual(json.loads(raw(folder, "skin.json"))["mesh"], "mesh.json")
+        model["mapped"] = []
+        self.rp.save_rig(folder, model)
+        skin = json.loads(raw(folder, "skin.json"))
+        self.assertNotIn("maps", skin)
+        self.assertNotIn("mesh", skin)
+
+    def test_open_says_whether_the_mesh_is_there(self):
+        # the final review: a rig saved before the mesh step has maps.json but no mesh: the window asks for a Save
+        folder, model = self.mapped()
+        self.rp.save_rig(folder, model)
+        with open(os.path.join(folder, "maps.json"), "w", encoding="utf-8") as f:
+            f.write(self.maps_text(["pelvis"]))
+        self.assertFalse(self.rp.open_rig(folder)["model"]["meshed"])                # named, but no mesh.json
+        with open(os.path.join(folder, "mesh.json"), "w", encoding="utf-8") as f:
+            f.write('{"format": 1}')
+        self.assertTrue(self.rp.open_rig(folder)["model"]["meshed"])
+        skin = json.loads(raw(folder, "skin.json"))
+        skin.pop("mesh")
+        with open(os.path.join(folder, "skin.json"), "w", encoding="utf-8") as f:
+            json.dump(skin, f)
+        self.assertFalse(self.rp.open_rig(folder)["model"]["meshed"])                # a 1.3.1 rig: not named
+
+    def test_export_copies_mesh(self):
+        folder, model = self.mapped()
+        self.rp.save_rig(folder, model)
+        with open(os.path.join(folder, "maps.json"), "w", encoding="utf-8") as f:
+            f.write(self.maps_text(["pelvis"]))
+        with open(os.path.join(folder, "mesh.json"), "w", encoding="utf-8") as f:
+            f.write('{"format": 1}')
+        written = self.rp.export_rig(folder, os.path.join(self.tmp, "out"))["written"]
+        self.assertIn("mesh.json", written)
+
     def test_maps_after_dabs(self):
         folder, model = self.mapped()
         model["dabs"] = {"pelvis": [[1500, 600, 60, 20]]}
@@ -876,9 +915,11 @@ class Maps(Rigs):
         p = json.loads(json.dumps(self.rp.preview_rig(folder, model)))
         i = p["drawn"]["high"].index("pelvis")
         self.assertTrue(p["layouts"]["high"].endswith("|m{}".format(i)))
-        self.assertNotIn("|m", p["layouts"]["light"])
+        # the mesh step: the window writes a mesh with the maps, and every tier draws the painted bones from it
+        j = p["drawn"]["light"].index("pelvis")
+        self.assertTrue(p["layouts"]["light"].endswith("|m{}".format(j)))
         self.assertEqual(p["mapped"]["high"], ["pelvis"])
-        self.assertEqual(p["mapped"]["light"], [])
+        self.assertEqual(p["mapped"]["light"], ["pelvis"])
         self.assertIn("attribute vec4 a_m0;", p["shaders"][p["layouts"]["high"]]["variables"])
         self.assertTrue(p["knobs"]["high"]["paint_maps"])
         self.assertFalse(p["knobs"]["medium"]["paint_maps"])

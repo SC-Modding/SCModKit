@@ -285,6 +285,8 @@ class _Rig(object):
                 "motion": json.loads(json.dumps(self.motion)),
                 "dabs": self._dabs_view(), "painted": self._painted(),
                 "mapped": self._maps_info()[0], "maps_problem": self._maps_info()[1],
+                # (the mesh step) whether skin.json names mesh.json and it's there: a rig painted before it has none
+                "meshed": self.skin.get("mesh") == "mesh.json" and os.path.isfile(os.path.join(self.folder, "mesh.json")),
                 "masks": {"files": sorted(n for n in os.listdir(self.folder) if n.lower().endswith(".png") and
                                           os.path.isfile(os.path.join(self.folder, n)) and
                                           n != (self.picture() or {}).get("file")),     # the rig's picture isn't one
@@ -590,14 +592,20 @@ class _Rig(object):
         mapped = model.get("mapped", view["mapped"])
         if not isinstance(mapped, list) or not all(isinstance(b, str) for b in mapped):
             raise ValueError("mapped is a list of bones")
+        # (the mesh step) "mesh": "mesh.json" right after it: the window writes both (an older kit reads only the maps)
         if not mapped:
-            if "maps" in skin:
+            if "maps" in skin or "mesh" in skin:
                 skin = dict(skin)
-                skin.pop("maps")
+                skin.pop("maps", None)
+                skin.pop("mesh", None)
             return skin
-        if skin.get("maps") == "maps.json":
-            return skin
-        return _put_after(skin, "maps", "maps.json", "dabs" if "dabs" in skin else "skin")   # the file the Studio writes
+        if skin.get("maps") != "maps.json":
+            skin = _put_after(skin, "maps", "maps.json", "dabs" if "dabs" in skin else "skin")   # the file the Studio writes
+        if skin.get("mesh") != "mesh.json" or list(skin).index("mesh") != list(skin).index("maps") + 1:
+            skin = dict(skin)
+            skin.pop("mesh", None)
+            skin = _put_after(skin, "mesh", "mesh.json", "maps")
+        return skin
 
     def _build_dabs(self, model, names, sk, view, skin):
         # the model's dabs (1.3 C) after "skin", the file's text kept when the model didn't change them; none: no key
@@ -807,7 +815,9 @@ def preview_rig(folder, model):
     shaders, layouts, mapped = {}, {}, {}
     for t in kitmath.SCMK_TIERS:
         row, drawn_t = kitmath.knobs(t), rig.drawn_skin(t)
-        idx = rig.map_layout(drawn_t, row["grid"]) if row.get("paint_maps") else ()
+        # the mesh step: the window writes a mesh beside the maps, so every tier draws the painted bones from it
+        idx = tuple(i for i, bn in enumerate(drawn_t) if bn[0] in mapped_names)[:kitmath.SCMK_RIG_MAP_BONES] \
+            if mapped_names else ()
         layout = rig.dab_layout(drawn_t, idx)
         key = str(len(layout)) + (":" + ",".join(str(c) for c in layout) if any(layout) else "")
         if idx:
@@ -966,8 +976,9 @@ def export_rig(folder, to):
             raise ValueError("{} is named in scene.json but isn't in the rig folder".format(f))
         names.append(f)
     # (1.3 D) the paintings and their maps: a rig exported and imported keeps its exact painting
-    if os.path.isfile(os.path.join(r.folder, "maps.json")) and "maps.json" not in names:
-        names.append("maps.json")
+    for f in ("maps.json", "mesh.json"):                 # (the mesh step) its mesh too
+        if os.path.isfile(os.path.join(r.folder, f)) and f not in names:
+            names.append(f)
     paint = os.path.join(r.folder, "paint")
     if os.path.isdir(paint):
         names += ["paint/" + f for f in sorted(os.listdir(paint))

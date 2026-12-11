@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { Clock } from "./clock";
 import { apply, KitRig, layoutKey, type Pose } from "./kitrig";
 import { parseMaps } from "./maps";
+import { parseMesh } from "./mesh";
 import { skinUniforms } from "./skingl";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/kitrig.json", import.meta.url), "utf-8"));
@@ -36,6 +37,20 @@ describe("kit rig", () => {
         const [ox, oy] = rig.at(pose, x, y, fx.drawn[a.tier], grid);
         expect(Math.abs(ox - a.out[i][0]), `${a.tier} ${x},${y}`).toBeLessThan(1e-9);
         expect(Math.abs(oy - a.out[i][1]), `${a.tier} ${x},${y}`).toBeLessThan(1e-9);
+      });
+    }
+  });
+
+  it("at_on_a_mesh_matches_the_kit", () => {
+    // the mesh step: the chest's values from its triangle at every tier the mesh has (Light too)
+    const rig = new KitRig(fx.skeleton, fx.skin);
+    rig.setMesh(parseMesh(JSON.stringify(fx.mesh)));
+    for (const a of fx.mesh_at) {
+      const pose = rig.pose(a.t, a.anim, 1, null, false, false);
+      a.points.forEach(([x, y]: number[], i: number) => {
+        const [ox, oy] = rig.at(pose, x, y, fx.drawn[a.tier], null, a.tier);
+        expect(Math.abs(ox - a.out[i][0]), `${a.tier} ${x},${y}`).toBeLessThan(1e-6);
+        expect(Math.abs(oy - a.out[i][1]), `${a.tier} ${x},${y}`).toBeLessThan(1e-6);
       });
     }
   });

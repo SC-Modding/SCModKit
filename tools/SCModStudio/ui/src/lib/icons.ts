@@ -31,6 +31,7 @@ export const ICONS: Record<string, IconShape> = {
   spine: { d: "M12 3v18M8 6h8M7 10h10M8 14h8M9.5 18h5" },
   export: { d: "M12 14V3M7 7.5L12 3l5 4.5M4 16v4h16v-4" },
   pause: { d: "M8 5v14M16 5v14" },
+  mesh: { d: "M3 3h18v18H3zM3 3l18 18M12 3v18M3 12h18M12 3l9 9M3 12l9 9" },
   "file-plus": { d: "M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8zM14 3v5h5M12 12v6M9 15h6" },
   "folder-open": { d: "M3 18V7a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v2M3 18l3-7h16l-3 7z" },
   folder: { d: "M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" },

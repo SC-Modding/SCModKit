@@ -538,6 +538,22 @@ pub fn rig_maps_remove(studio: tauri::State<Studio>, folder: PathBuf) -> Result<
     rig::maps_remove(&profiles, &folder)
 }
 
+/// The rig's mesh.json (the mesh step), the window's text: a mesh a quality tier, following the paintings.
+#[tauri::command(async)]
+pub fn rig_mesh_write(studio: tauri::State<Studio>, folder: PathBuf, text: String) -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::mesh_write(&profiles, &folder, &text)
+}
+
+/// The rig's mesh.json removed (no painted bone left).
+#[tauri::command(async)]
+pub fn rig_mesh_remove(studio: tauri::State<Studio>, folder: PathBuf) -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::mesh_remove(&profiles, &folder)
+}
+
 /// The rig's kit files exported into an empty folder: the names written.
 #[tauri::command(async)]
 pub fn rig_export(studio: tauri::State<Studio>, folder: PathBuf, to: PathBuf) -> Result<Vec<String>, StudioError> {

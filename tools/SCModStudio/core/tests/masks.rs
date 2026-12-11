@@ -203,3 +203,38 @@ fn maps_write_refusals() {
     assert!(!folder.join("maps.json").exists() && !in_game.join("maps.json").exists());
     assert!(rig::maps_remove(&ps, &in_game).is_err());
 }
+
+// ---- mesh.json (the mesh step): the mesh that follows the painting, written by the window's save, as maps.json ---
+#[test]
+fn mesh_write_writes_and_removes_mesh_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = a_rig(dir.path(), 1366, 768);
+    let text = "{\"format\": 1, \"size\": [1366, 768], \"tiers\": {}}\n";
+    rig::mesh_write(&[], &folder, text).unwrap();
+    assert_eq!(fs::read_to_string(folder.join("mesh.json")).unwrap(), text);
+    rig::mesh_remove(&[], &folder).unwrap();
+    assert!(!folder.join("mesh.json").exists());
+    rig::mesh_remove(&[], &folder).unwrap();                       // nothing there: fine
+}
+
+#[test]
+fn mesh_write_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = a_game(dir.path());
+    let ps = vec![g.clone()];
+    let folder = a_rig(dir.path(), 1366, 768);
+    let in_game = a_rig(&g.folder.join("game"), 1366, 768);
+    let ok = "{\"format\": 1, \"size\": [1366, 768], \"tiers\": {}}";
+    let cases: Vec<(PathBuf, &str)> = vec![
+        (in_game.clone(), ok),
+        (dir.path().join("NoRig"), ok),
+        (folder.clone(), "not json"),
+        (folder.clone(), "{\"format\": 2, \"size\": [1366, 768], \"tiers\": {}}"),
+        (folder.clone(), "{\"format\": 1, \"size\": [1920, 1080], \"tiers\": {}}"),
+    ];
+    for (f, text) in cases {
+        assert!(rig::mesh_write(&ps, &f, text).is_err(), "{} {}", f.display(), text);
+    }
+    assert!(!folder.join("mesh.json").exists() && !in_game.join("mesh.json").exists());
+    assert!(rig::mesh_remove(&ps, &in_game).is_err());
+}

@@ -130,7 +130,8 @@ At the top, as icons (since 0.10.0; each one's name and what it does show when y
   rig folder...** (the same size as the game's picture you started on).
 - **Import a rig...** (the arrow down) and **Import Spine...** (the spine): a rig folder, or a Spine skeleton (`.json`) with the game picture it bends.
   **Export...** (the arrow up) copies the rig's files for the kit to an empty folder: `skeleton.json`, `skin.json`, `scene.json`,
-  the files `scene.json` names (pictures, masks), and the paintings with their `maps.json` (since 0.9.0).
+  the files `scene.json` names (pictures, masks), and the paintings with their `maps.json` (since 0.9.0) and
+  `mesh.json`.
   The Studio's own `studio.json`, `motion.json` and `masks.json` stay behind: keep the rig folder itself to go on
   editing.
 - **Check** (the tick): the kit's own check on the rig's files. **Save the rig**, in words.
@@ -149,11 +150,18 @@ The tools, over the canvas, as icons too (since 0.10.0):
 - **Mask** (the outline): a picture's shape, as polygons you click or from the picture's see-through parts, in one colour: for the
   parts that must not bend together (a hand over a body). The game's art is never copied: a mask is only its outline.
 - **Paint** (the brush, since 0.9.0): choose a bone, then paint where it moves the picture, or **Erase** where it
-  shouldn't, with the brush's **Size**. A sleeve on a bone of its own, painted to it, moves with that bone and not with
+  shouldn't, with the brush's **Size** and **Hardness** (after 0.10.0: 0 is the soft brush, fading from its middle; 100
+  keeps full strength to 8 px from its rim, for an edge that bends cleanly: paint a sleeve's or a lock's edge hard). A sleeve on a bone of its own, painted to it, moves with that bone and not with
   the arm. The first stroke turns the bone's reach circle into paint, so the eraser can take any of it away: it clears
   the middle half of the brush completely, a faint pull too, and fades out to its edge (since 0.10.0; before, it only
-  cleared the brush's very middle). Each stroke is one undo step. The game draws a painting two ways: at **High**, **Ultra** and **Extreme** exactly as painted (from
-  `maps.json`, which saving writes), at **Light** and **Medium** by soft circles made from it.
+  cleared the brush's very middle). Each stroke is one undo step. Saving builds the rig's mesh from the paintings (after 0.10.0), and the game draws a
+  painting from it as painted at every quality; a kit from before the mesh draws it from `maps.json` at **High**,
+  **Ultra** and **Extreme** and by soft circles made from it at **Light** and **Medium**.
+- **Mesh** (the grid icon, after 0.10.0): the points the game bends the picture by, at the quality tier chosen in
+  Preview, drawn over it, with how many ("High: 3,120 points of 3,600"). With a bone painted, **Save the rig** builds
+  a mesh a tier: the tier's grid, its squares split small along every painted edge, so the edge bends where you
+  painted it, at every tier (Light too); nothing to place or tune. It's saved as `mesh.json` beside the rig; a kit from
+  before it ignores the file and bends the rig on its grid.
 - **What moves** (the drop, since 0.9.0): the picture tinted by what each bone moves, each bone in its own colour (its dot and
   its row in **Bones** too). Point at a spot to read it in words ("Here: bone2 62%, root 38%").
 - **Check the rig** (since 0.9.0, beside **Bones**): plain warnings, each with its fix: a reach circle that moves only
@@ -183,6 +191,7 @@ The tools, over the canvas, as icons too (since 0.10.0):
 
 A rig's files: `skeleton.json` (the bones and the animations), `skin.json` (the picture's size, the reach circles, the
 painted bones' soft circles and the pins), `maps.json` (the paintings at the grid's points, for High and up),
+`mesh.json` (a mesh a tier that follows the paintings, after 0.10.0),
 `paint/<bone>.png` (each bone's painting, one colour, the paint in its see-through), `motion.json` (the generators,
 the Studio's), `studio.json` (which picture it bends) and `masks.json` (the masks you drew). The rig keeps only the picture's path: a game picture is read from the game each time, so nothing
 of the game's goes into your mod. To make a rig move in a scene, `scene.json` says which pictures it bends and when:

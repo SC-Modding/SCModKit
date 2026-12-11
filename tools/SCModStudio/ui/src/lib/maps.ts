@@ -24,6 +24,12 @@ function at(alpha: Uint8Array, pw: number, ph: number, x: number, y: number): nu
   return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
 }
 
+/** A painting's value (0 to 255) at a picture point, straight between its four pixels around it (the mesh step's
+ *  points read it so, as the grids do). */
+export function paintValue(alpha: Uint8Array, pw: number, ph: number, x: number, y: number): number {
+  return at(alpha, pw, ph, x, y);
+}
+
 /** A painting sampled at a cols x rows grid over a w x h picture: one byte a point, rows down then across. */
 export function sampleMap(alpha: Uint8Array, pw: number, ph: number, w: number, h: number, cols: number,
                           rows: number): Uint8Array {

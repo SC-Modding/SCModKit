@@ -116,6 +116,7 @@ export class SkinDrawer {
   private uv: WebGLBuffer | null = null;
   private index: WebGLBuffer | null = null;
   private count = 0;
+  private indexType = 0x1403;                 // UNSIGNED_SHORT; UNSIGNED_INT for a mesh of more points (the mesh step)
   private tex: WebGLTexture | null = null;
   private maps: WebGLBuffer[] = [];          // 1.3 D: a_m0 to a_m3, the mapped bones' values at each point
   private enabled: number[] = [];            // the attribute arrays the last draw turned on
@@ -194,6 +195,29 @@ export class SkinDrawer {
     this.uv = put(this.uv, gl.ARRAY_BUFFER, m.uv);
     this.index = put(this.index, gl.ELEMENT_ARRAY_BUFFER, m.index);
     this.count = m.index.length;
+    this.indexType = gl.UNSIGNED_SHORT;
+  }
+
+  /** The mesh step: a tier's mesh (meshBuffers: positions, texture places, indices) instead of a grid. */
+  setMesh(m: { pos: Float32Array; uv: Float32Array; index: Uint16Array | Uint32Array }): void {
+    const gl = this.gl;
+    if (!gl) return;
+    if (m.index instanceof Uint32Array && !gl.getExtension("OES_element_index_uint")) {
+      this.error = "This graphics card can't draw a mesh this big here; the game still can.";
+      return;
+    }
+    const put = (old: WebGLBuffer | null, target: number, data: ArrayBufferView) => {
+      if (old) gl.deleteBuffer(old);
+      const b = gl.createBuffer();
+      gl.bindBuffer(target, b);
+      gl.bufferData(target, data, gl.STATIC_DRAW);
+      return b;
+    };
+    this.pos = put(this.pos, gl.ARRAY_BUFFER, m.pos);
+    this.uv = put(this.uv, gl.ARRAY_BUFFER, m.uv);
+    this.index = put(this.index, gl.ELEMENT_ARRAY_BUFFER, m.index);
+    this.count = m.index.length;
+    this.indexType = m.index instanceof Uint32Array ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT;
   }
 
   /** The mapped bones' values (1.3 D, mapAttributes: one vec4 buffer per a_m{k}, a point each), or null for none. */
@@ -262,7 +286,7 @@ export class SkinDrawer {
       else gl.uniform4fv(at, v);
     }
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.index);
-    gl.drawElements(gl.TRIANGLES, this.count, gl.UNSIGNED_SHORT, 0);
+    gl.drawElements(gl.TRIANGLES, this.count, this.indexType, 0);
   }
 
   /** Lets the graphics card go: its buffers, picture and shader, and the context itself. */

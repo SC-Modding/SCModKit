@@ -67,6 +67,7 @@ export interface RigModel {
   painted?: string[];                 // the bones with a paint/<bone>.png when the rig opened (the sidecar's list)
   mapped?: string[];                  // 1.3 D: the bones maps.json maps (the window sets it from the paintings to save)
   maps_problem?: string;              // 1.3 D: why the kit would leave maps.json (a warning), "" when fine
+  meshed?: boolean;                   // the mesh step: skin.json names mesh.json and it's there (from the sidecar)
   root_floor: number | null;
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at

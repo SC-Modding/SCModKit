@@ -10,6 +10,7 @@ export const RIG_TOOLS: RigTool[] = [
   { id: "mask", icon: "mask", label: "Mask", hint: "Mask: masks over the picture, from a polygon or a picture" },
   { id: "paint", icon: "brush", label: "Paint", hint: "Paint: paint what the selected bone moves, erase where it shouldn't" },
   { id: "whatmoves", icon: "tint", label: "What moves", hint: "What moves: tint the picture by what each bone moves" },
+  { id: "mesh", icon: "mesh", label: "Mesh", hint: "Mesh: the points the game bends the picture by, at the quality tier shown" },
   { id: "motion", icon: "wave", label: "Motion", hint: "Motion: the rig's animations, their moves and keys" },
   { id: "preview", icon: "eye", label: "Preview", hint: "Preview: the rig playing as the game draws it, at a quality tier" },
 ];

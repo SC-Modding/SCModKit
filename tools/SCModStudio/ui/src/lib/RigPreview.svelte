@@ -11,13 +11,16 @@
   import { SkinDrawer, skinUniforms, viewTransform } from "./skingl";
   import type { View } from "./view";
   import { mapAttributes, type Maps } from "./maps";
+  import { meshAttributes, meshBuffers, type TierMesh } from "./mesh";
   import { isDrag } from "./posing";
 
   let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick, posing = null, ghosts = [], pickable = false,
-        onpick, ondrag, maps = null, view = null }: {
+        onpick, ondrag, maps = null, view = null, mesh = null }: {
     preview: PreviewData;
     /** the zoomed view of the picture (1.3.1), null for all of it */
     view?: View | null;
+    /** the mesh step: the tier's mesh (built from the model's paintings), drawn instead of the grid; null for none */
+    mesh?: TierMesh | null;
     /** the paintings at the grids' points (1.3 D: what maps.json holds), from the model being edited */
     maps?: Maps | null;
     url: string | null;
@@ -101,7 +104,8 @@
   const knobs = $derived(preview.knobs?.[tier]);
   const drawn = $derived(preview.drawn?.[tier] ?? []);
   // the drawn bones drawn by their painting at this tier (1.3 D: the kit's choice, from the preview), their indices
-  const mappedNames = $derived(knobs?.paint_maps ? (preview.mapped?.[tier] ?? []) : []);
+  // painted bones drawn by their values: on the tier's mesh at every tier (the mesh step), else on the grid at High and up
+  const mappedNames = $derived(mesh || knobs?.paint_maps ? (preview.mapped?.[tier] ?? []) : []);
   const mapped = $derived(mappedNames.map((n) => drawn.indexOf(n)).filter((i) => i >= 0));
 
   onMount(() => {
@@ -139,8 +143,13 @@
       return;
     }
     drawer.setShader(sh);
-    drawer.setGrid(W, H, knobs.grid[0], knobs.grid[1]);
-    drawer.setMaps(mappedNames.length && maps ? mapAttributes(maps, `${knobs.grid[0]}x${knobs.grid[1]}`, mappedNames) : null);
+    if (mesh) {
+      drawer.setMesh(meshBuffers(mesh, W, H));
+      drawer.setMaps(mappedNames.length ? meshAttributes(mesh, mappedNames) : null);
+    } else {
+      drawer.setGrid(W, H, knobs.grid[0], knobs.grid[1]);
+      drawer.setMaps(mappedNames.length && maps ? mapAttributes(maps, `${knobs.grid[0]}x${knobs.grid[1]}`, mappedNames) : null);
+    }
     message = drawer.error;
   });
 

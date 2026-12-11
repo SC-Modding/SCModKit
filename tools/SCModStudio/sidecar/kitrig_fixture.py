@@ -66,6 +66,23 @@ def _maps():
 
 MAPS = _maps()
 
+
+def _mesh():
+    # (the mesh step) the chest's painting on a mesh at every tier: the picture's corners, its middle and two points on
+    # the chest, fanned into triangles; values that vary, so the triangle reading shows
+    import base64
+    import struct
+    pts = [(0, 0), (800, 0), (800, 600), (0, 600), (400, 300), (400, 180), (520, 300)]
+    tris = [(5, 0, 1), (5, 1, 4), (4, 1, 6), (6, 1, 2), (4, 6, 2), (4, 2, 3), (4, 3, 0), (5, 4, 0)]
+    vals = bytes([0, 20, 40, 0, 255, 200, 90])
+    one = {"points": base64.b64encode(struct.pack("<{}H".format(2 * len(pts)), *[c * 8 for p in pts for c in p])).decode(),
+           "triangles": base64.b64encode(struct.pack("<{}H".format(3 * len(tris)), *[i for t in tris for i in t])).decode(),
+           "index": 16, "bones": ["chest"], "values": {"chest": base64.b64encode(vals).decode()}}
+    return {"format": 1, "size": [800, 600], "tiers": {t: dict(one) for t in ("light", "medium", "high", "ultra", "extreme")}}
+
+
+MESH = _mesh()
+
 TIMES = [0, 0.1, 0.27, 0.55, 0.8, 1.3]
 POINTS = [[400, 300], [10, 10], [790, 590], [500, 350], [280, 390], [420, 180], [380, 230], [270, 400], [433.3, 211.7]]
 
@@ -95,6 +112,16 @@ def fixture():
                        "out": [list(rig.at(pose, x, y)) for x, y in POINTS]})
         finally:
             kitmath.set_tier("high")
+    meshed = kitmath.Rig(json.loads(json.dumps(SKELETON)), json.loads(json.dumps(SKIN)))
+    assert meshed.set_mesh(MESH) == ""
+    mesh_at = []
+    for tier in ("light", "high"):
+        kitmath.set_tier(tier)
+        try:
+            mesh_at.append({"tier": tier, "anim": "thrust", "t": 0.27, "points": POINTS,
+                            "out": [list(meshed.at(pose, x, y)) for x, y in POINTS]})
+        finally:
+            kitmath.set_tier("high")
     sprung = kitmath.frame_clock(kitmath.Rig(json.loads(json.dumps(SKELETON)), json.loads(json.dumps(SKIN))), 60)
     times = [i / 60.0 for i in range(40)] + [0.1] + [0.1 + i / 60.0 for i in range(1, 6)]
     springs = [{"t": t, "pose": _pose(sprung.pose(t, "thrust", 1.0, samples=None, smooth=True, springs=True))}
@@ -105,7 +132,8 @@ def fixture():
     return {"skeleton": SKELETON, "skin": SKIN, "deep": rig.deep,
             "drawn": {t: [b[0] for b in rig.drawn_skin(t)] for t in ("light", "high")},
             "cases": cases, "at": at, "springs": springs, "shader3": {"variables": variables, "code": code},
-            "layouts": layouts, "shader_dabs": {"variables": dv, "code": dc}, "maps": MAPS}
+            "layouts": layouts, "shader_dabs": {"variables": dv, "code": dc}, "maps": MAPS,
+            "mesh": MESH, "mesh_at": mesh_at}
 
 
 def main():

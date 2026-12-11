@@ -8,7 +8,7 @@ const all = [...RIG_TOOLS, ...RIG_FILES, PLAY, PAUSE, FIT];
 
 describe("the Rigs page's icon buttons", () => {
   it("are the tools and the file buttons, in their order", () => {
-    expect(RIG_TOOLS.map((t) => t.label)).toEqual(["Move", "Add bone", "Circle", "Mask", "Paint", "What moves", "Motion", "Preview"]);
+    expect(RIG_TOOLS.map((t) => t.label)).toEqual(["Move", "Add bone", "Circle", "Mask", "Paint", "What moves", "Mesh", "Motion", "Preview"]);
     expect(RIG_FILES.map((t) => t.label)).toEqual(["Open a rig", "New rig", "Import a rig", "Import Spine", "Export", "Check"]);
     expect([PLAY.label, PAUSE.label, FIT.label]).toEqual(["Play", "Pause", "Fit"]);
   });
