@@ -17,7 +17,7 @@ fn sidecar() -> Sidecar {
 fn ping_answers() {
     let mut s = sidecar();
     let r = s.call("ping", json!({}), Duration::from_secs(10)).unwrap();
-    assert_eq!(r["studio_sidecar"], "0.8.1");
+    assert_eq!(r["studio_sidecar"], env!("CARGO_PKG_VERSION"));          // the Studio's own version, as the sidecar says it
 }
 
 #[test]

@@ -248,11 +248,13 @@ fn put(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), StudioError> {
         })
 }
 
-/// A picture of the person's own (`from`, a PNG painted over `<bone>_start.png`) copied to `fill\<bone>.png` when it is
+/// A picture of the person's own (`from`, a PNG painted over `<bone>_start.png`) copied to `fill\<name>` when it is
 /// the hole's box's size (`bx`: x0, y0, x1, y1); refused otherwise, in a game folder, or outside a rig folder.
-pub fn fill_use(profiles: &[Profile], folder: &Path, bone: &str, from: &Path, bx: [u32; 4]) -> Result<(), StudioError> {
+pub fn fill_use(profiles: &[Profile], folder: &Path, bone: &str, name: &str, from: &Path, bx: [u32; 4])
+                -> Result<(), StudioError> {
     refuse_game(folder, profiles)?;
     paint_name(bone)?;
+    fill_name(name)?;
     rig_folder(folder)?;
     let bytes = std::fs::read(from)
         .map_err(|e| StudioError { message: format!("{} couldn't be read: {}", from.display(), e) })?;
@@ -266,7 +268,7 @@ pub fn fill_use(profiles: &[Profile], folder: &Path, bone: &str, from: &Path, bx
                               the same size.", w, h, bw, bh, bone),
         });
     }
-    put(&folder.join("fill"), &format!("{}.png", bone), &bytes)
+    put(&folder.join("fill"), name, &bytes)
 }
 
 // a bone's name, as the Studio allows them: a to z first, then a to z, 0 to 9 and _

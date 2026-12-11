@@ -128,16 +128,17 @@ fn fill_use_checks_the_size() {
     let folder = a_rig(dir.path());
     let mine = dir.path().join("painted.png");
     fs::write(&mine, masks::png_rgba(4, 3, &[7u8; 4 * 3 * 4])).unwrap();
-    rig::fill_use(&[], &folder, "bone3", &mine, [10, 20, 14, 23]).unwrap();
-    assert_eq!(fs::read(folder.join("fill").join("bone3.png")).unwrap(), fs::read(&mine).unwrap());
-    let e = rig::fill_use(&[], &folder, "bone3", &mine, [10, 20, 15, 23]).unwrap_err();
+    rig::fill_use(&[], &folder, "bone3", "bone3_2.png", &mine, [10, 20, 14, 23]).unwrap();
+    assert_eq!(fs::read(folder.join("fill").join("bone3_2.png")).unwrap(), fs::read(&mine).unwrap());
+    let e = rig::fill_use(&[], &folder, "bone3", "bone3.png", &mine, [10, 20, 15, 23]).unwrap_err();
     assert_eq!(e.message, "That picture is 4 x 3; the hole's box is 5 x 3: paint over bone3_start.png and save it \
                            at the same size.");
     let text = dir.path().join("notes.png");
     fs::write(&text, b"just words").unwrap();
-    let e = rig::fill_use(&[], &folder, "bone3", &text, [10, 20, 14, 23]).unwrap_err();
+    let e = rig::fill_use(&[], &folder, "bone3", "bone3.png", &text, [10, 20, 14, 23]).unwrap_err();
     assert!(e.message.contains("isn't a PNG picture"), "{}", e.message);
-    assert!(rig::fill_use(&[], &folder, "Bone", &mine, [10, 20, 14, 23]).is_err());
+    assert!(rig::fill_use(&[], &folder, "Bone", "bone.png", &mine, [10, 20, 14, 23]).is_err());
+    assert!(rig::fill_use(&[], &folder, "bone3", "../x.png", &mine, [10, 20, 14, 23]).is_err());
 }
 
 // ---- the fills archive (stage 2): fill pictures go out only packed, in <mod id>_fills.rpa ------------------------
@@ -180,8 +181,10 @@ fn a_mod(root: &Path) -> PathBuf {
     let rig = m.join("rigs").join("hero");
     fs::create_dir_all(rig.join("fill")).unwrap();
     fs::write(rig.join("skeleton.json"), "{}").unwrap();
-    fs::write(rig.join("skin.json"), "{}").unwrap();
-    for (n, b) in [("bone3.png", &b"fill"[..]), ("bone3_hole.png", b"hole"), ("bone3_start.png", b"start"), (".bone3.png.writing", b"x")] {
+    // only the fills a cut names go in: old.png (a fill left over, Built-in chosen again) stays out
+    fs::write(rig.join("skin.json"), r#"{"cuts": {"picture": "p.png", "bones": {"bone3": {"fill": "fill/bone3.png", "at": [1, 2]},
+              "arm": {}, "leg": {"fill": "../../MyMod_img.rpa", "at": [0, 0]}}}}"#).unwrap();
+    for (n, b) in [("bone3.png", &b"fill"[..]), ("old.png", b"left over"), ("bone3_hole.png", b"hole"), ("bone3_start.png", b"start"), (".bone3.png.writing", b"x")] {
         fs::write(rig.join("fill").join(n), b).unwrap();
     }
     fs::create_dir_all(m.join("img").join("fill")).unwrap();          // a fill folder that isn't a rig's: left alone
@@ -200,8 +203,8 @@ fn fills_archive_names_and_skips() {
     assert_eq!(idx.keys().cloned().collect::<Vec<_>>(), vec!["rigs/hero/fill/bone3.png".to_string()]);
     assert_eq!(rpa::read(&path, &idx["rigs/hero/fill/bone3.png"]).unwrap(), b"fill");
     assert_eq!(fs::read(m.join("MyMod_img.rpa")).unwrap(), b"the modder's own archive");
-    // made new each time: a fill gone, then none at all: the archive goes too
-    fs::remove_file(m.join("rigs").join("hero").join("fill").join("bone3.png")).unwrap();
+    // made new each time: no cut naming a fill any more, then: the archive goes too
+    fs::write(m.join("rigs").join("hero").join("skin.json"), r#"{"cuts": {"picture": "p.png", "bones": {"bone3": {}}}}"#).unwrap();
     assert_eq!(fills::fills_archive(&m, "MyMod").unwrap(), None);
     assert!(!m.join("MyMod_fills.rpa").exists());
 }
@@ -214,4 +217,23 @@ fn writes_a_mods_fills_archive_on_request() {
         let path = fills::fills_archive(Path::new(&m), &id).unwrap();
         println!("FILLS_ARCHIVE {:?}", path);
     }
+}
+
+#[test]
+fn fills_archive_stays_inside_the_mod() {
+    // (the review's small items) a folder link inside the mod (a junction to a rig elsewhere) isn't followed
+    let dir = tempfile::tempdir().unwrap();
+    let m = a_mod(dir.path());
+    let outside = dir.path().join("Elsewhere");
+    let rig = outside.join("rig");
+    fs::create_dir_all(rig.join("fill")).unwrap();
+    fs::write(rig.join("skeleton.json"), "{}").unwrap();
+    fs::write(rig.join("skin.json"), r#"{"cuts": {"picture": "p.png", "bones": {"b": {"fill": "fill/b.png", "at": [0, 0]}}}}"#).unwrap();
+    fs::write(rig.join("fill").join("b.png"), b"not this mod's").unwrap();
+    let link = m.join("linked");
+    let ok = Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap().status.success();
+    assert!(ok && link.join("rig").join("skin.json").is_file(), "the junction couldn't be made");
+    let path = fills::fills_archive(&m, "MyMod").unwrap().unwrap();
+    let names: Vec<String> = rpa::index(&path).unwrap().keys().cloned().collect();
+    assert_eq!(names, vec!["rigs/hero/fill/bone3.png".to_string()]);
 }

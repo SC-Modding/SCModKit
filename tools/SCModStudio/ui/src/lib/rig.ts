@@ -302,6 +302,19 @@ function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "
            ...(m.cuts ? { cuts: { bones: move(m.cuts.bones) } } : {}) };
 }
 
+/** Stage 2: the file a new fill for `bone` is written to (from the rig folder): its cut's own fill file when it has one
+ *  in fill/ (a renamed bone keeps its file), else fill/<bone>.png, unless another cut names that, then a free one. */
+export function fillPath(m: RigModel, bone: string): string {
+  const bones = m.cuts?.bones ?? {};
+  const own = bones[bone]?.fill;
+  if (own && /^fill\/[a-z][a-z0-9_]*\.png$/.test(own)) return own;
+  const taken = new Set(Object.entries(bones).filter(([b]) => b !== bone).map(([, e]) => e.fill));
+  for (let i = 1; ; i++) {
+    const p = i === 1 ? `fill/${bone}.png` : `fill/${bone}_${i}.png`;
+    if (!taken.has(p)) return p;
+  }
+}
+
 /** Stage 2: one bone's cut set (or taken away: null) on the model as it is, everything else kept. */
 export function setCutEntry(m: RigModel, bone: string, entry: CutEntry | null): RigModel {
   const bones = { ...(m.cuts?.bones ?? {}) };

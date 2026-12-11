@@ -175,9 +175,10 @@
     message = drawer.error || said;
   });
 
-  // stage 2: the cut picture's base and parts, each its own pass's picture
+  // stage 2: the cut picture's base and parts, each its own pass's picture (passes no longer drawn let go)
   $effect(() => {
     const d = drawer, c = cutOn ? cut : null;
+    d?.keepPasses(["main", ...(c ? ["base", ...c.parts.map((p) => `part:${p.bone}`)] : [])]);
     if (!d || !c) return;
     d.usePass("base");
     d.setPicture(new ImageData(c.base.data as Uint8ClampedArray<ArrayBuffer>, c.base.width, c.base.height), W, H);

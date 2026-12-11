@@ -260,10 +260,13 @@ def _scmk_rig_up(F, w2, h2, w, h):
     return out
 
 
-def _scmk_rig_settle(fa):
-    # a filled pixel's alpha (0 to 255) settled toward see-through or solid: smoothstep from 35% to 65%
-    t = min(max((fa / 255.0 - 0.35) / 0.3, 0.0), 1.0)
-    return int(t * t * (3.0 - 2.0 * t) * 255.0 + 0.5)
+def _scmk_rig_settle(fa, amax=255.0):
+    # a filled pixel's alpha (0 to 255) settled toward see-through or the surround's most (amax): smoothstep from
+    # 35% to 65% of it (a hole in a uniform half-clear shadow stays half-clear)
+    if amax <= 0:
+        return 0
+    t = min(max((fa / amax - 0.35) / 0.3, 0.0), 1.0)
+    return int(t * t * (3.0 - 2.0 * t) * amax + 0.5)
 
 
 def _scmk_rig_fill(rgba, bw, bh, hole):
@@ -292,7 +295,8 @@ def _scmk_rig_fill(rgba, bw, bh, hole):
     out = bytearray(rgba)
     # the alpha settles to see-through or solid (a soft step from 35% to 65% of the spread alpha): where the hole
     # meets both art and background, a clear edge between them, never a half-clear haze across the hole
-    a_out = [_scmk_rig_settle(fa) if h else a for fa, h, a in zip(Fa, hole, rgba[3::4])]
+    amax = float(max((a for a, h in zip(rgba[3::4], hole) if not h), default=0))
+    a_out = [_scmk_rig_settle(fa, amax) if h else a for fa, h, a in zip(Fa, hole, rgba[3::4])]
     out[3::4] = bytes(a_out)
     for i, Fc in enumerate((Fr, Fg, Fb)):
         out[i::4] = bytes((min(255, int(fc / fa + 0.5)) if ao else 0) if h else c
@@ -321,11 +325,14 @@ def _scmk_rig_cut_pictures(rgba, w, h, cuts):
             part[i0:i1] = rgba[i0:i1]
             part[i0 + 3:i1:4] = bytes(int(a * c / 255.0 + 0.5) for a, c in zip(rgba[i0 + 3:i1:4], cut))
         parts.append((bone, part, box))
-        # the built-in fill over the box grown by 16 px, the union of the cuts' holes there unknown
+        # the built-in fill over the box grown by 16 px, the union of the cuts' holes there unknown (none needed
+        # when a prepared fill covers the whole box)
+        covered = fill is not None and fill[3] <= box[0] and fill[4] <= box[1] and \
+            fill[3] + fill[1] >= box[2] and fill[4] + fill[2] >= box[3]
         g = (max(box[0] - 16, 0), max(box[1] - 16, 0), min(box[2] + 16, w), min(box[3] + 16, h))
         gw, gh = g[2] - g[0], g[3] - g[1]
         hole = bytearray(gw * gh)
-        for other in made:
+        for other in (() if covered else made):
             ob = other[5]
             if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
                 oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
@@ -333,7 +340,7 @@ def _scmk_rig_cut_pictures(rgba, w, h, cuts):
         region = bytearray()
         for y in range(g[1], g[3]):
             region += rgba[(y * w + g[0]) * 4:(y * w + g[2]) * 4]
-        filled = _scmk_rig_fill(region, gw, gh, hole)
+        filled = None if covered else _scmk_rig_fill(region, gw, gh, hole)
         if fill is not None:
             frgba, fw, fh, fx, fy = fill
         for y in range(box[1], box[3]):
@@ -385,7 +392,7 @@ class SCMKRig(object):
 
     meshes, mesh_file, mesh_path = {}, None, None  # (the mesh step) for one from a save made before meshes
 
-    cuts_spec, cut_bones, cut_name, cut_paths, cut_where = None, (), None, {}, None
+    cuts_spec, cut_bones, cut_name, cut_paths, cut_where, cut_mod = None, (), None, {}, None, None
 
     def __init__(self, skeleton, skin):
         if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -871,6 +878,11 @@ class SCMKRig(object):
                 for j in range(max(0, int(min(ys) / h * 32)), min(31, int(max(ys) / h * 32)) + 1):
                     cells.setdefault((i, j), []).append(t)
         return cells
+
+    def cut_key(self):
+        # what a rig's cut is made from: rigs with the same key share their pictures
+        return (self.cut_where, self.cut_name, _scmk_rig_json.dumps(self.cut_paths, sort_keys=True),
+                tuple(self.size))
 
     def mesh_layout(self, skin, tier):
         # the skin bones (their indices) drawn by the tier's mesh values, the first 16 in skin order

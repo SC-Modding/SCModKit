@@ -169,8 +169,8 @@ export function makeApi(invoke: Invoke, push: Push) {
     // (refused unless it's the hole's box's size); the preview reads a fill as any rig file (rigPicture)
     rigFillWrite: (folder: string, name: string, w: number, h: number, rgba: string) =>
       attempt<null>("rig_fill_write", { folder, name, w, h, rgba }),
-    rigFillUse: (folder: string, bone: string, from: string, bx: [number, number, number, number]) =>
-      attempt<null>("rig_fill_use", { folder, bone, from, bx }),
+    rigFillUse: (folder: string, bone: string, name: string, from: string, bx: [number, number, number, number]) =>
+      attempt<null>("rig_fill_use", { folder, bone, name, from, bx }),
     // AI fill through the person's own ComfyUI: its checkpoints, a fill (PNGs in base64; progress on "studio://ai"),
     // and a stop
     rigAiModels: (address: string) => attempt<{ checkpoints: string[] }>("rig_ai_models", { address }),

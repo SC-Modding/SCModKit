@@ -1,6 +1,6 @@
 // Stage 2, AI fill: what the window sends the person's own ComfyUI, and how its picture comes back into the hole. The
 // 1.1.5 add-on's recipe: the picture around the hole (the cut's box grown by half its larger side) over white, the hole
-// pre-filled the built-in way, drawn 1.25 times larger (a multiple of 8, as the model wants); the mask the hole grown
+// pre-filled the built-in way, drawn larger (at least 1024 px on its short side, a multiple of 8, as SDXL wants); the mask the hole grown
 // 8 px and softened (sigma 6). Back: scaled to the crop, only inside the hole, its alpha the built-in fill's there (what
 // was see-through stays so), its colour taken off the white it was drawn over.
 import type { Api } from "./api";
@@ -8,12 +8,15 @@ import { holeFiles } from "./cutfiles";
 import type { Box } from "./cuts";
 import type { Pixels } from "./cutview";
 import { fromBase64, toBase64 } from "./paint";
-import type { CutEntry, RigModel } from "./rig";
+import { fillPath, type CutEntry, type RigModel } from "./rig";
 
 /** Where the crop sits on the picture (x, y, w, h) and the size it was sent at (sw, sh), and the cut's box. */
 export interface AiPlace { x: number; y: number; w: number; h: number; sw: number; sh: number; box: Box }
 
-const GROW = 8, SIGMA = 6, SCALE = 1.25;
+// the crop drawn at least 1.25 times larger, and at least SHORT px on its short side: SDXL checkpoints draw at about
+// 1024 px, and much smaller they draw garish garbage (tried on the hero sleeve: a 448 px crop came back in cyan and
+// magenta streaks; 1024 px, the art carried on)
+const GROW = 8, SIGMA = 6, SCALE = 1.25, SHORT = 1024;
 
 /** Bilinear resize of RGBA floats or bytes (pixel centres), w x h to ow x oh. */
 function resize(src: ArrayLike<number>, w: number, h: number, ow: number, oh: number): Float64Array {
@@ -73,7 +76,8 @@ export function aiInputs(picture: Pixels, box: Box, start: Uint8ClampedArray, ho
   const g = Math.floor(Math.max(bw, bh) / 2);
   const x0 = Math.max(box[0] - g, 0), y0 = Math.max(box[1] - g, 0), x1 = Math.min(box[2] + g, W), y1 = Math.min(box[3] + g, H);
   const w = x1 - x0, h = y1 - y0;
-  const sw = Math.max(8, Math.round(w * SCALE / 8) * 8), sh = Math.max(8, Math.round(h * SCALE / 8) * 8);
+  const scale = Math.max(SCALE, SHORT / Math.min(w, h));
+  const sw = Math.max(8, Math.round(w * scale / 8) * 8), sh = Math.max(8, Math.round(h * scale / 8) * 8);
   const over = new Float64Array(w * h * 4), m = new Float64Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const px = x0 + x, py = y0 + y;
@@ -144,7 +148,8 @@ export async function aiFillJob(props: AiJobProps, deps: AiJobDeps):
   if (!back) return { ok: false, error: "ComfyUI's picture couldn't be read." };
   const px = aiPlace(back, place, f.start, f.hole);
   const [w, h] = [f.box[2] - f.box[0], f.box[3] - f.box[1]];
-  const wrote = await deps.rigFillWrite(folder, `${bone}.png`, w, h, toBase64(new Uint8Array(px.buffer, px.byteOffset, px.byteLength)));
+  const path = fillPath(model, bone);                 // never over a file another cut names
+  const wrote = await deps.rigFillWrite(folder, path.slice("fill/".length), w, h, toBase64(new Uint8Array(px.buffer, px.byteOffset, px.byteLength)));
   if (!wrote.ok) return { ok: false, error: wrote.error };
-  return { ok: true, folder, bone, entry: { fill: `fill/${bone}.png`, at: [f.box[0], f.box[1]] }, seed: r.value.seed };
+  return { ok: true, folder, bone, entry: { fill: path, at: [f.box[0], f.box[1]] }, seed: r.value.seed };
 }

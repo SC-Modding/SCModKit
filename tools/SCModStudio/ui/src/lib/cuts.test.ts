@@ -38,6 +38,11 @@ describe("the cut maths matches the kit's", () => {
     same(fillHole(rgbaOf(f.rgba), f.w, f.h, bytes(f.hole)), bytes(f.out));
   });
 
+  it("the fill of a hole in a half-clear shadow", () => {
+    const f = fx.fill_soft;
+    same(fillHole(rgbaOf(f.rgba), f.w, f.h, bytes(f.hole)), bytes(f.out));
+  });
+
   it("an empty painting has no box", () => {
     expect(cutBox(new Uint8Array(100), 10, 10, 40, 40)).toBeNull();
   });

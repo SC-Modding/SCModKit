@@ -1,6 +1,7 @@
-//! A mod's fill pictures (rigs stage 2) packed for its zip: every rig's `fill\<bone>.png` in `<mod id>_fills.rpa` in the
+//! A mod's fill pictures (rigs stage 2) packed for its zip: every fill a rig's cuts name, in `<mod id>_fills.rpa` in the
 //! mod's folder, named by its path from there (as the kit finds it beside the rig's skin). Export the hole's working
-//! files (`_hole`, `_start`) never go in. Made new each time; never written into an archive the modder made.
+//! files (`_hole`, `_start`) and fills no cut names go nowhere. Made new each time; never written into an archive the
+//! modder made.
 use std::path::{Path, PathBuf};
 
 use crate::project::StudioError;
@@ -10,17 +11,24 @@ fn err(m: String) -> StudioError {
     StudioError { message: m }
 }
 
-// a rig folder's fill pictures (fill\<name>.png, not the working files or ones being written)
+// the fill pictures a rig's cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}}), beside its skin; a path
+// that leaves the rig folder, or a file that isn't there, is left out (the kit falls back to its built-in fill). A fill
+// no cut names any more (left over after Built-in was chosen again) never goes in.
 fn rig_fills(rig: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(rd) = std::fs::read_dir(rig.join("fill")) else { return };
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let low = name.to_ascii_lowercase();
-        if !low.ends_with(".png") || low.starts_with('.') || low.ends_with("_hole.png") || low.ends_with("_start.png") {
+    let Ok(text) = std::fs::read(rig.join("skin.json")) else { return };
+    let Ok(skin) = serde_json::from_slice::<serde_json::Value>(&text) else { return };
+    let Some(bones) = skin["cuts"]["bones"].as_object() else { return };
+    for e in bones.values() {
+        let Some(fill) = e["fill"].as_str() else { continue };
+        let parts: Vec<&str> = fill.split(['/', '\\']).collect();
+        if fill.is_empty() || fill.starts_with(['/', '\\']) || fill.contains(':')
+            || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
             continue;
         }
-        if e.path().is_file() {
-            out.push((format!("{}fill/{}", rel, name), e.path()));
+        let path = parts.iter().fold(rig.to_path_buf(), |p, s| p.join(s));
+        let name = format!("{}{}", rel, parts.join("/"));
+        if path.is_file() && !out.iter().any(|(n, _)| *n == name) {
+            out.push((name, path));
         }
     }
 }
@@ -30,7 +38,8 @@ fn walk(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
         rig_fills(dir, rel, out);
     }
     let Ok(rd) = std::fs::read_dir(dir) else { return };
-    let mut subs: Vec<_> = rd.flatten().filter(|e| e.path().is_dir()).collect();
+    // real folders only: a link (a junction, a symlink) could leave the mod or loop
+    let mut subs: Vec<_> = rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink())).collect();
     subs.sort_by_key(|e| e.file_name());
     for e in subs {
         let name = e.file_name().to_string_lossy().into_owned();

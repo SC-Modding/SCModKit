@@ -11,12 +11,12 @@
   import { aiFillJob } from "./aifill";
 
   import type { Api } from "./api";
-  import { holeFiles, softPainting } from "./cutfiles";
+  import { fillStale, holeFiles, softPainting } from "./cutfiles";
   import { cutBox } from "./cuts";
   import { fromBase64, paintSize, toBase64 } from "./paint";
   import { pixelsOf, pixelsOfBytes } from "./pixels";
   import type { Pixels } from "./cutview";
-  import type { CutEntry, RigModel } from "./rig";
+  import { fillPath, type CutEntry, type RigModel } from "./rig";
 
   let { api, model, bone, folder, url, onchange, onentry, push }: {
     api: Api;
@@ -70,6 +70,11 @@
     return cutBox(paint, pw, ph, model.size[0], model.size[1]);
   });
   const ownChosen = $derived(!ai && (!!entry?.fill || own));
+  // another bone chosen: its own fill shows, not the last bone's choice
+  $effect(() => {
+    void bone;
+    own = ai = false;
+  });
 
   function setEntry(e: CutEntry | null) {
     const bones = { ...(model.cuts?.bones ?? {}) };
@@ -146,17 +151,17 @@
 
   async function usePicture() {
     if (!box) return push("error", `${bone} has nothing painted to cut out.`);
-    const [b, at, bx] = [bone, folder, box];                        // as they are now, while the dialog is open
+    const [b, at, bx, path] = [bone, folder, box, fillPath(model, bone)];   // as they are now, while the dialog is open
     const f = await open({ title: `The picture behind ${bone} (${box[2] - box[0]} x ${box[3] - box[1]}, PNG)`,
                            filters: [{ name: "PNG pictures", extensions: ["png"] }] });
     if (typeof f !== "string") return;
     busy = true;
     try {
-      const r = await api.rigFillUse(at, b, f, bx);
+      const r = await api.rigFillUse(at, b, path.slice("fill/".length), f, bx);
       if (!r.ok) return push("error", r.error);
       own = false;
-      onentry(at, b, { fill: `fill/${b}.png`, at: [bx[0], bx[1]] });
-      push("ok", `fill/${b}.png is the picture behind ${b}: Preview shows it, and it goes into the mod's fills archive when you make the zip.`);
+      onentry(at, b, { fill: path, at: [bx[0], bx[1]] });
+      push("ok", `${path} is the picture behind ${b}: Preview shows it, and it goes into the mod's fills archive when you make the zip.`);
     } finally {
       busy = false;
     }
@@ -208,6 +213,7 @@
         </div>
         {#if entry.fill}<p class="muted">Behind it: {entry.fill}</p>{/if}
       {/if}
+      {#if fillStale(entry, box)}<p class="muted">{bone} was repainted since its picture was made: make it again (Export the hole, or AI fill), or the game fills the rest the built-in way.</p>{/if}
       {#if softPainting(paint)}<p class="muted">Painted soft: a harder brush gives a cleaner cut.</p>{/if}
     {/if}
   </div>

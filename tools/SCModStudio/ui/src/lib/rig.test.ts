@@ -330,3 +330,15 @@ describe("setCutEntry (the final review: a finished fill lands on the model as i
     expect(setCutEntry(model(), "chest", {}).cuts).toEqual({ bones: { chest: {} } });
   });
 });
+
+describe("fillPath (a fill never overwrites one another cut names)", () => {
+  it("keeps a cut's own file, else the bone's, else a free one", async () => {
+    const { fillPath } = await import("./rig");
+    const m = { ...model(), cuts: { bones: { sleeve: { fill: "fill/bone3.png", at: [1, 2] as [number, number] }, chest: {} } } };
+    expect(fillPath(m, "sleeve")).toBe("fill/bone3.png");                 // renamed: its own file, as written
+    expect(fillPath(m, "chest")).toBe("fill/chest.png");
+    expect(fillPath(m, "bone3")).toBe("fill/bone3_2.png");                // the name another cut still uses
+    const odd = { ...m, cuts: { bones: { chest: { fill: "art/x.png", at: [0, 0] as [number, number] } } } };
+    expect(fillPath(odd, "chest")).toBe("fill/chest.png");                // a hand-written path elsewhere: not written over
+  });
+});

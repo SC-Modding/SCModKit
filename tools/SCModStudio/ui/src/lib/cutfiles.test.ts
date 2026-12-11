@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { cutAlpha, cutBox, cutPictures } from "./cuts";
-import { holeFiles, softPainting } from "./cutfiles";
+import { fillStale, holeFiles, softPainting } from "./cutfiles";
 import { fromBase64, paintSize } from "./paint";
 import { sleeveHard } from "./fixtures/meshRigs";
 
@@ -41,5 +41,14 @@ describe("holeFiles", () => {
     const soft = new Uint8Array(100).fill(120);
     expect(softPainting(soft)).toBe(true);
     expect(softPainting(new Uint8Array(100))).toBe(false);
+  });
+});
+
+describe("fillStale", () => {
+  it("says when a fill was made for a hole that has changed since", () => {
+    expect(fillStale({ fill: "fill/a.png", at: [10, 20] }, [10, 20, 50, 60])).toBe(false);
+    expect(fillStale({ fill: "fill/a.png", at: [10, 20] }, [12, 20, 50, 60])).toBe(true);   // repainted
+    expect(fillStale({}, [12, 20, 50, 60])).toBe(false);                                    // built-in: always fits
+    expect(fillStale({ fill: "fill/a.png", at: [10, 20] }, null)).toBe(false);             // nothing painted
   });
 });

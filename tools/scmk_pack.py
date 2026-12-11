@@ -23,6 +23,7 @@ some players have; use it to keep that content theirs, never to unlock what the 
 import argparse
 import hashlib
 import io
+import json
 import os
 import pickle
 import shutil
@@ -154,17 +155,39 @@ def walk(mod_folder, sub):
     return sorted(out)
 
 
-def rig_fill(rel, present):
-    """Rigs stage 2: "pack" for a rig's fill picture (rigs/x/fill/<bone>.png beside a rig's skin.json and
-    skeleton.json: made from the game's art, it goes only packed), "drop" for Export the hole's working files
-    (_hole.png, _start.png: never shipped), None for anything else."""
+def named_fills(read, present):
+    """Rigs stage 2: the fill pictures the rigs' cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}}),
+    as paths from the mod folder; read(rel) gives a file's bytes. A path leaving its rig folder is left out."""
+    out = set()
+    for rel in present:
+        if not (rel == "skin.json" or rel.endswith("/skin.json")):
+            continue
+        rig = rel[:-len("skin.json")]
+        try:
+            bones = json.loads(read(rel).decode("utf-8-sig"))["cuts"]["bones"]
+        except Exception:
+            continue
+        for e in (bones.values() if isinstance(bones, dict) else ()):
+            fill = e.get("fill") if isinstance(e, dict) else None
+            parts = fill.replace("\\", "/").split("/") if isinstance(fill, str) else []
+            if parts and fill[:1] not in ("/", "\\") and ":" not in fill and all(p not in ("", ".", "..") for p in parts):
+                out.add(rig + "/".join(parts))
+    return out
+
+
+def rig_fill(rel, present, named=()):
+    """Rigs stage 2: "pack" for a fill picture a rig's cut names (made from the game's art, it goes only packed),
+    "drop" for anything else in a rig's fill folder (Export the hole's _hole.png and _start.png, and fills no cut names
+    any more: never shipped), None for anything else."""
+    if rel in named:
+        return "pack"
     parts = rel.split("/")
-    if len(parts) < 2 or parts[-2] != "fill" or not parts[-1].lower().endswith(".png"):
+    if len(parts) < 2 or parts[-2] != "fill":
         return None
     rig = "/".join(parts[:-2])
     if not all((rig + "/" if rig else "") + n in present for n in ("skin.json", "skeleton.json")):
         return None
-    return "drop" if parts[-1].lower().endswith(("_hole.png", "_start.png")) else "pack"
+    return "drop"
 
 
 def report(what, path):
@@ -182,9 +205,10 @@ def cmd_pack(a):
     prefix = tops.pop() + "/"
     keep, packed = [], []
     present = {n[len(prefix):] for n in names}
+    named = named_fills(lambda rel: zin.read(prefix + rel), present)
     for n in names:
         rel = n[len(prefix):]
-        fill = rig_fill(rel, present)
+        fill = rig_fill(rel, present, named)
         if fill == "drop":
             continue
         (packed if fill == "pack" or rel.startswith(tuple(dirs)) else keep).append((rel, zin.read(n)))
@@ -212,8 +236,9 @@ def cmd_tree(a):
     every = [(os.path.relpath(os.path.join(r, f), a.mod).replace("\\", "/"), os.path.join(r, f))
              for r, _, fs in os.walk(a.mod) for f in fs]
     present = {rel for rel, _ in every}
+    named = named_fills(lambda rel: _read(os.path.join(a.mod, *rel.split("/"))), present)
     have = {rel for rel, _ in files}
-    files += [(rel, _read(full)) for rel, full in every if rig_fill(rel, present) == "pack" and rel not in have]
+    files += [(rel, _read(full)) for rel, full in every if rig_fill(rel, present, named) == "pack" and rel not in have]
     build_rpa(a.out, sorted(files))
     print("packed {} files, checked by reading them back".format(len(files)))
     report("wrote", a.out)

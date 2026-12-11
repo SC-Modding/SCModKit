@@ -144,11 +144,13 @@ function up(F: number[], w2: number, h2: number, w: number, h: number): number[]
   return out;
 }
 
-/** A filled pixel's alpha (0 to 255) settled toward see-through or solid: smoothstep from 35% to 65%, so where a hole
- *  meets both art and background there's a clear edge between them, never a half-clear haze. */
-function settle(fa: number): number {
-  const t = Math.min(Math.max((fa / 255 - 0.35) / 0.3, 0), 1);
-  return Math.floor(t * t * (3 - 2 * t) * 255 + 0.5);
+/** A filled pixel's alpha (0 to 255) settled toward see-through or the surround's most (amax): smoothstep from 35% to
+ *  65% of it, so where a hole meets both art and background there's a clear edge between them, never a half-clear
+ *  haze (and a hole in a uniform half-clear shadow stays half-clear). */
+function settle(fa: number, amax = 255): number {
+  if (amax <= 0) return 0;
+  const t = Math.min(Math.max((fa / amax - 0.35) / 0.3, 0), 1);
+  return Math.floor(t * t * (3 - 2 * t) * amax + 0.5);
 }
 
 /** The hole filled from its edge, push-pull (premultiplied: see-through stays see-through); hole above 0 is unknown.
@@ -193,9 +195,11 @@ export function fillHole(rgba: Uint8ClampedArray, bw: number, bh: number, hole: 
   }
   const [Fr, Fg, Fb, Fa] = F!;
   const out = new Uint8ClampedArray(rgba);
+  let amax = 0;
+  for (let i = 0; i < n; i++) if (!hole[i]) amax = Math.max(amax, rgba[4 * i + 3]);
   for (let i = 0; i < n; i++) {
     if (!hole[i]) continue;
-    const ao = settle(Fa[i]);
+    const ao = settle(Fa[i], amax);
     out[4 * i + 3] = ao;
     out[4 * i] = ao ? Math.min(255, Math.floor(Fr[i] / Fa[i] + 0.5)) : 0;
     out[4 * i + 1] = ao ? Math.min(255, Math.floor(Fg[i] / Fa[i] + 0.5)) : 0;
@@ -231,10 +235,13 @@ export function cutPictures(rgba: Uint8ClampedArray, w: number, h: number, cuts:
       }
     }
     parts.push({ bone: c.bone, rgba: part, box });
+    // (none needed when a prepared fill covers the whole box)
+    const f0 = c.fill;
+    const covered = !!f0 && f0.x <= box[0] && f0.y <= box[1] && f0.x + f0.w >= box[2] && f0.y + f0.h >= box[3];
     const g: Box = [Math.max(box[0] - 16, 0), Math.max(box[1] - 16, 0), Math.min(box[2] + 16, w), Math.min(box[3] + 16, h)];
     const gw = g[2] - g[0], gh = g[3] - g[1];
     const hole = new Uint8Array(gw * gh);
-    for (const o of made) {
+    for (const o of covered ? [] : made) {
       const ob = o.box;
       if (ob[0] < g[2] && ob[2] > g[0] && ob[1] < g[3] && ob[3] > g[1]) {
         const oa = cutAlpha(o.paint, o.pw, o.ph, g);
@@ -243,7 +250,7 @@ export function cutPictures(rgba: Uint8ClampedArray, w: number, h: number, cuts:
     }
     const region = new Uint8ClampedArray(gw * gh * 4);
     for (let y = g[1]; y < g[3]; y++) region.set(rgba.subarray((y * w + g[0]) * 4, (y * w + g[2]) * 4), (y - g[1]) * gw * 4);
-    const filled = fillHole(region, gw, gh, hole);
+    const filled = covered ? region : fillHole(region, gw, gh, hole);
     const f = c.fill;
     for (let y = box[1]; y < box[3]; y++) {
       for (let x = box[0]; x < box[2]; x++) {

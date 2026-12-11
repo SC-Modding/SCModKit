@@ -35,6 +35,12 @@ export function holeFiles(picture: Pixels, m: RigModel, bone: string): { box: Bo
   return { box, hole, start };
 }
 
+/** A prepared fill made for a hole that has changed since (its bone repainted): its corner isn't the cut's box's any
+ *  more, so it no longer fits (the game draws the built-in fill where it doesn't reach). */
+export function fillStale(entry: { fill?: string; at?: [number, number] }, box: Box | null): boolean {
+  return !!entry.fill && !!entry.at && !!box && (Math.round(entry.at[0]) !== box[0] || Math.round(entry.at[1]) !== box[1]);
+}
+
 /** A painting most of whose painted pixels are under 200: its cut's edge comes out soft (a harder brush is cleaner). */
 export function softPainting(paint: Uint8Array): boolean {
   let painted = 0, soft = 0;

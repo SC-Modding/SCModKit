@@ -168,6 +168,20 @@ export class SkinDrawer {
     this.pass = key;
   }
 
+  /** Stage 2: the passes not in `keep` let go (a cut taken away, another bone cut): their shader and picture. */
+  keepPasses(keep: string[]): void {
+    const gl = this.gl;
+    for (const [key, p] of [...this.passes]) {
+      if (keep.includes(key)) continue;
+      if (gl) {
+        for (const b of p.maps) gl.deleteBuffer(b);
+        if (p.tex) gl.deleteTexture(p.tex);
+        if (p.prog) gl.deleteProgram(p.prog);
+      }
+      this.passes.delete(key);
+    }
+  }
+
   /** The kit's shader for this many drawn bones; false (and error says why) when the card refuses it. */
   setShader(sh: Shader): boolean {
     const gl = this.gl;

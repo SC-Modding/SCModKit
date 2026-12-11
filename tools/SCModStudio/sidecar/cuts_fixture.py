@@ -80,6 +80,14 @@ def fill_case():
     return {"w": w, "h": h, "rgba": b64(rgba), "hole": b64(hole), "out": b64(kitmath._scmk_rig_fill(rgba, w, h, hole))}
 
 
+def soft_case():
+    # a hole in a uniform half-clear shadow (alpha 102): it fills half-clear (the settle step follows the surround)
+    w, h = 12, 9
+    rgba = bytearray(bytes([10, 20, 30, 102]) * (w * h))
+    hole = bytearray(1 if 3 <= x < 9 and 2 <= y < 7 else 0 for y in range(h) for x in range(w))
+    return {"w": w, "h": h, "rgba": b64(rgba), "hole": b64(hole), "out": b64(kitmath._scmk_rig_fill(rgba, w, h, hole))}
+
+
 def fixture():
     rgba = picture()
     fill = bytearray(bytes([9, 8, 7, 255]) * (6 * 14))
@@ -87,7 +95,7 @@ def fixture():
         case("square", rgba, [("arm", painting(4, 4, 7, 8), None)]),
         case("overlap", rgba, [("a", painting(2, 3, 5, 7), None), ("b", painting(5, 3, 8, 7), None)]),
         case("prepared", rgba, [("arm", painting(4, 4, 7, 8), (fill, 6, 14, 14, 13))]),
-    ], "fill": fill_case()}
+    ], "fill": fill_case(), "fill_soft": soft_case()}
 
 
 def main():

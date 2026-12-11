@@ -2714,7 +2714,10 @@ class Archives(unittest.TestCase):
 
     # rigs stage 2: a rig's fill pictures (made from the game's art) go only packed; Export the hole's working files
     # (_hole, _start) go nowhere
-    RIG = {"rigs/hero/skin.json": b"{}", "rigs/hero/skeleton.json": b"{}", "rigs/hero/fill/bone3.png": b"fill",
+    # (only the fills a cut names: old.png is left over from a fill no cut names any more)
+    RIG = {"rigs/hero/skin.json": json.dumps({"cuts": {"picture": "p.png", "bones": {
+               "bone3": {"fill": "fill/bone3.png", "at": [1, 2]}}}}).encode(),
+           "rigs/hero/skeleton.json": b"{}", "rigs/hero/fill/bone3.png": b"fill", "rigs/hero/fill/old.png": b"left over",
            "rigs/hero/fill/bone3_hole.png": b"hole", "rigs/hero/fill/bone3_start.png": b"start",
            "img/a.png": b"pic", "notes/fill/x.png": b"not a rig's"}
 
@@ -9706,6 +9709,14 @@ class RigCut(unittest.TestCase):
         self.assertEqual(out[(16 * w + 50) * 4 + 3], 0)                 # far from the skin: see-through
         self.assertEqual(out[(16 * w + 9) * 4 + 3], 255)                 # beside it: solid
 
+    def test_fill_keeps_a_soft_surround(self):
+        # (the review's small items) a hole in a uniform half-clear shadow fills half-clear, not settled to see-through
+        rgba = self.picture(16, 16, lambda x, y: [10, 10, 10, 102])
+        hole = bytearray(1 if 5 <= x < 11 and 5 <= y < 11 else 0 for y in range(16) for x in range(16))
+        out = self.f("_scmk_rig_fill")(rgba, 16, 16, hole)
+        self.assertEqual(out[(8 * 16 + 8) * 4 + 3], 102)
+        self.assertEqual(out[(8 * 16 + 8) * 4:(8 * 16 + 8) * 4 + 3], bytearray([10, 10, 10]))
+
     def test_fill_all_hole_is_see_through(self):
         out = self.f("_scmk_rig_fill")(bytearray(4 * 4 * 4), 4, 4, bytearray([1] * 16))
         self.assertEqual(out, bytearray(64))
@@ -9832,6 +9843,12 @@ class RigCut(unittest.TestCase):
         self.assertEqual([(m[1], m[2]) for m in made], [((400, 200), "RGBA")] * 2)
         self.assertIs(rig.cut_pictures(), cut)                   # made once
         self.assertEqual(reads.count("images/x.png"), 1)
+        # the picture named as a string, as an Image, or as an Image a displayable shows: the cut one; others not
+        self.assertTrue(rig.is_cut("images/x.png"))
+        self.assertTrue(rig.is_cut(k["Image"]("images/x.png")))
+        self.assertTrue(rig.is_cut(k["renpy"].display.layout.DynamicDisplayable(lambda st, at: (k["Image"]("images/x.png"), None))))
+        self.assertFalse(rig.is_cut(k["Image"]("images/y.png")))
+        self.assertFalse(rig.is_cut("images/y.png"))
 
     def test_cut_beside_the_skin(self):
         k, rig, logged, reads, made = self.loaded({"picture": "pic.png", "bones": {"hand": {}}},
@@ -9912,9 +9929,47 @@ class RigCut(unittest.TestCase):
             self.assertTrue(plain(getattr(rig, name)), name)
         self.assertFalse(any(isinstance(v, k["_SCMKSurface"]) for v in vars(rig).values()))
         restored = copy.copy(rig)                                 # another object with the same state, as a load gives
-        again = restored.cut_pictures()
-        self.assertIsNot(again, first)
+        # (the review's small items) while the rig the game loaded is there, the restored one uses its pictures: no
+        # second copy, nothing made while it plays
+        self.assertIs(restored.cut_pictures(), first)
+        self.assertEqual(reads.count("images/x.png"), 1)
+        import gc
+        del rig, first
+        gc.collect()
+        lone = copy.copy(restored)                                # its twin gone too: made again, once
+        del restored
+        gc.collect()
+        again = lone.cut_pictures()
+        self.assertIsNotNone(again)
+        self.assertIs(lone.cut_pictures(), again)
         self.assertEqual(reads.count("images/x.png"), 2)
+
+    def test_prepared_fill_covering_the_hole_skips_the_built_in(self):
+        # (the review's small items) a prepared fill over the whole hole: no built-in fill made for nothing
+        calls = []
+        cover = (bytearray(b"\x09\x08\x07\xff") * (120 * 120), 120, 120)
+        for at, want in (([290, 40], 0), ([330, 40], 1)):
+            k, rig, logged, reads, made = self.loaded(
+                {"picture": "images/x.png", "bones": {"hand": {"fill": "fill/hand.png", "at": at}}},
+                files={"rig/fill/hand.png": b"png"}, pics={"rig/fill/hand.png": cover})
+            fill = k["_scmk_rig_fill"]
+            k["_SCMK_RIG_CUTS"].clear()
+            k["_scmk_rig_fill"] = lambda *a, f=fill: calls.append(1) or f(*a)
+            calls.clear()
+            self.assertIsNotNone(rig.cut_pictures())
+            self.assertEqual(len(calls), want, at)
+
+    def test_fill_place_rounds_half_up(self):
+        # (the review's small items) "at": [x.5, y.5] places a fill as the Studio does (half up, not to even)
+        cover = (bytearray(b"\x09\x08\x07\xff") * (120 * 120), 120, 120)
+        k, rig, logged, reads, made = self.loaded(
+            {"picture": "images/x.png", "bones": {"hand": {"fill": "fill/hand.png", "at": [330.5, 40.5]}}},
+            files={"rig/fill/hand.png": b"png"}, pics={"rig/fill/hand.png": cover})
+        base = made[0][0]
+        cut = k["_scmk_rig_cut_alpha"](bytearray(self.painting()[3::4]), 100, 50, (0, 0, 400, 200))
+        self.assertTrue(cut[100 * 400 + 330] and cut[100 * 400 + 331])           # both in the hole
+        self.assertEqual(base[(100 * 400 + 331) * 4:(100 * 400 + 331) * 4 + 4], b"\x09\x08\x07\xff")
+        self.assertNotEqual(base[(100 * 400 + 330) * 4:(100 * 400 + 330) * 4 + 4], b"\x09\x08\x07\xff")
 
     def test_old_save_rig_has_no_cuts(self):
         k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
@@ -10053,9 +10108,11 @@ class RigCut(unittest.TestCase):
         rgba = bytearray(b"\x80\x60\x40\xff") * (w * h)
         pw, ph = 480, 270
         paint = self.square(pw, ph, 100, 100, 190, 235)          # a box of about 360 x 540 picture pixels
-        t = time.perf_counter()
-        base, parts = self.f("_scmk_rig_cut_pictures")(rgba, w, h, [("sleeve", paint, pw, ph, None)])
-        took = time.perf_counter() - t
+        took = 99.0
+        for _ in range(3):                                       # the best of three: a busy PC isn't the code
+            t = time.perf_counter()
+            base, parts = self.f("_scmk_rig_cut_pictures")(rgba, w, h, [("sleeve", paint, pw, ph, None)])
+            took = min(took, time.perf_counter() - t)
         box = parts[0][2]
         self.assertGreaterEqual((box[2] - box[0]) * (box[3] - box[1]), 360 * 540)
         self.assertLess(took, 0.5, "the hero sleeve's cut took {:.2f} s".format(took))

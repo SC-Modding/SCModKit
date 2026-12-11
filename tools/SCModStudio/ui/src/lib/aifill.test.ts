@@ -19,13 +19,13 @@ for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
 }
 
 describe("aiInputs", () => {
-  it("scales the crop to a multiple of 8", () => {
+  it("sends the crop at least 1024 px on its short side, a multiple of 8 (SDXL draws garbage much smaller)", () => {
     const { crop, mask, place } = aiInputs(picture, box, start, hole);
-    // the crop: the box grown by half its larger side (12), clipped: x 8-52, y 8-56 (44 x 48), times 1.25
+    // the crop: the box grown by half its larger side (12), clipped: x 8-52, y 8-56 (44 x 48), scaled to 1024 x 1117
     expect([place.x, place.y, place.w, place.h]).toEqual([8, 8, 44, 48]);
-    expect([crop.width, crop.height]).toEqual([56, 64]);
-    expect([place.sw, place.sh]).toEqual([56, 64]);
-    expect([mask.width, mask.height]).toEqual([56, 64]);
+    expect([crop.width, crop.height]).toEqual([1024, 1120]);
+    expect([place.sw, place.sh]).toEqual([1024, 1120]);
+    expect([mask.width, mask.height]).toEqual([1024, 1120]);
     for (let i = 3; i < crop.data.length; i += 4) expect(crop.data[i]).toBe(255);      // opaque, over white
   });
 

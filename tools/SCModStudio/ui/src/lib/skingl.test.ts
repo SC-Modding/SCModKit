@@ -122,4 +122,26 @@ describe("skin drawing", () => {
     d.usePass("base");
     expect([programs, textures]).toEqual([2, 2]);           // made once
   });
+
+  it("lets go of the passes it no longer draws", () => {
+    const gone: unknown[] = [];
+    let n = 0;
+    const gl = fakeGl({
+      getShaderParameter: () => true, getProgramParameter: () => true,
+      createProgram: () => ({ program: ++n }), createTexture: () => ({ texture: n }),
+      deleteProgram: (p: unknown) => gone.push(p), deleteTexture: (t: unknown) => gone.push(t), getExtension: () => ({}),
+    });
+    const d = new SkinDrawer(fakeCanvas(gl));
+    for (const pass of ["base", "part:arm", "part:leg"]) {
+      d.usePass(pass);
+      d.setShader(fx.shader3);
+      d.setPicture({} as TexImageSource, 10, 10);
+    }
+    d.usePass("main");
+    d.keepPasses(["main", "base", "part:arm"]);
+    expect(gone).toEqual(expect.arrayContaining([{ program: 3 }, { texture: 3 }]));  // part:leg's
+    expect(gone).toHaveLength(2);
+    d.usePass("part:leg");                                     // made again if wanted
+    expect(d.setShader(fx.shader3)).toBe(true);
+  });
 });

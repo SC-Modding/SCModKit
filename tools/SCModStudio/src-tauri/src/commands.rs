@@ -541,13 +541,13 @@ pub fn rig_fill_write(studio: tauri::State<Studio>, folder: PathBuf, name: Strin
     rig::fill_write(&profiles, &folder, &name, w, h, &rgba)
 }
 
-/// A picture of the person's own used as a cut part's fill: copied to fill\<bone>.png when it is the hole's box's size.
+/// A picture of the person's own used as a cut part's fill: copied to fill\<name> when it is the hole's box's size.
 #[tauri::command(async)]
-pub fn rig_fill_use(studio: tauri::State<Studio>, folder: PathBuf, bone: String, from: PathBuf, bx: [u32; 4])
-                    -> Result<(), StudioError> {
+pub fn rig_fill_use(studio: tauri::State<Studio>, folder: PathBuf, bone: String, name: String, from: PathBuf,
+                    bx: [u32; 4]) -> Result<(), StudioError> {
     studio.busy.check()?;
     let profiles = studio.profiles.lock().unwrap().clone();
-    rig::fill_use(&profiles, &folder, &bone, &from, bx)
+    rig::fill_use(&profiles, &folder, &bone, &name, &from, bx)
 }
 
 /// AI fill (stage 2): the checkpoints the person's own ComfyUI has, at the address they set.
