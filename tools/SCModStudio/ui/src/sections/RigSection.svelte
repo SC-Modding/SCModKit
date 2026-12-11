@@ -11,7 +11,13 @@
   import GamePictureField from "../lib/GamePictureField.svelte";
   import { boneColour, drawnSkin, pointText, rgb, tintPicture, type Tier } from "../lib/reach";
   import { makeRoom, rigWarnings } from "../lib/rigcheck";
-  import { fixAll, fixAllNote } from "../lib/fixall";
+  import { opacityMask } from "../lib/opacity";
+  import { fitView, zoomPercent, type View } from "../lib/view";
+  import { zoomPan } from "../lib/zoompan";
+  import Icon from "../lib/Icon.svelte";
+  import KeyBar from "../lib/KeyBar.svelte";
+  import { FIT, PAUSE, PLAY, RIG_FILES, RIG_TOOLS } from "../lib/rigtools";
+  import { fadeFaintReach, fixAll, fixAllNote } from "../lib/fixall";
   import RigCanvas from "../lib/RigCanvas.svelte";
   import RigPreview from "../lib/RigPreview.svelte";
   import MotionPanel from "../lib/MotionPanel.svelte";
@@ -51,6 +57,13 @@
   let sceneFiles = $state<string | null>(kept.sceneFiles);
   $effect(() => rigState.set({ folder, model, saved, picture, savedPicture, errors, sceneFiles }));
   let url = $state<string | null>(null);
+  // 1.3.1: the zoomed view, shared by Edit, Motion and Preview; null is Fit (the whole picture)
+  let view = $state<View | null>(null);
+  // 1.3.1: where the picture shows (a quarter of its size), for the faint-reach check; null until it's read
+  let opaque = $state.raw<Uint8Array | null>(null);
+  // 1.3.1: the faint-reach check waits for a rig's paintings (until then its painted bones are only their dabs, and the
+  // warnings would come and go)
+  let paintReady = $state(true);
   let loaded = $state<[number, number] | null>(null);
   let tool = $state<"move" | "add" | "circle" | "mask" | "paint">("move");
   let selected = $state<string | null>(null);
@@ -153,6 +166,14 @@
 
   // a rig's paintings, read by reference from paint/<bone>.png (their alpha); not an undo step
   async function loadPaint(at: string, m: RigModel) {
+    paintReady = !(m.painted ?? []).length;
+    try {
+      await readPaint(at, m);
+    } finally {
+      if (folder === at) paintReady = true;
+    }
+  }
+  async function readPaint(at: string, m: RigModel) {
     const paint: Record<string, string> = {};
     for (const bone of m.painted ?? []) {
       const r = await api.rigPicture(null, at, { file: `paint/${bone}.png` });
@@ -238,7 +259,9 @@
   let pointSaid = $state("");
   const tier = $derived((["light", "medium", "high"].includes(look.tier) ? look.tier : "high") as Tier);
   const drawn = $derived(model ? drawnSkin(model, tier) : []);
-  const warnings = $derived(model ? rigWarnings(model) : []);
+  // the mask is only the picture's when it's the rig's size (a picture of another size is drawn stretched)
+  const checkMask = $derived(model && opaque && loaded && loaded[0] === model.size[0] && loaded[1] === model.size[1] ? opaque : null);
+  const warnings = $derived(model ? rigWarnings(model, checkMask, paintReady) : []);
   // the tint follows each change, a moment after the last (a drag moves it many times)
   // (only while the picture shows, in the edit view; each new picture's URL lets the last one go)
   $effect(() => {
@@ -272,18 +295,23 @@
   function fixEverything() {
     if (!model) return;
     try {
-      const r = fixAll(model);
+      const r = fixAll(model, checkMask);
       if (!r.done.length) return push("info", "Fix all: nothing it can fix. Move a circle, or place the bone again.");
       setModel(r.model);
-      push("info", fixAllNote(r.done));
+      push("info", fixAllNote(r.done, r.painted));
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
     }
   }
 
-  function fix(w: { fix: "place_again" | "make_room"; bones: string[] }) {
+  function fix(w: { fix: "place_again" | "make_room" | "fade"; bones: string[] }) {
     if (!model) return;
-    if (w.fix === "make_room") {
+    if (w.fix === "fade") {
+      const r = fadeFaintReach(model, w.bones[0], checkMask);
+      if (r.refused) return;
+      setModel(r.model);
+      if (r.painted) push("info", `${w.bones[0]} now painted: the rig needs SC Mod Kit 1.3.0 or newer.`);
+    } else if (w.fix === "make_room") {
       const next = makeRoom(model, w.bones);
       if (next !== model) setModel(next);
       else push("info", `Make room can't help ${w.bones.join(" and ")}: a circle's middle sits on the body's. Move one of them, or place the bone again.`);
@@ -374,6 +402,7 @@
       // no storage here: the rig isn't remembered
     }
     folder = at;
+    if (!again) view = null;             // 1.3.1: another rig opens at Fit (a save keeps the zoom)
     placing = null;                      // another rig: no bone of the last one is being placed
     rigHistory.clear();                  // another rig: its own undo
     // after a save the paintings are the window's; one that couldn't be written keeps the rig unsaved
@@ -407,6 +436,7 @@
     if (url) URL.revokeObjectURL(url);
     url = null;
     loaded = null;
+    opaque = null;
     if (!picture || !folder || ("game" in picture && !game)) return;
     const r = await api.rigPicture(game || null, folder, picture);
     if (!r.ok) {
@@ -421,6 +451,12 @@
     try {
       await img.decode();
       loaded = [img.naturalWidth, img.naturalHeight];
+      const cv = new OffscreenCanvas(img.naturalWidth, img.naturalHeight);
+      const ctx = cv.getContext("2d");
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        opaque = opacityMask(ctx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+      }
     } catch {
       loaded = null;
     }
@@ -815,13 +851,14 @@
   <h1>Rigs</h1>
   {#if model}<span class="path">{folder}</span>{/if}
   <span class="gap"></span>
-  <button onclick={openRig}>Open a rig…</button>
-  <button onclick={startNew}>New rig…</button>
-  <button onclick={() => startImport(false)}>Import a rig…</button>
-  <button onclick={() => startImport(true)}>Import Spine…</button>
+  {#each RIG_FILES as t (t.id)}
+    {#if model || !["export", "check"].includes(t.id)}
+      <button class="icon" aria-label={t.label} title={t.hint}
+              onclick={() => (t.id === "open" ? openRig() : t.id === "new" ? startNew() : t.id === "import" ? startImport(false)
+                : t.id === "spine" ? startImport(true) : t.id === "export" ? doExport() : check())}><Icon name={t.icon} size={18} /></button>
+    {/if}
+  {/each}
   {#if model}
-    <button onclick={doExport}>Export…</button>
-    <button onclick={check}>Check</button>
     <button class="primary" disabled={!dirty} onclick={save}>Save the rig</button>
   {/if}
 </div>
@@ -862,13 +899,21 @@
 
 {#if model}
   <div class="tools" role="toolbar">
-    {#each [["move", "Move"], ["add", "Add bone"], ["circle", "Circle"], ["mask", "Mask"], ["paint", "Paint"]] as [id, label] (id)}
-      <button class:on={look.view === "edit" && tool === id} onclick={() => edit(id as typeof tool)}>{label}</button>
+    {#each RIG_TOOLS as t (t.id)}
+      {#if t.id === "whatmoves"}
+        <button class="icon" class:on={whatMoves} aria-label={t.label} title={t.hint} onclick={() => (whatMoves = !whatMoves)}><Icon name={t.icon} size={18} /></button>
+        <span class="sep"></span>
+      {:else if t.id === "motion" || t.id === "preview"}
+        <button class="icon" class:on={look.view === t.id} aria-label={t.label} title={t.hint}
+                onclick={() => (t.id === "motion" ? startPreview("motion") : startPreview())}><Icon name={t.icon} size={18} /></button>
+      {:else}
+        <button class="icon" class:on={look.view === "edit" && tool === t.id} aria-label={t.label} title={t.hint}
+                onclick={() => edit(t.id as typeof tool)}><Icon name={t.icon} size={18} /></button>
+      {/if}
     {/each}
-    <button class:on={whatMoves} title="Tint the picture by what each bone moves" onclick={() => (whatMoves = !whatMoves)}>What moves</button>
     <span class="sep"></span>
-    <button class:on={look.view === "motion"} onclick={() => startPreview("motion")}>Motion</button>
-    <button class:on={look.view === "preview"} onclick={() => startPreview()}>Preview</button>
+    <button class="icon" aria-label={FIT.label} title={FIT.hint} disabled={!view} onclick={() => (view = null)}><Icon name={FIT.icon} size={18} /></button>
+    <span class="zoom" title="The zoom, as much of Fit">{zoomPercent(view ?? fitView(model.size[0], model.size[1]), model.size[0])}%</span>
     {#if look.view === "edit" && whatMoves && pointSaid}<span class="note">{pointSaid}</span>
     {:else if look.view === "edit" && tool === "paint"}<span class="note">{selected ? `Painting ${selected}: paint where it moves the picture, erase where it shouldn't.` : "Select a bone, then paint where it moves the picture."}</span>
     {:else if look.view === "edit" && tool === "add"}<span class="note">{placing ? `Drag from ${placing}'s joint to the tip of its part.` : "Drag from the joint it bends at to the tip of the part."}</span>
@@ -876,9 +921,10 @@
   </div>
   <div class="work">
     <div class="left">
-      <div class="canvas">
+      <div class="canvas" use:zoomPan={{ W: model.size[0], H: model.size[1], get: () => view ?? fitView(model!.size[0], model!.size[1]),
+                                          set: (v) => (view = v.w >= model!.size[0] ? null : v) }}>
         {#if playing && shown && !shown.errors.length}
-          <RigPreview preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow}
+          <RigPreview {view} preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow}
                       ontick={(p) => (phase = p)} {posing} {ghosts} pickable={look.view === "motion"}
                       onpick={(n) => (selected = n)} ondrag={poseDragged} />
         {:else if playing && shown}
@@ -886,7 +932,7 @@
         {:else if playing}
           <p class="loading">Getting the preview…</p>
         {:else}
-          <RigCanvas {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
+          <RigCanvas {view} {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
                      tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y, paintedNow))}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
@@ -896,7 +942,8 @@
       </div>
       {#if playing && shown && !shown.errors.length && length > 0}
         <div class="transport">
-          <button class="play" onclick={playPause}>{paused ? "Play" : "Pause"}</button>
+          <button class="play icon" aria-label={paused ? PLAY.label : PAUSE.label} title={paused ? PLAY.hint : PAUSE.hint}
+                  onclick={playPause}><Icon name={paused ? PLAY.icon : PAUSE.icon} size={18} /></button>
           <div class="bar">
             <input type="range" min="0" max="1" step="0.001" value={phase} aria-label="The place in the stroke"
                    disabled={length <= 0} oninput={(e) => seek(num(e))} />
@@ -910,6 +957,8 @@
         </div>
       {/if}
       {#if look.view === "motion" && ma}
+        <KeyBar {model} anim={ma} {baked} {phase} {selected} onselect={(n) => (selected = n)} onseek={(p) => seek(p)}
+                onchange={(m) => setModel(m)} onerror={(t) => push("error", t)} />
         <div class="under">
           {#if selected}
             <Curves keys={ma.made === "keys" ? ma.keys[selected] : baked[selected]} length={ma.length} {mark} />
@@ -1069,7 +1118,10 @@
           <ul class="warnings">
             {#each warnings as w, i (i)}
               <li>{w.text}
-                <button class="small" onclick={() => fix(w)}>{w.fix === "make_room" ? "Make room" : "Place it again"}</button></li>
+                {#if w.fix}
+                  {@const what = w.fix}
+                  <button class="small" onclick={() => fix({ fix: what, bones: w.bones })}>{what === "make_room" ? "Make room" : what === "fade" ? "Fade it" : "Place it again"}</button>
+                {/if}</li>
             {/each}
           </ul>
         </section>
@@ -1129,6 +1181,13 @@
   .tools button {
     white-space: nowrap;
     flex-shrink: 0;
+  }
+  .tools button.icon, .head button.icon, .transport button.icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    min-width: 34px;
   }
   .tools button.on {
     border-color: var(--accent);
@@ -1309,6 +1368,11 @@
     border-radius: 50%;
     margin-right: 6px;
     vertical-align: middle;
+  }
+  .tools .zoom {
+    color: var(--muted);
+    font-size: 12px;
+    min-width: 44px;
   }
   .warnings {
     margin: 0;

@@ -21,7 +21,8 @@ with yours.
   game's pictures from there; it never writes in the game's folder.
 
 ## 2. A new rig
-**Rigs** (under Scenes), then **New rig...**:
+**Rigs** (under Scenes), then **New rig...** (the plus at the top; since SC Mod Studio 0.10.0 the Rigs page's buttons
+are icons: point at one to see its name):
 
 ![New rig](../img/tutorials/t08_new.jpg)
 
@@ -40,7 +41,7 @@ moving root moves the whole figure.
 
 ## 3. Bones
 A bone is a point the picture turns or slides around. For each one: select its **parent** in the list, press the
-**Add bone** tool, click the canvas where it goes, then type its **Name** (and correct **Pivot x, y** if your click
+**Add bone** tool (the bone with a plus), click the canvas where it goes, then type its **Name** (and correct **Pivot x, y** if your click
 was off):
 
 | Bone | Parent | Pivot x, y | Where |
@@ -52,7 +53,7 @@ was off):
 
 ![Five bones](../img/tutorials/t08_bones.jpg)
 
-Press **Move** when you're done: with it you can drag a bone's pivot, without adding new ones.
+Press **Move** (the four arrows) when you're done: with it you can drag a bone's pivot, without adding new ones.
 
 ## 4. Reach circles and a pin
 A bone pulls the parts of the picture near it. Its **reach circle** says how near: select the bone, **Add a reach
@@ -78,7 +79,7 @@ picture the screen cuts off at an edge (a body cut off at the bottom of a scene)
 **Save the rig**.
 
 ## 5. The wave
-**Motion**, then **New animation...**, name it `wave`, **Make**. **Stroke length (s)** `1`: the wave's own length. It
+**Motion** (the wave), then **New animation...**, name it `wave`, **Make**. **Stroke length (s)** `1`: the wave's own length. It
 plays at the pace of a clock: in the game the scene's, in **Preview** its own **Clock** (0.8 s a stroke unless you
 change it), so there one wave takes 0.8 s.
 
@@ -101,7 +102,7 @@ with it, which looks alive.
 **Save the rig**.
 
 ## 6. Watch it
-**Preview** plays the rig as the game will: the kit's own shader and maths. Change **Quality** (Light to Extreme, as
+**Preview** (the eye) plays the rig as the game will: the kit's own shader and maths. Change **Quality** (Light to Extreme, as
 players choose on the kit's Game page, in its Performance part), the **Speed** and the **Force**:
 
 ![The preview](../img/tutorials/t08_preview.jpg)
@@ -110,7 +111,7 @@ Too stiff? Bigger amounts. The shirt stretches? A smaller arm circle, or more st
 **Circle** to change the rig, **Motion** for the wave.
 
 ## 7. Check it
-**Check** runs the kit's own check on the files: "No mistakes".
+**Check** (the tick) runs the kit's own check on the files: "No mistakes".
 
 ![Check: no mistakes](../img/tutorials/t08_check.jpg)
 

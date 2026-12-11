@@ -5,11 +5,14 @@
   // a reach circle out from the selected bone.
   import type { MaskDraw, Point } from "./masks";
   import { boneColour } from "./reach";
+  import type { View } from "./view";
   import { addGesture, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
 
   let { model, url, selected, tool, placing = null, onadd, onchange, onselect, onerror, mask = null, overlay = null,
-        onmask, tint = null, onpoint, brush = null, onpaint, paintOverlay = null }: {
+        onmask, tint = null, onpoint, brush = null, onpaint, paintOverlay = null, view = null }: {
     model: RigModel;
+    /** the zoomed view of the picture (1.3.1), null for all of it */
+    view?: View | null;
     url: string | null;
     selected: string | null;
     tool: "move" | "add" | "circle" | "mask" | "paint";
@@ -79,6 +82,7 @@
 
   const W = $derived(model.size[0]);
   const H = $derived(model.size[1]);
+  const vb = $derived(view ?? { x: 0, y: 0, w: W, h: H });
   const at = $derived(Object.fromEntries(model.bones.map((b) => [b.name, b])));
 
   function toPicture(e: PointerEvent): { x: number; y: number } {
@@ -194,12 +198,13 @@
 
   $effect(() => {
     void W;
+    void vb;                       // 1.3.1: zoomed, the handles keep their size on screen
     if (svg) scale = svg.getScreenCTM()?.a ?? 1;
   });
   const dot = $derived(4.5 / scale);
 </script>
 
-<svg bind:this={svg} viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid meet" role="application"
+<svg bind:this={svg} viewBox="{vb.x} {vb.y} {vb.w} {vb.h}" preserveAspectRatio="xMidYMid meet" role="application"
      aria-label="The rig on its picture" class:add={tool === "add" || tool === "mask" || tool === "paint"} onpointerdown={down}
      onpointermove={move} onpointerup={up} onpointercancel={up} oncontextmenu={maskRemove}
      onpointerleave={() => (hover = null)}>

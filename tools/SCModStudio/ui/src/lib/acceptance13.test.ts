@@ -22,14 +22,17 @@ function newRig(): RigModel {
 const ownAt = (m: RigModel, bone: string, x: number, y: number) => shares(m, m.skin.map((c) => c.bone), x, y)[bone];
 
 describe("acceptance", () => {
-  it("a newcomer's arms swing: drag shoulder to hand, Swing up and down, no warnings", () => {
+  it("a newcomer's arms swing: drag shoulder to hand, Swing up and down, only the faint reach to warn of", () => {
     let m = newRig();
     m = addBoneDragged(m, "arm_l", [725, 237], [530, 147]).model;
     m = addBoneDragged(m, "arm_r", [885, 237], [1090, 147]).model;
     m = useGenerators(newAnimation(m, "lift"), "lift");
     m = addMove(m, "lift", "arm_l", "swing_up", 15);
     m = addMove(m, "lift", "arm_r", "swing_up", 15);
-    expect(rigWarnings(m)).toEqual([]);
+    // 1.3.1: each arm's soft reach swings her head a little (the 1.3 video's wobble); nothing else to warn of
+    const left = rigWarnings(m);
+    expect(left.every((w) => w.kind === "faint")).toBe(true);
+    expect(left.map((w) => w.bones[0])).toContain("arm_r");
     expect(ownAt(m, "arm_l", 530, 147)).toBeGreaterThanOrEqual(0.6);      // the hands follow their arms
     expect(ownAt(m, "arm_r", 1090, 147)).toBeGreaterThanOrEqual(0.6);
     expect(m.bones.find((b) => b.name === "arm_r")!.parent).toBe("root");

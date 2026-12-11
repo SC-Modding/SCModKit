@@ -70,7 +70,7 @@ class Sidecar(unittest.TestCase):
 
     def test_ping(self):
         r = self.s.call("ping")["result"]
-        self.assertEqual(r["studio_sidecar"], "0.9.0")
+        self.assertEqual(r["studio_sidecar"], "0.10.0")
         self.assertRegex(r["kit"], r"^\d+\.\d+\.\d+$")
 
     def test_unknown_method(self):
@@ -581,6 +581,17 @@ class Rigs(unittest.TestCase):
         with open(rig_models_fixture.OUT, encoding="utf-8") as f:
             self.assertEqual(json.loads(json.dumps(rig_models_fixture.build())), json.load(f))
 
+    def test_rig_models_has_the_sleeve_rig(self):
+        # 1.3.1: the 1.3 video's rig after its sleeve and trail (tests/data/testing_rig_sleeve), where both arms pull
+        # faintly on her head and chest: the faint-reach warning and its fix are tested on it
+        sys.path.insert(0, SIDECAR)
+        import rig_models_fixture
+        with open(rig_models_fixture.OUT, encoding="utf-8") as f:
+            m = json.load(f).get("testing_sleeve")
+        self.assertIsNotNone(m)
+        self.assertEqual([b["name"] for b in m["bones"]], ["root", "bone1", "bone2", "bone3"])
+        self.assertEqual(sorted(m["dabs"]), ["bone3"])         # the sleeve painted; both arms plain circles
+
 
 class LongJobs(unittest.TestCase):
     """Progress lines before the answer, and the model downloads (from a server on this PC)."""
@@ -634,7 +645,7 @@ class BuiltSidecar(unittest.TestCase):
     def test_ping(self):
         s = Proc([EXE])
         try:
-            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.9.0")
+            self.assertEqual(s.call("ping")["result"]["studio_sidecar"], "0.10.0")
         finally:
             s.close()
 

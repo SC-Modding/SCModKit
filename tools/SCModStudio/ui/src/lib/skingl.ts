@@ -3,6 +3,7 @@
 // size, the picture stretched over the rig's size and drawn with premultiplied alpha, as the kit's SCMKRigLayer does.
 import { type KitRig, type Pose } from "./kitrig";
 import { fit } from "./rig";
+import type { View } from "./view";
 
 export interface Shader { variables: string; code: string }
 
@@ -63,7 +64,14 @@ export function skinUniforms(rig: KitRig, drawn: string[], pose: Pose, mapped: n
 
 /** Ren'Py's u_transform here: the picture's pixels (y down) to clip space, fitted into the canvas (column-major). */
 export function fitTransform(w: number, h: number, boxW: number, boxH: number): Float32Array {
-  const { scale, dx, dy } = fit(w, h, boxW, boxH);
+  return viewTransform({ x: 0, y: 0, w, h }, boxW, boxH);
+}
+
+/** The same for a view of the picture (1.3.1's zoom): the view's rectangle fitted into the canvas, its centre at the
+ *  canvas's centre. */
+export function viewTransform(v: View, boxW: number, boxH: number): Float32Array {
+  const f = fit(v.w, v.h, boxW, boxH);
+  const scale = f.scale, dx = f.dx - v.x * f.scale, dy = f.dy - v.y * f.scale;
   return new Float32Array([(2 * scale) / boxW, 0, 0, 0, 0, (-2 * scale) / boxH, 0, 0, 0, 0, 1, 0,
                            (2 * dx) / boxW - 1, 1 - (2 * dy) / boxH, 0, 1]);
 }

@@ -1,6 +1,7 @@
 """Real rigs as SC Mod Studio's Rigs page sees them (scmk_rig_project.open_rig's model), for the window's checks
 (ui/src/lib/rigcheck.ts) to be tested on: every rig SC Motion ships (they look right in the game, so they must raise
-no warning) and a newcomer's first rig before and after it was fixed (tests/data/testing_rig_before, _after).
+no warning), a newcomer's first rig before and after it was fixed (tests/data/testing_rig_before, _after) and, since
+1.3.1, the 1.3 video's rig with its sleeve, whose arms pull faintly on her head (tests/data/testing_rig_sleeve).
 
     python -I tools/SCModStudio/sidecar/rig_models_fixture.py      writes ui/src/lib/fixtures/rig_models.json
 
@@ -46,7 +47,8 @@ def build():
             shipped[os.path.relpath(top, SCMOTION).replace("\\", "/")] = _model(top)
     return {"shipped": shipped,
             "testing_before": _model(os.path.join(DATA, "testing_rig_before")),
-            "testing_after": _model(os.path.join(DATA, "testing_rig_after"))}
+            "testing_after": _model(os.path.join(DATA, "testing_rig_after")),
+            "testing_sleeve": _model(os.path.join(DATA, "testing_rig_sleeve"))}
 
 
 def main():

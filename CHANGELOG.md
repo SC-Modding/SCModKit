@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.3.1 (release)
+For modders: SC Mod Studio 0.10.0, the small things making 1.3.0's video showed. Nothing changes in the game: every
+rig plays as it did.
+
+**Downloads:** `SCModKit-1.3.1.zip` for players (the same kit as 1.3.0, its version only) and
+`SCModKit-1.3.1-modder.zip` for modders (this repo with SC Mod Studio 0.10.0 ready to run in
+`tools/SCModStudio/app`). Unzip the modder download into a folder of its own, never into the game.
+
+**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting.
+
+**For modders: SC Mod Studio 0.10.0**
+- **The eraser erases.** One stroke clears the middle half of the brush completely, a faint pull too, then fades out
+  to its edge. Before, it only cleared the brush's very middle, so an arm's soft reach on the body stayed.
+- **Check the rig catches an arm that wobbles the body.** An arm's soft reach on what the body holds (her head, her
+  chest) swings it a few pixels when the arm turns: "bone2 pulls a little on what the body holds (up to 8%): it
+  wobbles when bone2 moves". **Fade it**, or **Fix all**, fades that pull out over the body, never cutting it. A bone
+  drawn by its circle becomes painted for it, and the rig then needs SC Mod Kit 1.3.0 (the note says so).
+- **Zoom.** The mouse wheel zooms around the pointer (up to 1600%), a middle-button drag or **Space** and a drag
+  moves the view, **Fit** brings back the whole picture. Every tool works zoomed in, the brush too, and Motion and
+  Preview keep the same view.
+- **The key bar** in Motion: each moving bone's keys along the stroke. Drag a key to change its time, double-click
+  for a key that holds the pose there (at Extreme's smooth curve it bends a little), **Delete** to remove one. The stroke's start and end keys stay. An animation
+  made with moves shows its keys greyed.
+- **Icons** on the Rigs page's rows: less room, a cleaner page. Point at one to see its name; **Save the rig** keeps
+  its words.
+
 ## 1.3.0 (2026-12-11, release)
 For modders: rigs anyone can make, in SC Mod Studio 0.9.0. Add a bone by dragging from the joint to the tip, see what
 each bone moves, let the Studio fix what's wrong, pose a part by dragging it, paint what each bone moves, and give a

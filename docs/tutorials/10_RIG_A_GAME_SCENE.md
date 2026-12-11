@@ -42,7 +42,8 @@ Make a folder `MyDownRig` (for example in `C:\Users\you\Documents\MyMods`) and, 
 player who lacks one.
 
 ## 2. The rig
-In SC Mod Studio pick your game in the toolbar, then **Rigs** (under Scenes), **New rig...**:
+In SC Mod Studio pick your game in the toolbar, then **Rigs** (under Scenes), **New rig...** (the plus at the top; the Rigs page's
+buttons are icons: point at one to see its name):
 
 - **Its folder**: `MyDownRig\assets\MyDownRig\rigs\down` inside your mod, its full path
   (`C:\Users\you\Documents\MyMods\MyDownRig\assets\MyDownRig\rigs\down`). Your mod's own files go under
@@ -52,7 +53,7 @@ In SC Mod Studio pick your game in the toolbar, then **Rigs** (under Scenes), **
 
 ![New rig on the game's picture](../img/tutorials/t10_new.jpg)
 
-**Make it**. One bone, **root**: select it and set **Pivot x, y** to `1060`, `640`, her hips. Then **Add bone**
+**Make it**. One bone, **root**: select it and set **Pivot x, y** to `1060`, `640`, her hips. Then **Add bone** (the bone with a plus)
 for each of these, as in tutorial 8 (select the parent first, click, then the name and the pivot):
 
 | Bone | Parent | Pivot x, y | It moves |
@@ -64,7 +65,7 @@ for each of these, as in tutorial 8 (select the parent first, click, then the na
 
 ![The bones](../img/tutorials/t10_bones.jpg)
 
-Then a **reach circle** for each bone (**Circle**, select the bone, **Add a reach circle**):
+Then a **reach circle** for each bone (**Circle**, the circle icon, select the bone, **Add a reach circle**):
 
 | Bone | Centre x, y | Radius | Strength |
 |---|---|---|---|
@@ -83,7 +84,7 @@ they stay where the game drew them.
 **Save the rig**.
 
 ## 3. The breath
-**Motion**, **New animation...**, `breathe`. **Stroke length (s)** `0.8`: one stroke of SC Motion's clock (step 4
+**Motion** (the wave), **New animation...**, `breathe`. **Stroke length (s)** `0.8`: one stroke of SC Motion's clock (step 4
 slows it to a breath). Then, bone by bone, a **Push** on these channels (**y** is down, so a negative push lifts;
 **turn** is in degrees, clockwise):
 
@@ -98,7 +99,7 @@ The lags make her head follow her chest, and her legs follow a little later: ali
 
 ![The breath](../img/tutorials/t10_motion.jpg)
 
-**Save the rig**, **Preview** to watch it (at its own clock, faster than it will be), then **Check**: "No mistakes".
+**Save the rig**, **Preview** (the eye) to watch it (at its own clock, faster than it will be), then **Check**: "No mistakes".
 
 ![Check](../img/tutorials/t10_check.jpg)
 

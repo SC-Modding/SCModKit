@@ -8,13 +8,16 @@
   import type { Clock } from "./clock";
   import { KitRig } from "./kitrig";
   import type { PreviewData } from "./rig";
-  import { fitTransform, SkinDrawer, skinUniforms } from "./skingl";
+  import { SkinDrawer, skinUniforms, viewTransform } from "./skingl";
+  import type { View } from "./view";
   import { mapAttributes, type Maps } from "./maps";
   import { isDrag } from "./posing";
 
   let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick, posing = null, ghosts = [], pickable = false,
-        onpick, ondrag, maps = null }: {
+        onpick, ondrag, maps = null, view = null }: {
     preview: PreviewData;
+    /** the zoomed view of the picture (1.3.1), null for all of it */
+    view?: View | null;
     /** the paintings at the grids' points (1.3 D: what maps.json holds), from the model being edited */
     maps?: Maps | null;
     url: string | null;
@@ -171,7 +174,7 @@
     const length = rig.durations[anim] ?? 0;
     const phase = clock.phase();
     const t = phase * length;
-    const fit = fitTransform(W, H, canvas.width, canvas.height);
+    const fit = viewTransform(view ?? { x: 0, y: 0, w: W, h: H }, canvas.width, canvas.height);
     let pose;
     if (posing) {
       // posing: the rig as drawn with the part where the drag has it, then its two sides faint over it (the rest of
@@ -193,13 +196,13 @@
   }
 
   const at = $derived(Object.fromEntries(pivots.map((p) => [p.name, p])));
-  const dot = $derived(box ? 4.5 * Math.max(W / Math.max(1, box.clientWidth), H / Math.max(1, box.clientHeight)) : 4);
+  const dot = $derived(box ? 4.5 * Math.max((view?.w ?? W) / Math.max(1, box.clientWidth), (view?.h ?? H) / Math.max(1, box.clientHeight)) : 4);
 </script>
 
 <div class="preview" class:pickable bind:this={box} role="application" aria-label="The rig playing"
      onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onlostpointercapture={cancel}>
   <canvas bind:this={canvas}></canvas>
-  <svg bind:this={overlay} viewBox="0 0 {W} {H}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+  <svg bind:this={overlay} viewBox={view ? `${view.x} ${view.y} ${view.w} ${view.h}` : `0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
   {#if (showBones || pickable) && pivots.length}
       {#each pivots as p (p.name)}
         {#if p.parent && at[p.parent]}<line class="limb" x1={at[p.parent].x} y1={at[p.parent].y} x2={p.x} y2={p.y} />{/if}

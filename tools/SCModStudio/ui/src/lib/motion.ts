@@ -280,6 +280,52 @@ export function addKey(m: RigModel, anim: string, b: string, time: number): RigM
   return put(m, { ...a, keys: { ...a.keys, [b]: next } });
 }
 
+/** 1.3.1's key bar: a new key at a time on each track the bone has keys on, holding the value the track has there
+ *  (straight between its neighbours; a stepped key's value, and its step, after one), so the motion doesn't change. */
+export function insertKey(m: RigModel, anim: string, b: string, time: number): RigModel {
+  const a = find(m, anim);
+  byHand(a);
+  bone(m, b);
+  timeOk(a, b, time, null);
+  const t = a.keys[b] ?? {};
+  // the key holding `time` (the last at or before it) and the next, and how far between
+  function around<K extends { time: number; stepped: boolean }>(ks: K[]): { at: K; next: K | null; u: number } {
+    const at = [...ks].reverse().find((k) => k.time <= time) ?? ks[0];
+    const next = ks.find((k) => k.time > time) ?? null;
+    const u = next && !at.stepped && next.time > at.time ? Math.max(0, (time - at.time) / (next.time - at.time)) : 0;
+    return { at, next, u };
+  }
+  const mix = (p: number, q: number | undefined, u: number) => (q === undefined ? p : p + (q - p) * u);
+  const next: Tracks = { ...t };
+  if (t.translate?.length) {
+    const { at, next: n, u } = around(t.translate);
+    next.translate = sorted([...t.translate, { time, x: mix(at.x, n?.x, u), y: mix(at.y, n?.y, u), stepped: at.stepped }]);
+  }
+  if (t.rotate?.length) {
+    const { at, next: n, u } = around(t.rotate);
+    next.rotate = sorted([...t.rotate, { time, turn: mix(at.turn, n?.turn, u), stepped: at.stepped }]);
+  }
+  if (!t.translate?.length && !t.rotate?.length) return addKey(m, anim, b, time);
+  return put(m, { ...a, keys: { ...a.keys, [b]: next } });
+}
+
+/** 1.3.1's key bar: where a key may be dragged, from its last neighbour's time + 0.01 s to its next's - 0.01 s; null
+ *  for the keys at the stroke's start and end, which stay (moving them would shift or shorten the whole loop). */
+export function keyDragRange(a: MotionAnim, b: string, time: number): [number, number] | null {
+  if (same(time, 0) || same(time, a.length)) return null;
+  const times = keyRows(a, b).map((r) => r.time);
+  const i = times.findIndex((x) => same(x, time));
+  if (i < 0) return null;
+  // on the hundredth, so a key dragged to a limit is saved at a round time (0.21, not 0.21000000000000002)
+  const lo = snapTime(i > 0 ? times[i - 1] + 0.01 : 0.01), hi = snapTime(i < times.length - 1 ? times[i + 1] - 0.01 : a.length - 0.01);
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/** A time to the hundredth of a second. */
+export function snapTime(t: number): number {
+  return Math.round(t * 100) / 100;
+}
+
 export function removeKey(m: RigModel, anim: string, b: string, time: number): RigModel {
   const a = find(m, anim);
   byHand(a);

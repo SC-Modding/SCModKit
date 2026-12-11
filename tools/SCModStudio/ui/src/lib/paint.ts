@@ -8,7 +8,7 @@ import { setCircle, type Circle, type Dab, type RigModel } from "./rig";
 export const SCALE = 4;                  // picture pixels a painting's pixel
 export const FULL = 20;                  // full paint's pull
 export const TOKEN = 0.001;              // a painted bone's circle: kept so "dabs" names a bone of "skin", pulls nothing
-const BONE_DABS = 8, MAX_DABS = 32;      // the kit's SCMK_RIG_BONE_DABS and SCMK_RIG_MAX_DABS
+export const BONE_DABS = 8, MAX_DABS = 32;      // the kit's SCMK_RIG_BONE_DABS and SCMK_RIG_MAX_DABS
 const RADII = [20, 30, 45, 70, 100, 150, 220, 300, 400];
 const PAINT_NAME = /^[a-z][a-z0-9_]*$/;  // the core's rule for paint/<bone>.png
 
@@ -20,7 +20,8 @@ export function paintSize(w: number, h: number): [number, number] {
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** A stroke of the soft round brush (its diameter `size` picture pixels, 10 to 300) through `points` (picture
- *  pixels): paint toward full, or erase toward nothing, the brush's own falloff from its middle to its edge. */
+ *  pixels): paint toward full by the brush's falloff from its middle to its edge, or erase: nothing left in the
+ *  brush's middle half, a smooth fade out to its edge. */
 export function stroke(alpha: Uint8Array, pw: number, ph: number, points: [number, number][], size: number,
                        erase: boolean): void {
   const R = Math.min(300, Math.max(10, size)) / 2;
@@ -31,8 +32,12 @@ export function stroke(alpha: Uint8Array, pw: number, ph: number, points: [numbe
       for (let i = i0; i <= i1; i++) {
         const d = Math.hypot(i * SCALE + SCALE / 2 - x, j * SCALE + SCALE / 2 - y);
         if (d >= R) continue;
-        const f = 1 - smooth(d / R), k = j * pw + i;
-        alpha[k] = erase ? Math.min(alpha[k], Math.round((1 - f) * 255)) : Math.max(alpha[k], Math.round(f * 255));
+        const k = j * pw + i;
+        // painting goes toward full by the brush's soft falloff; erasing takes away all of the middle half, whatever
+        // was there (a faint pull too), then less and less to the edge (1.3.1: it used to cap at the falloff, which
+        // left a bone's usual pull everywhere but the brush's very middle)
+        if (erase) alpha[k] = Math.round(alpha[k] * smooth(2 * d / R - 1));
+        else alpha[k] = Math.max(alpha[k], Math.round((1 - smooth(d / R)) * 255));
       }
     }
   };

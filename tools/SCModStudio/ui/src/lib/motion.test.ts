@@ -2,7 +2,7 @@
 // renamed or removed while the motion names them.
 import { describe, expect, it } from "vitest";
 
-import { addKey, addTerm, bakedKeys, keyRows, newAnimation, poseSide, removeAnimation, removeKey, removeTerm, setKey,
+import { addKey, addTerm, bakedKeys, insertKey, keyDragRange, keyRows, snapTime, newAnimation, poseSide, removeAnimation, removeKey, removeTerm, setKey,
          setLength, setPerStroke, setPose, setTerm, useGenerators, useKeys, posedFromDrag, checkTerm, type MotionAnim, type Term } from "./motion";
 import { removeBone, renameBone, type RigModel } from "./rig";
 
@@ -220,5 +220,63 @@ describe("pose from a drag (review)", () => {
   it("refuses a pose past a full turn however it's entered (Fine-tune too)", () => {
     const m = setPose(model(), "thrust", "chest", "turn", "up", 25);
     expect(() => setTerm(m, "thrust", "chest", "turn", 0, { kind: "pose", up: 720, down: 0, lag: 0 })).toThrow(/too far/);
+  });
+});
+
+// 1.3.1's key bar: a key dragged along a bar, one added by a double-click holding the pose the bone has there
+describe("the key bar's rules", () => {
+  // a channel's value at t, straight between keys (a stepped key holds until the next)
+  function valueAt(ks: { time: number; stepped: boolean }[], t: number, f: (k: never) => number): number {
+    const at = ks.filter((k) => k.time <= t + 1e-9).pop() ?? ks[0];
+    const next = ks.find((k) => k.time > t + 1e-9);
+    if (!next || at.stepped) return f(at as never);
+    const u = (t - at.time) / (next.time - at.time);
+    return f(at as never) + (f(next as never) - f(at as never)) * u;
+  }
+  function turning(): RigModel {
+    const m = model();
+    anim(m, "idle").keys.chest.rotate = [{ time: 0, turn: 0, stepped: false }, { time: 0.2, turn: 10, stepped: false },
+                                         { time: 0.4, turn: 30, stepped: false }, { time: 0.8, turn: 0, stepped: false }];
+    return m;
+  }
+
+  it("adds a key at the straight in-between value, the motion unchanged", () => {
+    const m0 = turning();
+    const m = insertKey(m0, "idle", "chest", 0.3);
+    const row = keyRows(anim(m, "idle"), "chest").find((r) => Math.abs(r.time - 0.3) < 1e-9)!;
+    expect(row.turn).toBeCloseTo(20, 9);
+    for (let t = 0; t <= 0.8; t += 0.01) {
+      for (const [ch, f] of [["rotate", (k: { turn: number }) => k.turn], ["translate", (k: { x: number }) => k.x],
+                             ["translate", (k: { y: number }) => k.y]] as const) {
+        const before = valueAt(anim(m0, "idle").keys.chest[ch]!, t, f as never);
+        const after = valueAt(anim(m, "idle").keys.chest[ch]!, t, f as never);
+        expect(Math.abs(after - before), `${ch} at ${t}`).toBeLessThan(0.01);
+      }
+    }
+  });
+
+  it("holds a stepped key's value after it", () => {
+    const m0 = turning();
+    anim(m0, "idle").keys.chest.rotate![1].stepped = true;              // 0.2: turn 10, held until 0.4
+    const m = insertKey(m0, "idle", "chest", 0.3);
+    expect(keyRows(anim(m, "idle"), "chest").find((r) => Math.abs(r.time - 0.3) < 1e-9)!.turn).toBe(10);
+  });
+
+  it("lets a key move between its neighbours, 0.01 s short, and pins the stroke's start and end", () => {
+    const a = anim(turning(), "idle");
+    expect(keyDragRange(a, "chest", 0)).toBeNull();
+    expect(keyDragRange(a, "chest", 0.8)).toBeNull();
+    expect(keyDragRange(a, "chest", 0.2)).toEqual([0.01, 0.39]);         // exactly: a time a key is saved at
+    expect(keyDragRange(a, "chest", 0.4)).toEqual([0.21, 0.79]);
+  });
+
+  it("snaps to hundredths of a second", () => {
+    expect(snapTime(0.4449)).toBe(0.44);
+    expect(snapTime(0.4451)).toBe(0.45);
+  });
+
+  it("drags a key from 0.40 to 0.55: the table shows 0.55", () => {
+    const m = setKey(turning(), "idle", "chest", 0.4, "time", 0.55);
+    expect(keyRows(anim(m, "idle"), "chest").map((r) => r.time)).toContain(0.55);
   });
 });

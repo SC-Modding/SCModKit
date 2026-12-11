@@ -43,6 +43,52 @@ describe("paintSize and the brush", () => {
   });
 });
 
+// 1.3.1: one stroke of Erase clears the middle half of the brush, whatever pull was there (1.3.0 only cleared where
+// the brush was above 95%, so a faint pull stayed)
+describe("the eraser", () => {
+  const W = 480, H = 320;
+  const LINE: [number, number][] = [[40, 160], [440, 160]];
+  const dist = (x: number, y: number) => {
+    const t = Math.max(0, Math.min(1, (x - 40) / 400));
+    return Math.hypot(x - (40 + 400 * t), y - 160);
+  };
+  const erased = (value: number) => {
+    const [pw, ph] = paintSize(W, H);
+    const a = new Uint8Array(pw * ph).fill(value);
+    stroke(a, pw, ph, LINE, 160, true);
+    return { a, pw, ph };
+  };
+  const cells = (pw: number, ph: number) =>
+    Array.from({ length: pw * ph }, (_, k) => ({ k, d: dist((k % pw) * 4 + 2, Math.floor(k / pw) * 4 + 2) }));
+
+  for (const value of [1, 13]) {
+    it(`clears a pull of ${value} in the brush's middle half and leaves it beyond the brush`, () => {
+      const { a, pw, ph } = erased(value);
+      for (const { k, d } of cells(pw, ph)) {
+        if (d <= 40) expect(a[k]).toBe(0);
+        if (d > 80) expect(a[k]).toBe(value);
+      }
+    });
+  }
+
+  it("fades between, never rising with nearness", () => {
+    const { a, pw, ph } = erased(13);
+    const ring = cells(pw, ph).filter(({ d }) => d > 40 && d <= 80).sort((p, q) => p.d - q.d);
+    for (const { k } of ring) expect(a[k]).toBeLessThanOrEqual(13);
+    for (let i = 1; i < ring.length; i++) {
+      if (ring[i].d - ring[i - 1].d > 4) expect(a[ring[i].k]).toBeGreaterThanOrEqual(a[ring[i - 1].k]);
+    }
+  });
+
+  it("never raises a pixel", () => {
+    const [pw, ph] = paintSize(W, H);
+    const a = Uint8Array.from({ length: pw * ph }, (_, k) => (k * 37) % 256);
+    const before = Uint8Array.from(a);
+    stroke(a, pw, ph, [[100, 50], [380, 290]], 120, true);
+    a.forEach((v, k) => expect(v).toBeLessThanOrEqual(before[k]));
+  });
+});
+
 describe("circleToPaint", () => {
   it("is the circle's soft shape, full paint being strength 20", () => {
     const [pw, ph] = paintSize(800, 800);

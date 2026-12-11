@@ -27017,5 +27017,445 @@
    "files": [],
    "recipes": {}
   }
+ },
+ "testing_sleeve": {
+  "size": [
+   1920,
+   1080
+  ],
+  "bones": [
+   {
+    "name": "root",
+    "parent": null,
+    "px": 788,
+    "py": 268,
+    "used": [
+     "animation still"
+    ]
+   },
+   {
+    "name": "bone1",
+    "parent": "root",
+    "px": 885,
+    "py": 237,
+    "used": [
+     "animation moveup"
+    ]
+   },
+   {
+    "name": "bone2",
+    "parent": "root",
+    "px": 725,
+    "py": 237,
+    "used": [
+     "animation moveup"
+    ]
+   },
+   {
+    "name": "bone3",
+    "parent": "bone2",
+    "px": 660,
+    "py": 215,
+    "used": [
+     "animation moveup"
+    ]
+   }
+  ],
+  "skin": [
+   {
+    "bone": "root",
+    "x": 800,
+    "y": 330,
+    "r": 280,
+    "s": null
+   },
+   {
+    "bone": "bone2",
+    "x": 590,
+    "y": 190,
+    "r": 130,
+    "s": null
+   },
+   {
+    "bone": "bone1",
+    "x": 1020,
+    "y": 190,
+    "r": 130,
+    "s": null
+   },
+   {
+    "bone": "bone3",
+    "x": 638,
+    "y": 270,
+    "r": 59,
+    "s": 0.001
+   }
+  ],
+  "root_floor": null,
+  "pin": {},
+  "locked": null,
+  "motion": {
+   "animations": [
+    {
+     "name": "still",
+     "length": 0,
+     "made": "keys",
+     "per_stroke": null,
+     "used": [],
+     "keys": {},
+     "generators": null
+    },
+    {
+     "name": "moveup",
+     "length": 0.8,
+     "made": "generators",
+     "per_stroke": 16,
+     "used": [],
+     "keys": {
+      "bone2": {
+       "rotate": [
+        {
+         "time": 0.05,
+         "turn": 0.571,
+         "stepped": false
+        },
+        {
+         "time": 0.1,
+         "turn": 2.197,
+         "stepped": false
+        },
+        {
+         "time": 0.15,
+         "turn": 4.63,
+         "stepped": false
+        },
+        {
+         "time": 0.2,
+         "turn": 7.5,
+         "stepped": false
+        },
+        {
+         "time": 0.25,
+         "turn": 10.37,
+         "stepped": false
+        },
+        {
+         "time": 0.3,
+         "turn": 12.803,
+         "stepped": false
+        },
+        {
+         "time": 0.35,
+         "turn": 14.429,
+         "stepped": false
+        },
+        {
+         "time": 0.4,
+         "turn": 15.0,
+         "stepped": false
+        },
+        {
+         "time": 0.45,
+         "turn": 14.429,
+         "stepped": false
+        },
+        {
+         "time": 0.5,
+         "turn": 12.803,
+         "stepped": false
+        },
+        {
+         "time": 0.55,
+         "turn": 10.37,
+         "stepped": false
+        },
+        {
+         "time": 0.6,
+         "turn": 7.5,
+         "stepped": false
+        },
+        {
+         "time": 0.65,
+         "turn": 4.63,
+         "stepped": false
+        },
+        {
+         "time": 0.7,
+         "turn": 2.197,
+         "stepped": false
+        },
+        {
+         "time": 0.75,
+         "turn": 0.571,
+         "stepped": false
+        }
+       ]
+      },
+      "bone1": {
+       "rotate": [
+        {
+         "time": 0.05,
+         "turn": -0.571,
+         "stepped": false
+        },
+        {
+         "time": 0.1,
+         "turn": -2.197,
+         "stepped": false
+        },
+        {
+         "time": 0.15,
+         "turn": -4.63,
+         "stepped": false
+        },
+        {
+         "time": 0.2,
+         "turn": -7.5,
+         "stepped": false
+        },
+        {
+         "time": 0.25,
+         "turn": -10.37,
+         "stepped": false
+        },
+        {
+         "time": 0.3,
+         "turn": -12.803,
+         "stepped": false
+        },
+        {
+         "time": 0.35,
+         "turn": -14.429,
+         "stepped": false
+        },
+        {
+         "time": 0.4,
+         "turn": -15.0,
+         "stepped": false
+        },
+        {
+         "time": 0.45,
+         "turn": -14.429,
+         "stepped": false
+        },
+        {
+         "time": 0.5,
+         "turn": -12.803,
+         "stepped": false
+        },
+        {
+         "time": 0.55,
+         "turn": -10.37,
+         "stepped": false
+        },
+        {
+         "time": 0.6,
+         "turn": -7.5,
+         "stepped": false
+        },
+        {
+         "time": 0.65,
+         "turn": -4.63,
+         "stepped": false
+        },
+        {
+         "time": 0.7,
+         "turn": -2.197,
+         "stepped": false
+        },
+        {
+         "time": 0.75,
+         "turn": -0.571,
+         "stepped": false
+        }
+       ]
+      },
+      "bone3": {
+       "rotate": [
+        {
+         "time": 0.0,
+         "turn": -0.059,
+         "stepped": false
+        },
+        {
+         "time": 0.05,
+         "turn": -2.033,
+         "stepped": false
+        },
+        {
+         "time": 0.1,
+         "turn": -3.698,
+         "stepped": false
+        },
+        {
+         "time": 0.15,
+         "turn": -4.799,
+         "stepped": false
+        },
+        {
+         "time": 0.2,
+         "turn": -5.171,
+         "stepped": false
+        },
+        {
+         "time": 0.25,
+         "turn": -4.754,
+         "stepped": false
+        },
+        {
+         "time": 0.3,
+         "turn": -3.615,
+         "stepped": false
+        },
+        {
+         "time": 0.35,
+         "turn": -1.924,
+         "stepped": false
+        },
+        {
+         "time": 0.4,
+         "turn": 0.059,
+         "stepped": false
+        },
+        {
+         "time": 0.45,
+         "turn": 2.033,
+         "stepped": false
+        },
+        {
+         "time": 0.5,
+         "turn": 3.698,
+         "stepped": false
+        },
+        {
+         "time": 0.55,
+         "turn": 4.799,
+         "stepped": false
+        },
+        {
+         "time": 0.6,
+         "turn": 5.171,
+         "stepped": false
+        },
+        {
+         "time": 0.65,
+         "turn": 4.754,
+         "stepped": false
+        },
+        {
+         "time": 0.7,
+         "turn": 3.615,
+         "stepped": false
+        },
+        {
+         "time": 0.75,
+         "turn": 1.924,
+         "stepped": false
+        },
+        {
+         "time": 0.8,
+         "turn": -0.059,
+         "stepped": false
+        }
+       ]
+      }
+     },
+     "generators": {
+      "bone2": {
+       "turn": [
+        {
+         "kind": "push",
+         "amount": 15,
+         "lag": 0
+        }
+       ]
+      },
+      "bone1": {
+       "turn": [
+        {
+         "kind": "push",
+         "amount": -15,
+         "lag": 0
+        }
+       ]
+      },
+      "bone3": {
+       "turn": [
+        {
+         "kind": "trail",
+         "k": 180,
+         "c": 11,
+         "gain": 1
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "notes": []
+  },
+  "dabs": {
+   "bone3": [
+    [
+     642,
+     254,
+     45,
+     19.92
+    ],
+    [
+     622,
+     322,
+     30,
+     18.1
+    ],
+    [
+     582,
+     246,
+     30,
+     16.42
+    ],
+    [
+     670,
+     298,
+     30,
+     13.83
+    ],
+    [
+     594,
+     286,
+     20,
+     11.89
+    ],
+    [
+     666,
+     334,
+     20,
+     13.49
+    ],
+    [
+     678,
+     254,
+     20,
+     6.58
+    ],
+    [
+     594,
+     322,
+     20,
+     8.29
+    ]
+   ]
+  },
+  "painted": [
+   "bone3"
+  ],
+  "mapped": [
+   "bone3"
+  ],
+  "maps_problem": "",
+  "masks": {
+   "files": [],
+   "recipes": {}
+  }
  }
 }
