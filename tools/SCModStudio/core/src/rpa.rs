@@ -1,4 +1,5 @@
-//! The game's .rpa archives (RPA-3.0), read only and in memory: the Studio never writes a game file.
+//! The game's .rpa archives (RPA-3.0), read only and in memory: the Studio never writes a game file. It writes one
+//! archive of its own (stage 2): a mod's fills, `<mod id>_fills.rpa` in the mod's folder (fills.rs).
 use std::collections::HashMap;
 use std::fmt;
 use std::fs::File;
@@ -118,4 +119,65 @@ pub fn read(path: &Path, e: &Entry) -> Result<Vec<u8>, RpaError> {
     }
     out.extend(body);
     Ok(out)
+}
+
+/// The key the kit's own packer uses (tools/scmk_pack.py): offsets and lengths are stored XORed with it.
+pub const KEY: u64 = 0x4D4F_4453;
+
+// a whole number in a pickle: LONG1, little-endian two's complement, as short as it goes
+fn long1(out: &mut Vec<u8>, n: u64) {
+    let mut b: Vec<u8> = n.to_le_bytes().to_vec();
+    while b.len() > 1 && b[b.len() - 1] == 0 && b[b.len() - 2] & 0x80 == 0 {
+        b.pop();
+    }
+    if b[b.len() - 1] & 0x80 != 0 {
+        b.push(0);
+    }
+    out.push(0x8a);
+    out.push(b.len() as u8);
+    out.extend(b);
+}
+
+/// An RPA-3.0 archive of these files (name, bytes), as the kit's packer and Ren'Py's read it: the files, then a zlib'd
+/// pickle (protocol 2) of {name: [(offset ^ key, length ^ key)]}. Written aside, then moved into place, then read back
+/// and checked.
+pub fn write(path: &Path, files: &[(String, Vec<u8>)]) -> Result<(), RpaError> {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+    let header = |off: u64| format!("RPA-3.0 {:016x} {:08x}\n", off, KEY).into_bytes();
+    let mut data = header(0);
+    let mut pk = vec![0x80, 2, b'}', b'('];
+    for (name, bytes) in files {
+        let off = data.len() as u64;
+        data.extend_from_slice(bytes);
+        let n = name.as_bytes();
+        pk.push(b'X');
+        pk.extend_from_slice(&(n.len() as u32).to_le_bytes());
+        pk.extend_from_slice(n);
+        pk.push(b']');
+        long1(&mut pk, off ^ KEY);
+        long1(&mut pk, bytes.len() as u64 ^ KEY);
+        pk.push(0x86); // TUPLE2
+        pk.push(b'a'); // APPEND
+    }
+    pk.extend_from_slice(b"u."); // SETITEMS, STOP
+    let at = data.len() as u64;
+    let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
+    z.write_all(&pk)?;
+    data.extend(z.finish()?);
+    data[..header(0).len()].copy_from_slice(&header(at));
+    let aside = path.with_extension("rpa.writing");
+    std::fs::write(&aside, &data).and_then(|_| std::fs::rename(&aside, path)).map_err(|e| {
+        let _ = std::fs::remove_file(&aside);
+        RpaError::Io(e)
+    })?;
+    let idx = index(path)?;
+    for (name, bytes) in files {
+        match idx.get(name) {
+            Some(e) if &read(path, e)? == bytes => {}
+            _ => return Err(RpaError::BadIndex(format!("{} didn't read back as written", name))),
+        }
+    }
+    Ok(())
 }

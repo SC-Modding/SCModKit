@@ -298,3 +298,35 @@ describe("paint and dabs follow their bone (1.3 C)", () => {
     expect(noCircle.paint).toEqual({});
   });
 });
+
+describe("a cut follows its bone (stage 2)", () => {
+  it("test_cut_follows_rename_and_goes_with_painting", async () => {
+    const { renameBone, removeCircle, cutsToSave } = await import("./rig");
+    let m = addBone(model(), "bone1", "chest", 1100, 400);
+    m = setCircle(m, "bone1", { x: 1100, y: 400, r: 40, s: 0.001 });
+    m = { ...m, paint: { bone1: "AAAA" }, cuts: { bones: { bone1: { fill: "fill/bone1.png", at: [1000, 300] } } } };
+    const r = renameBone(m, "bone1", "sleeve", model().bones.map((b) => b.name));
+    expect(r.cuts).toEqual({ bones: { sleeve: { fill: "fill/bone1.png", at: [1000, 300] } } });   // the path as written
+    expect(cutsToSave(r)).toEqual(r.cuts);
+    expect(cutsToSave({ ...r, paint: {} })).toBeUndefined();                    // erased to nothing: the cut goes
+    expect(removeBone(r, "sleeve").cuts).toEqual({ bones: {} });
+    expect(cutsToSave(removeCircle(r, "sleeve"))).toBeUndefined();               // no circle: can't be cut
+    const first = { ...r, paint: { ...r.paint, root: "AAAA" }, cuts: { bones: { ...r.cuts!.bones, root: {} } } };
+    expect(Object.keys(cutsToSave(first)!.bones)).toEqual(["sleeve"]);           // the first bone holds the rest
+    expect(cutsToSave(model())).toBeUndefined();
+    const { paint: _, ...unread } = r;                                            // paintings not read yet: the files'
+    expect(cutsToSave({ ...unread, painted: ["sleeve"] })).toEqual(r.cuts);
+  });
+});
+
+describe("setCutEntry (the final review: a finished fill lands on the model as it is now)", () => {
+  it("sets one bone's cut and keeps every other change", async () => {
+    const { setCutEntry } = await import("./rig");
+    const m = { ...model(), cuts: { bones: { chest: {} } }, root_floor: 0.5 };
+    const out = setCutEntry(m, "belly", { fill: "fill/belly.png", at: [1, 2] });
+    expect(out.cuts).toEqual({ bones: { chest: {}, belly: { fill: "fill/belly.png", at: [1, 2] } } });
+    expect(out.root_floor).toBe(0.5);
+    expect(setCutEntry(out, "chest", null).cuts).toEqual({ bones: { belly: { fill: "fill/belly.png", at: [1, 2] } } });
+    expect(setCutEntry(model(), "chest", {}).cuts).toEqual({ bones: { chest: {} } });
+  });
+});

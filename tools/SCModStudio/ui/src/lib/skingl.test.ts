@@ -94,4 +94,32 @@ describe("skin drawing", () => {
     expect(d.setShader(fx.shader3)).toBe(false);
     expect(d.error).toBe("The graphics card refused the kit's shader: ERROR: 0:3: 'u_c9' : bad");
   });
+
+  it("keeps a program and texture per pass (stage 2: a cut picture's base and parts)", () => {
+    let programs = 0, textures = 0;
+    const used: unknown[] = [], bound: unknown[] = [];
+    const gl = fakeGl({
+      getShaderParameter: () => true, getProgramParameter: () => true,
+      createProgram: () => ({ program: ++programs }), createTexture: () => ({ texture: ++textures }),
+      useProgram: (p: unknown) => used.push(p), bindTexture: (_: unknown, t: unknown) => bound.push(t),
+      getAttribLocation: () => -1, getExtension: () => ({}),
+    });
+    const d = new SkinDrawer(fakeCanvas(gl));
+    d.setGrid(10, 10, 2, 2);
+    d.setShader(fx.shader3);
+    d.setPicture({} as TexImageSource, 10, 10);
+    d.usePass("base");
+    d.setShader(fx.shader3);
+    d.setPicture({} as TexImageSource, 10, 10);
+    expect([programs, textures]).toEqual([2, 2]);
+    d.usePass("main");
+    used.length = bound.length = 0;
+    d.draw({}, fitTransform(10, 10, 100, 100));
+    d.usePass("base");
+    d.draw({}, fitTransform(10, 10, 100, 100), { clear: false });
+    expect(used).toEqual([{ program: 1 }, { program: 2 }]);
+    expect(bound.filter((t) => t)).toEqual([{ texture: 1 }, { texture: 2 }]);
+    d.usePass("base");
+    expect([programs, textures]).toEqual([2, 2]);           // made once
+  });
 });

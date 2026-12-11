@@ -856,7 +856,11 @@ init -870 python:
             return rider[0]
 
         def _bent(self, keep, key, picture):
-            # a picture bent by the skin on this frame's pose: one layer, kept, its picture changed in place
+            # a picture bent by the skin on this frame's pose: one layer, kept, its picture changed in place (the
+            # rig's cut picture, stage 2: its base and parts)
+            cut = _scmk_rig_bent_cut(self.rig, keep, key, picture, self.pose_now())
+            if cut is not None:
+                return cut
             layer = keep.get(key)
             if layer is None:
                 layer = keep[key] = self.rig.skinned(picture, self.pose_now())

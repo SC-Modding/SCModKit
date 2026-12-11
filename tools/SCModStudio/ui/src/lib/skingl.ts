@@ -120,6 +120,10 @@ export class SkinDrawer {
   private tex: WebGLTexture | null = null;
   private maps: WebGLBuffer[] = [];          // 1.3 D: a_m0 to a_m3, the mapped bones' values at each point
   private enabled: number[] = [];            // the attribute arrays the last draw turned on
+  // stage 2: a cut picture draws in passes (its base, then each part), each its own shader, picture and mapped values
+  // over the one mesh; the fields above are the pass in use, the others wait here
+  private passes = new Map<string, { prog: WebGLProgram | null; shaderKey: string; tex: WebGLTexture | null; maps: WebGLBuffer[] }>();
+  private pass = "main";
   private readonly lost = (e: Event) => {
     e.preventDefault();
     this.fail(LOST);
@@ -151,6 +155,17 @@ export class SkinDrawer {
       return null;
     }
     return s;
+  }
+
+  /** Stage 2: the pass the next calls set and draw (made on first use; "main" at the start): its own shader, picture
+   *  and mapped values, over the mesh all passes share. */
+  usePass(key: string): void {
+    if (key === this.pass) return;
+    this.passes.set(this.pass, { prog: this.prog, shaderKey: this.shaderKey, tex: this.tex, maps: this.maps });
+    const next = this.passes.get(key) ?? { prog: null, shaderKey: "", tex: null, maps: [] };
+    this.passes.delete(key);
+    ({ prog: this.prog, shaderKey: this.shaderKey, tex: this.tex, maps: this.maps } = next);
+    this.pass = key;
   }
 
   /** The kit's shader for this many drawn bones; false (and error says why) when the card refuses it. */
@@ -298,6 +313,12 @@ export class SkinDrawer {
     this.maps = [];
     if (this.tex) gl.deleteTexture(this.tex);
     if (this.prog) gl.deleteProgram(this.prog);
+    for (const p of this.passes.values()) {
+      for (const b of p.maps) gl.deleteBuffer(b);
+      if (p.tex) gl.deleteTexture(p.tex);
+      if (p.prog) gl.deleteProgram(p.prog);
+    }
+    this.passes.clear();
     this.pos = this.uv = this.index = this.tex = this.prog = null;
     (gl.getExtension("WEBGL_lose_context") as { loseContext(): void } | null)?.loseContext();
     this.gl = null;

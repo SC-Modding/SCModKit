@@ -3,6 +3,7 @@
 //! puts commands over it; the tests run it on its own.
 pub mod pickle;
 pub mod live;
+pub mod fills;
 pub mod masks;
 pub mod pictures;
 pub mod profiles;

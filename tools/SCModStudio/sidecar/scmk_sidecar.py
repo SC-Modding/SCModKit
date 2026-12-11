@@ -512,6 +512,35 @@ def m_rig_check(params, emit):
 
 
 # ---- test only ----------------------------------------------------------------------------------------------------
+# ---- AI fill (rigs stage 2): the person's own ComfyUI ------------------------------------------------------------
+def m_rig_ai_models(params, emit):
+    import scmk_ai_fill as ai
+    try:
+        return {"checkpoints": ai.models(_str(params, "address"))}
+    except ai.Failed as e:
+        raise Failed(str(e))
+
+
+def m_rig_ai_fill(params, emit):
+    # a long job, run in the Studio's second sidecar so the first stays free; a stop file ends it
+    import base64
+    import scmk_ai_fill as ai
+    seed = params.get("seed")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise KeyError("seed")
+    try:
+        crop = base64.b64decode(_str(params, "crop_png_b64"), validate=True)
+        mask = base64.b64decode(_str(params, "mask_png_b64"), validate=True)
+    except ValueError:
+        raise KeyError("crop_png_b64")
+    try:
+        out = ai.fill(_str(params, "address"), _str(params, "checkpoint"), _str(params, "words"), seed, crop, mask,
+                      _str(params, "cancel_file"), emit)
+    except ai.Failed as e:
+        raise Failed(str(e))
+    return {"png_b64": base64.b64encode(out).decode("ascii"), "seed": seed}
+
+
 def m_debug_sleep(params, emit):
     time.sleep(float(params.get("seconds", 30)))
     return {}
@@ -545,7 +574,8 @@ METHODS = {"ping": m_ping, "templates": m_templates, "mod.new": m_mod_new, "mod.
            "translate.status": m_translate_status, "translate.download": m_translate_download,
            "translate.run": m_translate_run, "rig.open": m_rig_open, "rig.new": m_rig_new, "rig.save": m_rig_save,
            "rig.check": m_rig_check, "rig.preview": m_rig_preview,
-           "rig.import": m_rig_import, "rig.export": m_rig_export}
+           "rig.import": m_rig_import, "rig.export": m_rig_export,
+           "rig.ai_models": m_rig_ai_models, "rig.ai_fill": m_rig_ai_fill}
 if TESTING:                    # the tests: a hang, a crash, odd stderr, progress lines, the libraries hidden
     METHODS.update({"debug.sleep": m_debug_sleep, "debug.crash": m_debug_crash, "debug.stderr": m_debug_stderr,
                     "debug.progress": m_debug_progress})

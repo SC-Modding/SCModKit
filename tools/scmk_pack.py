@@ -2,10 +2,13 @@
 
     python -I scmk_pack.py pack <release.zip> <out.zip> --rpa NAME.rpa --dir img [--dir assets/MyMod]
         Same zip, but the given folders of the mod go into one Ren'Py archive at the mod folder's root.
-        The names inside are the file paths (img/a.png), so the mod's scripts find them as before.
+        The names inside are the file paths (img/a.png), so the mod's scripts find them as before. Every rig's
+        fill pictures (fill/<bone>.png beside its skin.json: made from the game's art) go in too, never loose;
+        Export the hole's working files (_hole.png, _start.png) go nowhere.
 
     python -I scmk_pack.py tree <mod folder> <out.rpa> --dir img
-        Packs folders of a mod folder into an archive, for a test in the game (the folder is not changed).
+        Packs folders of a mod folder into an archive, for a test in the game (the folder is not changed), every
+        rig's fill pictures with them.
 
     python -I scmk_pack.py lock <mod folder> <out.rpa> --dir assets/MyMod/extra
             --game <game folder> --key-file images/x/a.png --key-file images/x/b.png
@@ -151,6 +154,19 @@ def walk(mod_folder, sub):
     return sorted(out)
 
 
+def rig_fill(rel, present):
+    """Rigs stage 2: "pack" for a rig's fill picture (rigs/x/fill/<bone>.png beside a rig's skin.json and
+    skeleton.json: made from the game's art, it goes only packed), "drop" for Export the hole's working files
+    (_hole.png, _start.png: never shipped), None for anything else."""
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[-2] != "fill" or not parts[-1].lower().endswith(".png"):
+        return None
+    rig = "/".join(parts[:-2])
+    if not all((rig + "/" if rig else "") + n in present for n in ("skin.json", "skeleton.json")):
+        return None
+    return "drop" if parts[-1].lower().endswith(("_hole.png", "_start.png")) else "pack"
+
+
 def report(what, path):
     print("{}: {} ({:.1f} MB)".format(what, path, os.path.getsize(path) / 1048576.0))
 
@@ -165,9 +181,13 @@ def cmd_pack(a):
         raise SystemExit("the zip must hold one mod folder, found: " + ", ".join(sorted(tops)))
     prefix = tops.pop() + "/"
     keep, packed = [], []
+    present = {n[len(prefix):] for n in names}
     for n in names:
         rel = n[len(prefix):]
-        (packed if rel.startswith(tuple(dirs)) else keep).append((rel, zin.read(n)))
+        fill = rig_fill(rel, present)
+        if fill == "drop":
+            continue
+        (packed if fill == "pack" or rel.startswith(tuple(dirs)) else keep).append((rel, zin.read(n)))
     if not packed:
         raise SystemExit("none of the folders {} in {}".format(a.dir, a.src))
     tmp = tempfile.mkdtemp()
@@ -188,6 +208,12 @@ def cmd_tree(a):
     files = []
     for d in a.dir:
         files += walk(a.mod, d)
+    # rigs stage 2: every rig's fill pictures too (never their working files)
+    every = [(os.path.relpath(os.path.join(r, f), a.mod).replace("\\", "/"), os.path.join(r, f))
+             for r, _, fs in os.walk(a.mod) for f in fs]
+    present = {rel for rel, _ in every}
+    have = {rel for rel, _ in files}
+    files += [(rel, _read(full)) for rel, full in every if rig_fill(rel, present) == "pack" and rel not in have]
     build_rpa(a.out, sorted(files))
     print("packed {} files, checked by reading them back".format(len(files)))
     report("wrote", a.out)

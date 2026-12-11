@@ -287,10 +287,49 @@ class _Rig(object):
                 "mapped": self._maps_info()[0], "maps_problem": self._maps_info()[1],
                 # (the mesh step) whether skin.json names mesh.json and it's there: a rig painted before it has none
                 "meshed": self.skin.get("mesh") == "mesh.json" and os.path.isfile(os.path.join(self.folder, "mesh.json")),
+                # (stage 2) the painted parts cut out of the rig's picture: {"bones": {bone: {} or {"fill", "at"}}}
+                "cuts": self._cuts_view(),
                 "masks": {"files": sorted(n for n in os.listdir(self.folder) if n.lower().endswith(".png") and
                                           os.path.isfile(os.path.join(self.folder, n)) and
                                           n != (self.picture() or {}).get("file")),     # the rig's picture isn't one
                           "recipes": json.loads(json.dumps(self.mask_recipes))}}
+
+    def _cuts_view(self):
+        # skin.json's "cuts" as the model shows them (the picture is always the rig's own: not in the model)
+        cuts = self.skin.get("cuts")
+        if not (isinstance(cuts, dict) and isinstance(cuts.get("bones"), dict)):
+            return None
+        return {"bones": json.loads(json.dumps(cuts["bones"]))}
+
+    def _build_cuts(self, model, sk, skin):
+        # the model's cuts (stage 2) after "mesh" (or "maps", "dabs", "skin"), naming the rig's own picture; a bone
+        # without a circle, or the first bone (it holds the rest), isn't written; none left: no key. The fill pictures
+        # stay as they are either way (a working file of the person's).
+        cuts = model.get("cuts")
+        if cuts is not None:
+            if not (isinstance(cuts, dict) and isinstance(cuts.get("bones"), dict)):
+                raise ValueError('cuts are {"bones": {bone: {} or {"fill": "fill/<bone>.png", "at": [x, y]}}}')
+            for bone, e in cuts["bones"].items():
+                if not isinstance(e, dict) or set(e) - {"fill", "at"}:
+                    raise ValueError('the cut of "{}" is {{}} or {{"fill": ..., "at": [x, y]}}'.format(bone))
+                if e and not (isinstance(e.get("fill"), str) and e["fill"] and isinstance(e.get("at"), list)
+                              and len(e["at"]) == 2 and all(_num(v) for v in e["at"])):
+                    raise ValueError('the cut of "{}": "fill" (a file) and "at" ([x, y]) go together'.format(bone))
+        first = next(iter(sk), None)
+        bones = {b: (cuts or {}).get("bones", {})[b] for b in sk if b != first and b in (cuts or {}).get("bones", {})}
+        pic = getattr(self, "save_picture", None) or self.picture() or {}
+        name = pic.get("game") or pic.get("file") if isinstance(pic, dict) else None
+        if not bones or not isinstance(name, str) or not name:
+            if "cuts" in skin:
+                skin = dict(skin)
+                skin.pop("cuts")
+            return skin
+        value = {"picture": name, "bones": {b: ({"fill": e["fill"], "at": [_clean(v) for v in e["at"]]} if e else {})
+                                            for b, e in bones.items()}}
+        if json.dumps(skin.get("cuts")) == json.dumps(value):
+            return skin
+        after = next(k for k in ("mesh", "maps", "dabs", "skin") if k in skin)
+        return _put_after(skin, "cuts", value, after)
 
     def _dabs_view(self):
         # skin.json's dabs (1.3 C) as the model shows them: well-formed bones only, numbers as the scripts write them
@@ -564,6 +603,7 @@ class _Rig(object):
             skin["skin"] = sk if list(sk) != list(old) or any(sk[k] is not old[k] for k in sk) else old
         skin = self._build_dabs(model, names, sk, view, skin)
         skin = self._build_maps(model, view, skin)
+        skin = self._build_cuts(model, sk, skin)
         floor = model.get("root_floor")
         if _same_number(floor, view["root_floor"]):
             pass
@@ -762,6 +802,7 @@ def save_rig(folder, model, picture=None):
     r = _Rig(folder)
     if picture is not None:
         _safe(picture)
+        r.save_picture = picture                # the picture a cut names (stage 2): the one being saved
     sk, skin = r.build(model)
     changed_sk = json.dumps(sk) != json.dumps(r.sk)
     changed_skin = json.dumps(skin) != json.dumps(r.skin)
@@ -813,8 +854,8 @@ def preview_rig(folder, model):
     mapped_names = model.get("mapped") if isinstance(model.get("mapped"), list) else []
     rig.maps = _placeholder_maps(mapped_names)
     shaders, layouts, mapped = {}, {}, {}
-    for t in kitmath.SCMK_TIERS:
-        row, drawn_t = kitmath.knobs(t), rig.drawn_skin(t)
+
+    def layout_of(drawn_t):
         # the mesh step: the window writes a mesh beside the maps, so every tier draws the painted bones from it
         idx = tuple(i for i, bn in enumerate(drawn_t) if bn[0] in mapped_names)[:kitmath.SCMK_RIG_MAP_BONES] \
             if mapped_names else ()
@@ -822,16 +863,28 @@ def preview_rig(folder, model):
         key = str(len(layout)) + (":" + ",".join(str(c) for c in layout) if any(layout) else "")
         if idx:
             key += "|m" + ",".join(str(i) for i in idx)
-        layouts[t], mapped[t] = key, [drawn_t[i][0] for i in idx]
         if key not in shaders:
             variables, code = kitmath._scmk_rig_skin_shader(len(layout), layout, idx)
             shaders[key] = {"variables": variables, "code": code}
+        return key, [drawn_t[i][0] for i in idx]
+    for t in kitmath.SCMK_TIERS:
+        layouts[t], mapped[t] = layout_of(rig.drawn_skin(t))
+    # (stage 2) a cut picture's base: the skin without the cut bones, its own shader at each tier
+    cuts = skin.get("cuts") if isinstance(skin.get("cuts"), dict) else None
+    cut = None
+    if cuts and cuts.get("bones"):
+        leave = [b for b in cuts["bones"]]
+        cut = {"leave_out": leave, "drawn": {}, "layouts": {}, "mapped": {}}
+        for t in kitmath.SCMK_TIERS:
+            base = tuple(b for b in rig.drawn_skin(t) if b[0] not in leave)
+            cut["drawn"][t] = [b[0] for b in base]
+            cut["layouts"][t], cut["mapped"][t] = layout_of(base)
     knobs = {t: {k: (list(v) if isinstance(v, tuple) else v) for k, v in kitmath.knobs(t).items() if k in PREVIEW_KNOBS}
              for t in kitmath.SCMK_TIERS}
     return {"errors": [], "skeleton": sk, "skin": skin,
             "anim": anim if isinstance(anim, str) and anim in rig.anims else rig.anim, "deep": rig.deep,
             "tiers": list(kitmath.SCMK_TIERS), "knobs": knobs, "drawn": drawn, "shaders": shaders,
-            "layouts": layouts, "mapped": mapped}
+            "layouts": layouts, "mapped": mapped, "cut": cut}
 
 
 def new_rig(folder, picture, size):

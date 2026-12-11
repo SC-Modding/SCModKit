@@ -2712,6 +2712,40 @@ class Archives(unittest.TestCase):
             scmk_pack.rpa_index(p)
 
 
+    # rigs stage 2: a rig's fill pictures (made from the game's art) go only packed; Export the hole's working files
+    # (_hole, _start) go nowhere
+    RIG = {"rigs/hero/skin.json": b"{}", "rigs/hero/skeleton.json": b"{}", "rigs/hero/fill/bone3.png": b"fill",
+           "rigs/hero/fill/bone3_hole.png": b"hole", "rigs/hero/fill/bone3_start.png": b"start",
+           "img/a.png": b"pic", "notes/fill/x.png": b"not a rig's"}
+
+    def test_pack_takes_fills(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        src, dst = os.path.join(tmp, "in.zip"), os.path.join(tmp, "out.zip")
+        with zipfile.ZipFile(src, "w") as z:
+            for n, b in self.RIG.items():
+                z.writestr("MyMod/" + n, b)
+        scmk_pack.main(["pack", src, dst, "--rpa", "MyMod_img.rpa", "--dir", "img"])
+        with zipfile.ZipFile(dst) as z:
+            names = sorted(z.namelist())
+            z.extract("MyMod/MyMod_img.rpa", tmp)
+        self.assertEqual([n for n in names if "/fill/" in n and not n.startswith("MyMod/notes/")], [])
+        self.assertIn("MyMod/notes/fill/x.png", names)
+        packed = scmk_pack.read_rpa(os.path.join(tmp, "MyMod", "MyMod_img.rpa"))
+        self.assertEqual(sorted(packed), ["img/a.png", "rigs/hero/fill/bone3.png"])
+
+    def test_tree_takes_fills(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        mod = os.path.join(tmp, "MyMod")
+        for n, b in self.RIG.items():
+            os.makedirs(os.path.dirname(os.path.join(mod, *n.split("/"))), exist_ok=True)
+            _write(os.path.join(mod, *n.split("/")), b)
+        out = os.path.join(tmp, "t.rpa")
+        scmk_pack.main(["tree", mod, out, "--dir", "img"])
+        self.assertEqual(sorted(scmk_pack.read_rpa(out)), ["img/a.png", "rigs/hero/fill/bone3.png"])
+
+
 class UpdateCheck(unittest.TestCase):
     def test_inheritance(self):
         syms = {"function": {"StatusInterface.apply_status"}, "bases": {"Hero": ["EAPInterface", "StatusInterface"]}}
@@ -7362,6 +7396,29 @@ class RigScene(unittest.TestCase):
         return s
 
     # ---- reading and checking the descriptor (Task 11) --------------------------------------------------------
+    def test_scene_self_picture_is_cut(self):
+        # stage 2: a skin draw of "self" whose game picture is the one named in "cuts" draws as base + part
+        skin = dict(self.SKIN, cuts={"picture": "images/x.png", "bones": {"hand": {}}})
+        k, m, s = self.ready(skin=skin, extra={"rig/paint/hand.png": b"png"})
+        k["_scmk_rig_read_rgba"] = lambda path: ((RigCut.painting(), 100, 50) if path.endswith("hand.png") else
+                                                (bytearray(b"\x10\x20\x30\xff") * (400 * 200), 400, 200))
+
+        class Surface(object):
+            def __init__(self, size, alpha):
+                self.size = size
+
+            def from_data(self, data):
+                pass
+        k["renpy"].display.pgrender = types.SimpleNamespace(surface=Surface)
+        k["_SCMK_RIG_CUTS"].clear()
+        self.assertIsNotNone(s.rig.cut_pictures())
+        cut = s.wrap(1, "images/x.png").fn(0, 0)[0]
+        base, part = cut.children
+        self.assertEqual([b[0] for b in base._skin], ["root"])
+        self.assertEqual([b[0] for b in part._skin], ["root", "hand"])
+        plain = s.wrap(1, "images/other.png").fn(0, 0)[0]
+        self.assertEqual([b[0] for b in plain._skin], ["root", "hand"])
+
     def test_scene_loads(self):
         k, m, s = self.load_scene()
         self.assertIsNotNone(s)
@@ -9568,6 +9625,440 @@ class Live(unittest.TestCase):
         os.remove(os.path.join(d, "link.json"))
         self.assertEqual(k["_scmk_live_heartbeat"](), "done")
         self.assertFalse(k["SCMK_LIVE"]["on"])
+
+
+class RigCut(unittest.TestCase):
+    # rigs stage 2: a painted part cut out of the picture, its hole filled (work/SCModKit/cuts/DESIGN.md)
+    @classmethod
+    def setUpClass(cls):
+        cls.k = load_kit()
+
+    def f(self, name):
+        return self.k[name]
+
+    @staticmethod
+    def picture(w, h, px):
+        return bytearray(b"".join(bytes(px(x, y)) for y in range(h) for x in range(w)))
+
+    @staticmethod
+    def square(pw, ph, x0, y0, x1, y1, v=255):
+        return bytearray(v if x0 <= x < x1 and y0 <= y < y1 else 0 for y in range(ph) for x in range(pw))
+
+    def test_cut_alpha_samples_the_painting_bilinearly(self):
+        # a 2 x 2 painting, one corner 255: picture pixel (0, 0) samples u = v = -0.375 -> clamped to 0 -> 255
+        a = self.f("_scmk_rig_cut_alpha")(bytearray([255, 0, 0, 0]), 2, 2, (0, 0, 8, 8))
+        self.assertEqual(len(a), 64)
+        self.assertEqual(a[0 * 8 + 0], 255)
+        self.assertEqual(a[0 * 8 + 4], int(255 * 0.375 + 0.5))   # pixel (4, 0): u = 0.625 -> 255 * (1 - 0.625) = 96
+        self.assertEqual(a[7 * 8 + 7], 0)                       # u = v = 1.375 -> clamped to 1 -> the 0 corner
+        part = self.f("_scmk_rig_cut_alpha")(bytearray([255, 0, 0, 0]), 2, 2, (4, 0, 6, 1))
+        self.assertEqual(list(part), [a[4], a[5]])
+
+    def test_cut_box_holds_every_cut_pixel(self):
+        paint = bytearray(25 * 25)
+        paint[12 * 25 + 12] = 200                                # one painted pixel of a 100 x 100 picture
+        box = self.f("_scmk_rig_cut_box")(paint, 25, 25, 100, 100)
+        whole = self.f("_scmk_rig_cut_alpha")(paint, 25, 25, (0, 0, 100, 100))
+        inside = [(x, y) for y in range(100) for x in range(100) if whole[y * 100 + x]]
+        self.assertEqual(box, (min(x for x, _ in inside), min(y for _, y in inside),
+                               max(x for x, _ in inside) + 1, max(y for _, y in inside) + 1))
+        self.assertEqual(self.f("_scmk_rig_cut_box")(paint, 25, 25, 100, 100, 10),
+                         (box[0] - 10, box[1] - 10, box[2] + 10, box[3] + 10))
+        self.assertEqual(self.f("_scmk_rig_cut_box")(paint, 25, 25, 100, 100, 90), (0, 0, 100, 100))
+        self.assertIsNone(self.f("_scmk_rig_cut_box")(bytearray(625), 25, 25, 100, 100))
+
+    def test_fill_keeps_known_and_see_through(self):
+        # 8 x 8: left half opaque red, right half see-through, a hole across rows 3 and 4
+        rgba = self.picture(8, 8, lambda x, y: [255, 0, 0, 255] if x < 4 else [0, 0, 0, 0])
+        hole = bytearray(1 if 3 <= y <= 4 else 0 for y in range(8) for x in range(8))
+        out = self.f("_scmk_rig_fill")(rgba, 8, 8, hole)
+        self.assertEqual(len(out), len(rgba))
+        for y in range(8):
+            for x in range(8):
+                i = (y * 8 + x) * 4
+                if not hole[y * 8 + x]:
+                    self.assertEqual(out[i:i + 4], rgba[i:i + 4])
+                elif x <= 1:
+                    self.assertEqual(out[i:i + 3], bytearray([255, 0, 0]))
+                    self.assertGreaterEqual(out[i + 3], 250)
+                elif x >= 6:
+                    self.assertLessEqual(out[i + 3], 5)
+
+    def test_fill_is_premultiplied(self):
+        # a hole between opaque white and see-through black: no grey in any pixel that shows
+        rgba = self.picture(8, 4, lambda x, y: [255, 255, 255, 255] if x < 3 else [0, 0, 0, 0])
+        hole = bytearray(1 if 3 <= x <= 4 else 0 for y in range(4) for x in range(8))
+        out = self.f("_scmk_rig_fill")(rgba, 8, 4, hole)
+        for i in range(0, len(out), 4):
+            if out[i + 3]:
+                self.assertEqual(out[i:i + 3], bytearray([255, 255, 255]))
+
+    def test_fill_leaves_no_haze(self):
+        # a wide hole between opaque skin (left) and see-through background (the rest): the fill settles each pixel
+        # to see-through or solid (a soft step between), never a half-clear haze across the hole
+        w, h = 64, 32
+        rgba = self.picture(w, h, lambda x, y: [230, 180, 150, 255] if x < 8 else [0, 0, 0, 0])
+        hole = bytearray(1 if 8 <= x < 56 and 4 <= y < 28 else 0 for y in range(h) for x in range(w))
+        out = self.f("_scmk_rig_fill")(rgba, w, h, hole)
+        alphas = [out[(y * w + x) * 4 + 3] for y in range(h) for x in range(w) if hole[y * w + x]]
+        between = [a for a in alphas if 25 < a < 230]
+        self.assertLess(len(between), len(alphas) * 0.15, sorted(set(between))[:20])
+        self.assertEqual(out[(16 * w + 50) * 4 + 3], 0)                 # far from the skin: see-through
+        self.assertEqual(out[(16 * w + 9) * 4 + 3], 255)                 # beside it: solid
+
+    def test_fill_all_hole_is_see_through(self):
+        out = self.f("_scmk_rig_fill")(bytearray(4 * 4 * 4), 4, 4, bytearray([1] * 16))
+        self.assertEqual(out, bytearray(64))
+
+    def cut_case(self):
+        # 40 x 40 picture: a gradient, opaque; a painted 4 x 4 square (painting pixels 4..7) in a 10 x 10 painting
+        rgba = self.picture(40, 40, lambda x, y: [x * 6, y * 6, 100, 255])
+        return rgba, self.square(10, 10, 4, 4, 8, 8)
+
+    def test_cut_pictures_base_and_part(self):
+        rgba, paint = self.cut_case()
+        base, parts = self.f("_scmk_rig_cut_pictures")(rgba, 40, 40, [("arm", paint, 10, 10, None)])
+        box = self.f("_scmk_rig_cut_box")(paint, 10, 10, 40, 40)
+        alpha = self.f("_scmk_rig_cut_alpha")(paint, 10, 10, (0, 0, 40, 40))
+        self.assertEqual([(b, bx) for b, _, bx in parts], [("arm", box)])
+        part = parts[0][1]
+        self.assertEqual(len(base), 40 * 40 * 4)
+        self.assertEqual(len(part), 40 * 40 * 4)
+        for y in range(40):
+            for x in range(40):
+                i, c = (y * 40 + x) * 4, alpha[y * 40 + x]
+                if c:
+                    self.assertEqual(part[i:i + 3], rgba[i:i + 3])
+                    self.assertEqual(part[i + 3], int(rgba[i + 3] * c / 255.0 + 0.5))
+                    self.assertTrue(box[0] <= x < box[2] and box[1] <= y < box[3])
+                else:
+                    self.assertEqual(part[i:i + 4], bytearray(4))
+                    self.assertEqual(base[i:i + 4], rgba[i:i + 4])
+        # the hole filled from its edge: no pixel of the hole keeps its own colour where it differs from the fill's
+        # source (the middle of the hole is an average of what's around it, opaque)
+        mid = (20 * 40 + 20) * 4
+        self.assertEqual(base[mid + 3], 255)
+        self.assertNotEqual(base[mid:mid + 4], rgba[mid:mid + 4])
+
+    def test_cut_pictures_prepared_fill(self):
+        rgba, paint = self.cut_case()
+        box = self.f("_scmk_rig_cut_box")(paint, 10, 10, 40, 40)
+        fx, fy = box[0], box[1]
+        fw, fh = (box[2] - box[0]) // 2, box[3] - box[1]        # covers the left half of the box only
+        fill = bytearray([9, 8, 7, 255] * (fw * fh))
+        base, _ = self.f("_scmk_rig_cut_pictures")(rgba, 40, 40, [("arm", paint, 10, 10, (fill, fw, fh, fx, fy))])
+        built, _ = self.f("_scmk_rig_cut_pictures")(rgba, 40, 40, [("arm", paint, 10, 10, None)])
+        alpha = self.f("_scmk_rig_cut_alpha")(paint, 10, 10, (0, 0, 40, 40))
+        for y in range(40):
+            for x in range(40):
+                i = (y * 40 + x) * 4
+                if not alpha[y * 40 + x]:
+                    continue
+                if fx <= x < fx + fw and fy <= y < fy + fh:
+                    self.assertEqual(base[i:i + 4], bytearray([9, 8, 7, 255]))
+                else:
+                    self.assertEqual(base[i:i + 4], built[i:i + 4])
+
+    def test_overlapping_cuts_fill_from_neither(self):
+        # a red picture; two cuts side by side whose holes overlap, the second painted on blue
+        def px(x, y):
+            return [0, 0, 255, 255] if 20 <= x < 28 and 12 <= y < 28 else [255, 0, 0, 255]
+        rgba = self.picture(40, 40, px)
+        a, b = self.square(10, 10, 3, 3, 6, 7), self.square(10, 10, 5, 3, 8, 7)
+        base, parts = self.f("_scmk_rig_cut_pictures")(rgba, 40, 40, [("a", a, 10, 10, None), ("b", b, 10, 10, None)])
+        self.assertEqual([p[0] for p in parts], ["a", "b"])
+        ua = self.f("_scmk_rig_cut_alpha")(a, 10, 10, (0, 0, 40, 40))
+        ub = self.f("_scmk_rig_cut_alpha")(b, 10, 10, (0, 0, 40, 40))
+        for y in range(40):
+            for x in range(40):
+                if ua[y * 40 + x] or ub[y * 40 + x]:
+                    i = (y * 40 + x) * 4
+                    self.assertLess(base[i + 2], 128, (x, y))      # filled from the red around, never the blue cut
+
+    # ---- loading (Task 2): a rig's "cuts" read beside its skin, made in memory ----------------------------------
+    SKELETON = Rig.SKELETON
+    SKIN = Rig.SKIN
+
+    def loaded(self, cuts, files=None, pics=None, quality="high"):
+        raw = {"rig/paint/hand.png": b"png"}
+        raw.update(files or {})
+        raw = {n: v for n, v in raw.items() if v is not None}
+        k, motion = Rig.kit(self, skin=dict(self.SKIN, cuts=cuts), raw=raw)
+        k["persistent"].scmk_g_quality = quality
+        reads = []
+        pics = dict(pics or {})
+        pics.setdefault("images/x.png", (bytearray(b"\x10\x20\x30\xff") * (400 * 200), 400, 200))
+        pics.setdefault("rig/paint/hand.png", (self.painting(), 100, 50))
+
+        def read(path):
+            reads.append(path)
+            if path not in pics:
+                raise IOError("no " + path)
+            return pics[path]
+        k["_scmk_rig_read_rgba"] = read
+        made = []
+
+        class Surface(object):
+            # Ren'Py's surface (pgrender.surface): from_data takes the pixels, R G B A a pixel, rows packed
+            def __init__(self, size, alpha):
+                self.size, self.alpha = size, alpha
+
+            def from_data(self, data):
+                made.append((bytes(data), self.size, "RGBA" if self.alpha else "RGB"))
+        k["renpy"].display.pgrender = types.SimpleNamespace(surface=Surface)
+        logged = []
+        k["scmk"].me.log = logged.append
+        rig = motion.rig("rig/skeleton.json", "rig/skin.json")
+        return k, rig, logged, reads, made
+
+    @staticmethod
+    def painting(x0=80, y0=15, x1=95, y1=35):
+        # the hand's painting (100 x 50, a quarter of 400 x 200): a block around the hand at (350, 100)
+        p = bytearray(100 * 50)
+        for y in range(y0, y1):
+            p[y * 100 + x0:y * 100 + x1] = b"\xff" * (x1 - x0)
+        return bytearray(b"".join(bytes([255, 255, 255, v]) for v in p))
+
+    def test_cut_loads_and_draws_from_memory(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        self.assertEqual([l for l in logged if "made in" not in l], [])
+        self.assertEqual(rig.cut_bones, ("hand",))
+        self.assertEqual(rig.cut_name, "images/x.png")
+        cut = rig.cut_pictures()
+        self.assertEqual(cut["leave_out"], ("hand",))
+        self.assertIsInstance(cut["base"], k["_SCMKSurface"])
+        self.assertEqual([b for b, _ in cut["parts"]], ["hand"])
+        self.assertIsInstance(cut["parts"][0][1], k["_SCMKSurface"])
+        self.assertEqual([(m[1], m[2]) for m in made], [((400, 200), "RGBA")] * 2)
+        self.assertIs(rig.cut_pictures(), cut)                   # made once
+        self.assertEqual(reads.count("images/x.png"), 1)
+
+    def test_cut_beside_the_skin(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "pic.png", "bones": {"hand": {}}},
+                                                  files={"rig/pic.png": b"png"},
+                                                  pics={"rig/pic.png": (bytearray(400 * 200 * 4), 400, 200)})
+        self.assertEqual(rig.cut_name, "rig/pic.png")
+        self.assertIsNotNone(rig.cut_pictures())
+
+    def test_cut_problems_leave_that_bone_uncut(self):
+        # (cuts, the picture reader's answers, the bone named, words in the line, still cut?)
+        cases = [
+            ({"picture": "images/x.png", "bones": {"arm": {}}}, {}, "arm", "the skin has no bone arm", False),
+            ({"picture": "images/x.png", "bones": {"root": {}}}, {}, "root", "the first bone", False),
+            ({"picture": "images/x.png", "bones": {"hand": {}}}, {"images/x.png": (bytearray(16), 2, 2)}, "hand",
+             "is 2 x 2, not the rig's 400 x 200", False),
+            ({"picture": "images/none.png", "bones": {"hand": {}}}, {}, "hand", "couldn't be read", False),
+            ({"picture": "images/x.png", "bones": {"hand": {}}}, {"rig/paint/hand.png": (bytearray(16), 2, 2)},
+             "hand", "the painting is 2 x 2, not 100 x 50", False),
+            ({"picture": "images/x.png", "bones": {"hand": {"fill": "fill/hand.png"}}}, {}, "hand",
+             '"fill" and "at" go together', True),
+            ("nope", {}, None, '"cuts" is not', False),
+            ({"bones": {"hand": {}}}, {}, None, '"picture"', False),
+        ]
+        for cuts, pics, bone, why, still in cases:
+            k, rig, logged, reads, made = self.loaded(cuts, pics=pics)
+            self.assertIsNotNone(rig, why)
+            said = [l for l in logged if "cut" in l and "made in" not in l]
+            self.assertEqual(len(said), 1, (why, logged))
+            self.assertIn(why, said[0])
+            if bone:
+                self.assertIn(bone, said[0])
+            self.assertEqual(rig.cut_pictures() is not None, still, why)
+            rig.cut_pictures()
+            self.assertEqual(len([l for l in logged if "cut" in l and "made in" not in l]), 1, why)   # said once
+
+    def test_missing_painting_file_uncut(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}},
+                                                  files={"rig/paint/hand.png": None})
+        self.assertEqual(rig.cut_bones, ())
+        self.assertTrue(any("no painting" in l for l in logged), logged)
+
+    def test_missing_fill_falls_back_to_built_in(self):
+        k, rig, logged, reads, made = self.loaded(
+            {"picture": "images/x.png", "bones": {"hand": {"fill": "fill/hand.png", "at": [300, 50]}}})
+        self.assertEqual(rig.cut_bones, ("hand",))
+        self.assertIsNotNone(rig.cut_pictures())
+        said = [l for l in logged if "cut" in l and "made in" not in l]
+        self.assertEqual(len(said), 1, logged)
+        self.assertIn("its built-in fill is used", said[0])
+
+    def test_prepared_fill_used(self):
+        fill = (bytearray(b"\x09\x08\x07\xff") * (120 * 120), 120, 120)
+        k, rig, logged, reads, made = self.loaded(
+            {"picture": "images/x.png", "bones": {"hand": {"fill": "fill/hand.png", "at": [300, 40]}}},
+            files={"rig/fill/hand.png": b"png"}, pics={"rig/fill/hand.png": fill})
+        self.assertEqual([l for l in logged if "cut" in l and "made in" not in l], [])
+        rig.cut_pictures()
+        base = made[0][0]
+        i = (100 * 400 + 350) * 4                                  # the hand's middle: in the hole, under the fill
+        self.assertEqual(base[i:i + 4], b"\x09\x08\x07\xff")
+        j = (5 * 400 + 5) * 4                                      # far from the hole: the picture
+        self.assertEqual(base[j:j + 4], b"\x10\x20\x30\xff")
+
+    def test_cut_rig_from_a_save(self):
+        import copy
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        first = rig.cut_pictures()
+
+        def plain(v):
+            if isinstance(v, (str, int, float, bool, type(None))):
+                return True
+            if isinstance(v, (list, tuple)):
+                return all(plain(x) for x in v)
+            if isinstance(v, dict):
+                return all(plain(x) for x in v.keys()) and all(plain(x) for x in v.values())
+            return False
+        for name in ("cuts_spec", "cut_bones", "cut_name", "cut_paths"):
+            self.assertTrue(plain(getattr(rig, name)), name)
+        self.assertFalse(any(isinstance(v, k["_SCMKSurface"]) for v in vars(rig).values()))
+        restored = copy.copy(rig)                                 # another object with the same state, as a load gives
+        again = restored.cut_pictures()
+        self.assertIsNot(again, first)
+        self.assertEqual(reads.count("images/x.png"), 2)
+
+    def test_old_save_rig_has_no_cuts(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        for name in ("cuts_spec", "cut_bones", "cut_name", "cut_paths"):
+            del rig.__dict__[name]
+        self.assertIsNone(rig.cut_pictures())
+        self.assertEqual(rig.cut_bones, ())
+        self.assertIsNone(rig.cut_name)
+
+    # ---- drawing (Task 3): the base without the cut bones, each part with the whole skin -------------------------
+    def shown(self, k, rig, picture="images/x.png", t=0):
+        # one frame of rig.displayable(picture): the group drawn for the picture
+        k["renpy"].get_renderer_info = lambda: {"models": True}
+        frame = rig.displayable(picture).fn(t, t)[0]
+        return frame.children[0]
+
+    def test_base_leaves_out_the_cut_bones(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        group = self.shown(k, rig)
+        base, part = group.children
+        self.assertEqual(group.xysize, (400, 200))
+        self.assertEqual([b[0] for b in base._skin], ["root"])
+        self.assertEqual([b[0] for b in part._skin], ["root", "hand"])
+        self.assertEqual(base.shaders[-1], "scmk.rig.skin1")
+        self.assertEqual(part.shaders[-1], "scmk.rig.skin2")
+        cut = rig.cut_pictures()
+        self.assertIs(base.picture, cut["base"])
+        self.assertIs(part.picture, cut["parts"][0][1])
+
+    def test_at_rest_the_part_covers_the_hole(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        rest = rig.pose(0)
+        for x, y in ((350, 100), (330, 80), (200, 100), (10, 10)):
+            a, b = rig.at(rest, x, y), rig.at(rest, x, y, leave_out=("hand",))
+            self.assertAlmostEqual(a[0], b[0], places=6)
+            self.assertAlmostEqual(a[1], b[1], places=6)
+
+    def test_cut_bone_left_out_moves_with_the_bones_under_it(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        pose = rig.pose(1)
+        got = rig.at(pose, 350, 100, leave_out=("hand",))
+        want = k["_scmk_rig_apply"](pose["root"], 350, 100)
+        self.assertAlmostEqual(got[0], want[0], places=6)
+        self.assertAlmostEqual(got[1], want[1], places=6)
+        whole = rig.at(pose, 350, 100)
+        self.assertGreater(abs(whole[0] - got[0]) + abs(whole[1] - got[1]), 5)   # the part itself moves off
+
+    def test_cut_follows_the_tier(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}}, quality="light")
+        group = self.shown(k, rig)
+        registered = {n for n, _ in self.registered}
+        for q in ("light", "extreme", "medium", "light"):
+            k["persistent"].scmk_g_quality = q
+            group = self.shown(k, rig)
+            base, part = group.children
+            base.render(400, 200, 0, 0)
+            part.render(400, 200, 0, 0)
+            self.assertNotIn("hand", [b[0] for b in base._skin], q)
+            self.assertIn(base.shaders[-1], registered, q)
+            self.assertIn(part.shaders[-1], registered, q)
+
+    def test_cut_on_a_mesh(self):
+        # with a mesh painted for hand and root: the base draws its mesh with root's values only, the part with both
+        mesh = json.dumps(Rig.mesh(bones=("root", "hand"))).encode("utf-8")
+        raw = {"rig/paint/hand.png": b"png", "rig/mesh.json": mesh}
+        k, motion = Rig.kit(self, skin=dict(self.SKIN, mesh="mesh.json",
+                                            cuts={"picture": "images/x.png", "bones": {"hand": {}}}), raw=raw)
+        k["_scmk_rig_read_rgba"] = lambda path: ((self.painting(), 100, 50) if path.endswith("hand.png") else
+                                                (bytearray(b"\x10\x20\x30\xff") * (400 * 200), 400, 200))
+        k["renpy"].display.pgrender = types.SimpleNamespace(
+            surface=lambda size, alpha: types.SimpleNamespace(from_data=lambda data: None))
+        k["persistent"].scmk_g_quality = "light"
+        rig = motion.rig("rig/skeleton.json", "rig/skin.json")
+        registered = {n for n, _ in self.registered}
+        base, part = self.shown(k, rig).children
+        self.assertEqual(base.shaders[-1], "scmk.rig.skin1_m0")
+        self.assertEqual(part.shaders[-1], "scmk.rig.skin2_m0_1")
+        self.assertIn(base.shaders[-1], registered)
+        self.assertIn(part.shaders[-1], registered)
+        self.assertEqual(base.render(400, 200, 0, 0).mesh.layout.attributes, [("a_tex_coord", 2), ("a_m0", 4)])
+
+    def test_cut_layer_saves_without_its_picture(self):
+        # the final review: a save that holds a cut layer can't hold its in-memory picture (a surface): the layer
+        # leaves it out and finds it again from its rig after loading; an uncut layer keeps its picture as before
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        base, part = self.shown(k, rig).children
+        cut = rig.cut_pictures()
+        for layer, want in ((base, cut["base"]), (part, cut["parts"][0][1])):
+            state = layer.__getstate__()
+            self.assertNotIn("picture", state)
+            again = object.__new__(type(layer))
+            again.__dict__.update(state)
+            again.after_setstate()
+            self.assertIs(again.picture, want)
+        plain = rig.skinned("images/y.png", rig.pose(0))
+        self.assertEqual(plain.__getstate__()["picture"], "images/y.png")
+
+    def test_a_bone_named_base_cuts(self):
+        # the final review: the base's kept layer and a part's never share a key, whatever the part's bone is called
+        skeleton = json.loads(json.dumps(Rig.SKELETON).replace('"hand"', '"base"'))
+        skin = {"size": [400, 200], "root_floor": 0.001, "skin": {"root": [200, 100, 30], "base": [350, 100, 30]},
+                "cuts": {"picture": "images/x.png", "bones": {"base": {}}}}
+        k, motion = Rig.kit(self, skeleton=skeleton, skin=skin, raw={"rig/paint/base.png": b"png"})
+        k["_scmk_rig_read_rgba"] = lambda path: ((self.painting(), 100, 50) if path.endswith("base.png") else
+                                                (bytearray(b"\x10\x20\x30\xff") * (400 * 200), 400, 200))
+        k["renpy"].display.pgrender = types.SimpleNamespace(
+            surface=lambda size, alpha: types.SimpleNamespace(from_data=lambda data: None))
+        rig = motion.rig("rig/skeleton.json", "rig/skin.json")
+        first, second = self.shown(k, rig).children
+        self.assertIsNot(first, second)
+        self.assertEqual([b[0] for b in first._skin], ["root"])
+        self.assertEqual([b[0] for b in second._skin], ["root", "base"])
+
+    def test_uncut_rigs_draw_as_before(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"arm": {}}})
+        self.assertIsNone(rig.cut_pictures())
+        layer = self.shown(k, rig)
+        self.assertEqual([b[0] for b in layer._skin], ["root", "hand"])
+        self.assertEqual(layer.picture, "images/x.png")
+        k2, rig2, logged2, reads2, made2 = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        other = self.shown(k2, rig2, picture="images/y.png")          # another picture of a cut rig: uncut
+        self.assertEqual(other.picture, "images/y.png")
+        self.assertEqual([b[0] for b in other._skin], ["root", "hand"])
+
+    def test_the_group_and_its_layers_are_kept(self):
+        k, rig, logged, reads, made = self.loaded({"picture": "images/x.png", "bones": {"hand": {}}})
+        k["renpy"].get_renderer_info = lambda: {"models": True}
+        d = rig.displayable("images/x.png")
+        first = d.fn(0, 0)[0].children[0]
+        second = d.fn(0.5, 0.5)[0].children[0]
+        self.assertIs(first, second)
+
+    def test_fill_time_for_the_hero_sleeve(self):
+        import time
+        w, h = 1920, 1080
+        rgba = bytearray(b"\x80\x60\x40\xff") * (w * h)
+        pw, ph = 480, 270
+        paint = self.square(pw, ph, 100, 100, 190, 235)          # a box of about 360 x 540 picture pixels
+        t = time.perf_counter()
+        base, parts = self.f("_scmk_rig_cut_pictures")(rgba, w, h, [("sleeve", paint, pw, ph, None)])
+        took = time.perf_counter() - t
+        box = parts[0][2]
+        self.assertGreaterEqual((box[2] - box[0]) * (box[3] - box[1]), 360 * 540)
+        self.assertLess(took, 0.5, "the hero sleeve's cut took {:.2f} s".format(took))
 
 
 if __name__ == "__main__":

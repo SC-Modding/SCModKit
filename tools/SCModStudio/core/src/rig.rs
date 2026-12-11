@@ -200,6 +200,75 @@ fn file_remove(profiles: &[Profile], folder: &Path, name: &str) -> Result<(), St
     }
 }
 
+// ---- fills (rigs stage 2): fill\<bone>.png behind a cut part, and Export the hole's two working files -----------------
+fn rig_folder(folder: &Path) -> Result<(), StudioError> {
+    if folder.join("skin.json").is_file() && folder.join("skeleton.json").is_file() {
+        Ok(())
+    } else {
+        Err(StudioError { message: format!("{} isn't a rig folder", folder.display()) })
+    }
+}
+
+// a fill's file name: a bone's name (or its _hole / _start working file), ending .png
+fn fill_name(name: &str) -> Result<(), StudioError> {
+    match name.strip_suffix(".png") {
+        Some(stem) if paint_name(stem).is_ok() => Ok(()),
+        _ => Err(StudioError { message: format!("\"{}\" isn't a fill's name: a bone's name, ending .png", name) }),
+    }
+}
+
+/// A fill picture written as `fill\<name>` in the rig folder (`name`: `<bone>.png`, `<bone>_hole.png` or
+/// `<bone>_start.png`), from the window's pixels (`rgba_b64`: w x h x 4 bytes, base64). Refused in a game folder,
+/// outside a rig folder, for another name, an empty picture, or pixels of the wrong length. Written aside, then moved.
+pub fn fill_write(profiles: &[Profile], folder: &Path, name: &str, w: u32, h: u32, rgba_b64: &str)
+                  -> Result<(), StudioError> {
+    let refused = |m: String| Err(StudioError { message: m });
+    refuse_game(folder, profiles)?;
+    fill_name(name)?;
+    rig_folder(folder)?;
+    if w == 0 || h == 0 {
+        return refused("a fill picture is at least 1 x 1".to_string());
+    }
+    let rgba = match crate::masks::from_base64(rgba_b64) {
+        Some(a) if a.len() == (w as usize) * (h as usize) * 4 => a,
+        _ => return refused("the fill's pixels aren't w x h x 4 bytes".to_string()),
+    };
+    put(&folder.join("fill"), name, &crate::masks::png_rgba(w, h, &rgba))
+}
+
+fn put(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), StudioError> {
+    let path = dir.join(name);
+    let aside = dir.join(format!(".{}.writing", name));
+    std::fs::create_dir_all(dir)
+        .and_then(|_| std::fs::write(&aside, bytes))
+        .and_then(|_| std::fs::rename(&aside, &path))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&aside);
+            StudioError { message: format!("{} couldn't be written: {}", path.display(), e) }
+        })
+}
+
+/// A picture of the person's own (`from`, a PNG painted over `<bone>_start.png`) copied to `fill\<bone>.png` when it is
+/// the hole's box's size (`bx`: x0, y0, x1, y1); refused otherwise, in a game folder, or outside a rig folder.
+pub fn fill_use(profiles: &[Profile], folder: &Path, bone: &str, from: &Path, bx: [u32; 4]) -> Result<(), StudioError> {
+    refuse_game(folder, profiles)?;
+    paint_name(bone)?;
+    rig_folder(folder)?;
+    let bytes = std::fs::read(from)
+        .map_err(|e| StudioError { message: format!("{} couldn't be read: {}", from.display(), e) })?;
+    let (w, h) = crate::masks::png_size(&bytes).ok_or_else(|| StudioError {
+        message: format!("{} isn't a PNG picture: save it as PNG (with its transparency)", from.display()),
+    })?;
+    let (bw, bh) = (bx[2].saturating_sub(bx[0]), bx[3].saturating_sub(bx[1]));
+    if (w, h) != (bw, bh) {
+        return Err(StudioError {
+            message: format!("That picture is {} x {}; the hole's box is {} x {}: paint over {}_start.png and save it at \
+                              the same size.", w, h, bw, bh, bone),
+        });
+    }
+    put(&folder.join("fill"), &format!("{}.png", bone), &bytes)
+}
+
 // a bone's name, as the Studio allows them: a to z first, then a to z, 0 to 9 and _
 fn paint_name(bone: &str) -> Result<(), StudioError> {
     let b = bone.as_bytes();

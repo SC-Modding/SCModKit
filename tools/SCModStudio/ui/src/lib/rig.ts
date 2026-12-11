@@ -68,6 +68,7 @@ export interface RigModel {
   mapped?: string[];                  // 1.3 D: the bones maps.json maps (the window sets it from the paintings to save)
   maps_problem?: string;              // 1.3 D: why the kit would leave maps.json (a warning), "" when fine
   meshed?: boolean;                   // the mesh step: skin.json names mesh.json and it's there (from the sidecar)
+  cuts?: Cuts | null;                 // stage 2: the painted parts cut out of the rig's picture (skin.json's "cuts")
   root_floor: number | null;
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at
@@ -76,6 +77,11 @@ export interface RigModel {
 }
 
 export type Picture = { game: string } | { file: string };
+
+/** Stage 2: a cut bone's fill: the built-in one ({}), or a picture of the hole's box placed at "at". */
+export interface CutEntry { fill?: string; at?: [number, number] }
+/** skin.json's "cuts" as the model holds them (the picture is always the rig's own, written by the sidecar). */
+export interface Cuts { bones: Record<string, CutEntry> }
 
 /** A quality tier's knobs the preview follows, as the kit's table has them. */
 export interface Knobs {
@@ -98,6 +104,9 @@ export interface PreviewData {
   tiers?: string[];
   knobs?: Record<string, Knobs>;
   drawn?: Record<string, string[]>;
+  /** stage 2: a cut picture's base, the skin without the cut bones: which bones, and each tier's drawn bones, shader
+   *  layout and mapped bones; null for a rig without cuts */
+  cut?: { leave_out: string[]; drawn: Record<string, string[]>; layouts: Record<string, string>; mapped: Record<string, string[]> } | null;
   shaders?: Record<string, Shader>;
   layouts?: Record<string, string>;   // each tier's shader key (1.3 C): "n", or "n:c0,c1,..." with dabs; "|m i,j" (1.3 D)
   mapped?: Record<string, string[]>;  // each tier's bones drawn by their painting (1.3 D), in drawn order
@@ -285,11 +294,30 @@ export function removeBone(m: RigModel, name: string): RigModel {
   };
 }
 
-// a bone's dabs and painting renamed (or dropped: null) with it; nothing when the model has neither
-function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint"> {
+// a bone's dabs, painting and cut renamed (or dropped: null) with it; nothing when the model has none of them
+function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint" | "cuts"> {
   const move = <T>(o: Record<string, T>) =>
     Object.fromEntries(Object.entries(o).flatMap(([k, v]) => { const n = to(k); return n === null ? [] : [[n, v]]; }));
-  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}) };
+  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}),
+           ...(m.cuts ? { cuts: { bones: move(m.cuts.bones) } } : {}) };
+}
+
+/** Stage 2: one bone's cut set (or taken away: null) on the model as it is, everything else kept. */
+export function setCutEntry(m: RigModel, bone: string, entry: CutEntry | null): RigModel {
+  const bones = { ...(m.cuts?.bones ?? {}) };
+  if (entry) bones[bone] = entry;
+  else delete bones[bone];
+  return { ...m, cuts: { bones } };
+}
+
+/** Stage 2: the cuts a save writes: a bone with a reach circle (not the first: it holds the rest) and a painting (the
+ *  model's, or the rig's files' while its paintings aren't read yet), in the skin's order; undefined when none is left
+ *  (skin.json then has no "cuts"). */
+export function cutsToSave(m: RigModel): Cuts | undefined {
+  const bones = m.cuts?.bones ?? {};
+  const painted = (b: string) => (m.paint ? !!m.paint[b] : (m.painted ?? []).includes(b));
+  const kept = m.skin.slice(1).map((c) => c.bone).filter((b) => Object.hasOwn(bones, b) && painted(b));
+  return kept.length ? { bones: Object.fromEntries(kept.map((b) => [b, bones[b]])) } : undefined;
 }
 
 /** Sets (or adds) a bone's reach circle, in whole pixels, its radius at least 1. */

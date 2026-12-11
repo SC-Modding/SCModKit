@@ -7,6 +7,9 @@
   import { untrack } from "svelte";
   import { ask, open } from "@tauri-apps/plugin-dialog";
   import { toBytes, type Api } from "../lib/api";
+  import { cutView, type CutView, type Pixels } from "../lib/cutview";
+  import CutPanel from "../lib/CutPanel.svelte";
+  import { pixelsOf } from "../lib/pixels";
   import Card from "../lib/Card.svelte";
   import GamePictureField from "../lib/GamePictureField.svelte";
   import { boneColour, drawnSkin, pointText, rgb, tintPicture, type Tier } from "../lib/reach";
@@ -35,7 +38,7 @@
   import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
-           addBoneDragged, keptSelection, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
+           addBoneDragged, cutsToSave, keptSelection, setCutEntry, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
   let { api, game, liveDir = null, push, onhistory = () => {} }: {
     api: Api;
@@ -217,7 +220,7 @@
   // the model as the sidecar takes it: no paintings (big), the bones mapped from them (the "maps" key, the preview's
   // mapped shaders)
   function forSidecar(m: RigModel): RigModel {
-    return withoutPaint({ ...m, mapped: mappedBones(m) });
+    return withoutPaint({ ...m, mapped: mappedBones(m), cuts: cutsToSave(m) });
   }
 
   // maps.json written from the paintings after a save (or removed with none); the bones that can't have one said;
@@ -364,6 +367,43 @@
   const meshSaid = $derived(meshShown ? meshNote(meshTier, meshShown, Math.max(MESH_TIERS[meshTier].cap, MESH_TIERS[meshTier].grid[0] * MESH_TIERS[meshTier].grid[1]))
                                       : "No mesh: nothing is painted; the game bends this rig on its grid.");
   // the mesh step: the previewed tier's mesh, from the paintings the preview was made from
+  // stage 2: the cut picture's base and parts for the preview, from the model shown (its paintings, cuts and fills: a
+  // fill read by the path its cut names, as the game reads it); made again only when that model or the picture changes
+  let cutNow = $state.raw<CutView | null>(null);
+  $effect(() => {
+    const m = playing ? shownFor : null, u = url, at = folder;
+    if (!m || !u || !cutsToSave(m)) {
+      cutNow = null;
+      return;
+    }
+    let stale = false;
+    (async () => {
+      const picture = await pixelsOf(u);
+      const fills: Record<string, Pixels | null> = {};
+      for (const [bone, e] of Object.entries(cutsToSave(m)!.bones)) {
+        if (!e.fill) continue;
+        const r = await api.rigPicture(null, at, { file: e.fill });
+        let f: Pixels | null = null;
+        if (r.ok) {
+          const fu = URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type: "image/png" }));
+          try {
+            f = await pixelsOf(fu);
+          } catch {
+            f = null;
+          } finally {
+            URL.revokeObjectURL(fu);
+          }
+        }
+        fills[bone] = f;
+      }
+      if (!stale) cutNow = cutView(m, picture, fills);
+    })().catch(() => {
+      if (!stale) cutNow = null;
+    });
+    return () => {
+      stale = true;
+    };
+  });
   const meshNow = $derived(playing && shownFor && TIER_NAMES.includes(look.tier as TierName) ? previewMesh(shownFor, look.tier as TierName) : null);
   // What moves reads the paintings at every tier: the game draws them from the mesh there (the mesh step)
   const paintedNow = $derived(model ? paintingsDrawn(model) : null);
@@ -946,7 +986,7 @@
       <div class="canvas" use:zoomPan={{ W: model.size[0], H: model.size[1], get: () => view ?? fitView(model!.size[0], model!.size[1]),
                                           set: (v) => (view = v.w >= model!.size[0] ? null : v) }}>
         {#if playing && shown && !shown.errors.length}
-          <RigPreview {view} preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow} mesh={meshNow}
+          <RigPreview {view} preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow} mesh={meshNow} cut={cutNow}
                       ontick={(p) => (phase = p)} {posing} {ghosts} pickable={look.view === "motion"}
                       onpick={(n) => (selected = n)} ondrag={poseDragged} />
         {:else if playing && shown}
@@ -1043,6 +1083,10 @@
           <span class="name" title="Soft fades from the brush's middle; hard keeps full strength almost to its rim, for an edge that bends cleanly">Hardness {hardness}</span>
           <input type="range" min="0" max="100" step="5" bind:value={hardness} aria-label="Brush hardness" />
         </div>
+        {#if selected}
+          <CutPanel {api} {model} bone={selected} {folder} {url} onchange={(m) => setModel(m)} {push}
+                    onentry={(at, b, e) => { if (at === folder && model) setModel(setCutEntry(model, b, e)); }} />
+        {/if}
         <p class="muted">Paint where the bone moves the picture, erase where it shouldn't. Each stroke goes into the
           rig's mesh when you save, which the game bends the picture by at every quality (an older kit draws the
           bone's soft dabs instead). Paint an edge hard to have it bend cleanly. The first stroke turns its reach circle into paint,

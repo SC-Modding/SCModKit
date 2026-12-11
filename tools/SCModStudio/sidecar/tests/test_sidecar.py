@@ -355,6 +355,28 @@ class Sidecar(unittest.TestCase):
         self.assertTrue(names)
         self.assertEqual([n for n in names if n.lower().endswith(".zip")], [])
 
+    def test_zip_has_fills_only_packed(self):
+        # stage 2: a rig's fill pictures (made from the game's art) never go loose in the zip: the core packs them in
+        # <mod id>_fills.rpa first, which goes in; Export the hole's working files go nowhere
+        folder, m = self.new_mod()
+        rig = os.path.join(folder, "rigs", "hero")
+        os.makedirs(os.path.join(rig, "fill"))
+        for n in ("skin.json", "skeleton.json"):
+            with open(os.path.join(rig, n), "w") as f:
+                f.write("{}")
+        for n in ("bone3.png", "bone3_hole.png", "bone3_start.png"):
+            with open(os.path.join(rig, "fill", n), "wb") as f:
+                f.write(b"art")
+        with open(os.path.join(folder, "SelfForms_fills.rpa"), "wb") as f:
+            f.write(b"RPA-3.0 the fills")
+        path = self.s.call("mod.zip", folder=folder, out=os.path.join(self.tmp, "zips"))["result"]["path"]
+        import zipfile
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+        self.assertEqual([n for n in names if "/fill/" in n], [])
+        self.assertIn("SelfForms/SelfForms_fills.rpa", names)
+        self.assertIn("SelfForms/rigs/hero/skin.json", names)
+
     def test_convert_preview_and_run(self):
         old = os.path.join(self.tmp, "SelfOld")
         os.makedirs(old)
@@ -569,6 +591,14 @@ class Rigs(unittest.TestCase):
         import kitrig_fixture
         with open(kitrig_fixture.OUT, encoding="utf-8") as f:
             self.assertEqual(json.loads(json.dumps(kitrig_fixture.fixture())), json.load(f))
+
+    def test_cuts_fixture_current(self):
+        # stage 2: the window's cut maths (ui/src/lib/cuts.ts) matches the kit's byte for byte: a change in the kit not
+        # exported again fails here (python -I tools/SCModStudio/sidecar/cuts_fixture.py)
+        sys.path.insert(0, SIDECAR)
+        import cuts_fixture
+        with open(cuts_fixture.OUT, encoding="utf-8") as f:
+            self.assertEqual(json.loads(json.dumps(cuts_fixture.fixture())), json.load(f))
 
     def test_rig_models_fixture_is_current(self):
         # 1.3: the Rigs page's checks (ui/src/lib/rigcheck.ts) are tested on real rigs: SC Motion's and a newcomer's

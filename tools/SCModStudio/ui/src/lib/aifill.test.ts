@@ -1,0 +1,107 @@
+// AI fill (stage 2): what the window sends ComfyUI (the picture around the hole over white, the hole pre-filled, scaled
+// 1.25 times to a multiple of 8; the mask grown and softened) and how its picture comes back into the hole.
+import { describe, expect, it } from "vitest";
+
+import { aiInputs, aiPlace } from "./aifill";
+import type { Box } from "./cuts";
+
+const W = 64, H = 64;
+const box: Box = [20, 20, 40, 44];
+const [bw, bh] = [box[2] - box[0], box[3] - box[1]];
+const picture = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).map((_, i) => (i % 4 === 3 ? (i >> 2) % 2 ? 255 : 0 : 90)) };
+// the hole: the box's middle (x 24-35, y 24-39); the start: the built-in fill, solid on the left half, see-through right
+const hole = new Uint8ClampedArray(bw * bh * 4);
+const start = new Uint8ClampedArray(bw * bh * 4);
+for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+  const i = (y * bw + x) * 4, inside = x >= 4 && x < 16 && y >= 4 && y < 20;
+  hole.set([255, 255, 255, inside ? 255 : 0], i);
+  start.set(inside ? (x < 10 ? [200, 100, 50, 255] : [0, 0, 0, 0]) : [0, 0, 0, 0], i);
+}
+
+describe("aiInputs", () => {
+  it("scales the crop to a multiple of 8", () => {
+    const { crop, mask, place } = aiInputs(picture, box, start, hole);
+    // the crop: the box grown by half its larger side (12), clipped: x 8-52, y 8-56 (44 x 48), times 1.25
+    expect([place.x, place.y, place.w, place.h]).toEqual([8, 8, 44, 48]);
+    expect([crop.width, crop.height]).toEqual([56, 64]);
+    expect([place.sw, place.sh]).toEqual([56, 64]);
+    expect([mask.width, mask.height]).toEqual([56, 64]);
+    for (let i = 3; i < crop.data.length; i += 4) expect(crop.data[i]).toBe(255);      // opaque, over white
+  });
+
+  it("puts the picture over white and pre-fills the hole", () => {
+    const { crop, place } = aiInputs({ ...picture, data: new Uint8ClampedArray(W * H * 4) }, box, start, hole);
+    // a see-through picture over white: white far from the hole
+    const corner = 0;
+    expect([...crop.data.subarray(corner, corner + 3)]).toEqual([255, 255, 255]);
+    // the hole's solid half shows the built-in fill's colour at the crop's middle-left of the hole (scaled)
+    const sx = Math.round((26 - place.x) * place.sw / place.w), sy = Math.round((30 - place.y) * place.sh / place.h);
+    const j = (sy * place.sw + sx) * 4;
+    expect(Math.abs(crop.data[j] - 200)).toBeLessThan(30);
+  });
+
+  it("grows and softens the mask: white in the hole, fading out past its edge", () => {
+    const { mask, place } = aiInputs(picture, box, start, hole);
+    const at = (x: number, y: number) => mask.data[(Math.round((y - place.y) * place.sh / place.h) * place.sw + Math.round((x - place.x) * place.sw / place.w)) * 4];
+    expect(at(30, 32)).toBeGreaterThan(240);            // the hole's middle
+    expect(at(22, 32)).toBeGreaterThan(80);             // 2 px out: grown
+    expect(at(9, 9)).toBeLessThan(10);                  // far out
+  });
+});
+
+describe("aiPlace", () => {
+  it("keeps see-through where the built-in fill is see-through and only fills the hole", () => {
+    const { place } = aiInputs(picture, box, start, hole);
+    const result = { width: place.sw, height: place.sh, data: new Uint8ClampedArray(place.sw * place.sh * 4).fill(150) };
+    const out = aiPlace(result, place, start, hole);
+    expect(out.length).toBe(bw * bh * 4);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      const i = (y * bw + x) * 4;
+      if (!hole[i + 3] || !start[i + 3]) expect([...out.subarray(i, i + 4)]).toEqual([0, 0, 0, 0]);
+      else expect([...out.subarray(i, i + 4)]).toEqual([150, 150, 150, 255]);
+    }
+  });
+
+  it("un-keys colour from white", () => {
+    const half = new Uint8ClampedArray(start);
+    half.set([200, 100, 50, 128], (6 * bw + 6) * 4);
+    const { place } = aiInputs(picture, box, half, hole);
+    const result = { width: place.sw, height: place.sh, data: new Uint8ClampedArray(place.sw * place.sh * 4).fill(191) };
+    const out = aiPlace(result, place, half, hole);
+    const i = (6 * bw + 6) * 4;
+    // a = 128, ai = 191: c = (191 - 255 * (1 - 128 / 255)) / (128 / 255) = 127.5 -> 128
+    expect([...out.subarray(i, i + 4)]).toEqual([128, 128, 128, 128]);
+  });
+});
+
+describe("aiFillJob (the final review: a fill keeps the bone and rig it started on)", () => {
+  it("writes for the bone and folder it started with, though the panel moved on while ComfyUI drew", async () => {
+    const { aiFillJob } = await import("./aifill");
+    const now = { bone: "bone3", folder: "C:/rigs/a" };
+    let answer!: (v: unknown) => void;
+    const writes: unknown[] = [];
+    const W = 64, H = 64;
+    const paint = new Uint8Array(16 * 16);
+    for (let y = 5; y < 10; y++) for (let x = 5; x < 10; x++) paint[y * 16 + x] = 255;
+    const { toBase64 } = await import("./paint");
+    const model = { size: [W, H], bones: [], skin: [{ bone: "root", x: 0, y: 0, r: 1, s: null }, { bone: "bone3", x: 30, y: 30, r: 5, s: null }],
+                    root_floor: null, pin: {}, locked: null, paint: { bone3: toBase64(paint) } } as never;
+    const job = aiFillJob(
+      { get bone() { return now.bone; }, get folder() { return now.folder; }, get model() { return model; }, get url() { return "u"; },
+        address: "http://x", checkpoint: "c", words: "", seed: 5 },
+      {
+        pixelsOf: async () => ({ width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(255) }),
+        pngB64: async () => "AAAA",
+        pixelsOfBytes: async () => ({ width: 8, height: 8, data: new Uint8ClampedArray(8 * 8 * 4).fill(100) }),
+        rigAiFill: () => new Promise((r) => (answer = r)) as never,
+        rigFillWrite: async (...a: unknown[]) => { writes.push(a); return { ok: true, value: null } as never; },
+      });
+    await new Promise((r) => setTimeout(r, 0));
+    now.bone = "bone9";                                 // another bone picked, another rig opened, meanwhile
+    now.folder = "C:/rigs/b";
+    answer({ ok: true, value: { png_b64: "AAAA", seed: 5 } });
+    const out = await job;
+    expect(out).toMatchObject({ ok: true, folder: "C:/rigs/a", bone: "bone3", entry: { fill: "fill/bone3.png" } });
+    expect((writes[0] as unknown[]).slice(0, 2)).toEqual(["C:/rigs/a", "bone3.png"]);
+  });
+});

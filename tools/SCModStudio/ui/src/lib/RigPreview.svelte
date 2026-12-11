@@ -13,10 +13,13 @@
   import { mapAttributes, type Maps } from "./maps";
   import { meshAttributes, meshBuffers, type TierMesh } from "./mesh";
   import { isDrag } from "./posing";
+  import type { CutView } from "./cutview";
 
   let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick, posing = null, ghosts = [], pickable = false,
-        onpick, ondrag, maps = null, view = null, mesh = null }: {
+        onpick, ondrag, maps = null, view = null, mesh = null, cut = null }: {
     preview: PreviewData;
+    /** stage 2: the cut picture's base and parts (cutview.ts), drawn in passes as the game draws them; null: uncut */
+    cut?: CutView | null;
     /** the zoomed view of the picture (1.3.1), null for all of it */
     view?: View | null;
     /** the mesh step: the tier's mesh (built from the model's paintings), drawn instead of the grid; null for none */
@@ -107,6 +110,12 @@
   // painted bones drawn by their values: on the tier's mesh at every tier (the mesh step), else on the grid at High and up
   const mappedNames = $derived(mesh || knobs?.paint_maps ? (preview.mapped?.[tier] ?? []) : []);
   const mapped = $derived(mappedNames.map((n) => drawn.indexOf(n)).filter((i) => i >= 0));
+  // stage 2: the base of a cut picture draws the skin without the cut bones (the kit's shader for it from the preview);
+  // drawn cut only when the preview's bones left out are the cut's
+  const cutOn = $derived(!!cut && !!preview.cut && cut.leaveOut.join() === preview.cut.leave_out.join());
+  const baseDrawn = $derived(cutOn ? (preview.cut!.drawn[tier] ?? []) : []);
+  const baseMappedNames = $derived(cutOn && (mesh || knobs?.paint_maps) ? (preview.cut!.mapped[tier] ?? []) : []);
+  const baseMapped = $derived(baseMappedNames.map((n) => baseDrawn.indexOf(n)).filter((i) => i >= 0));
 
   onMount(() => {
     // a later failure (the graphics card lost the context) is said on the canvas, and the frozen bones go
@@ -142,15 +151,41 @@
       message = `The kit gave no shader for ${drawn.length} bones.`;
       return;
     }
+    drawer.usePass("main");
     drawer.setShader(sh);
-    if (mesh) {
-      drawer.setMesh(meshBuffers(mesh, W, H));
-      drawer.setMaps(mappedNames.length ? meshAttributes(mesh, mappedNames) : null);
-    } else {
-      drawer.setGrid(W, H, knobs.grid[0], knobs.grid[1]);
-      drawer.setMaps(mappedNames.length && maps ? mapAttributes(maps, `${knobs.grid[0]}x${knobs.grid[1]}`, mappedNames) : null);
+    const valuesOf = (names: string[]) => (mesh ? (names.length ? meshAttributes(mesh, names) : null)
+      : (names.length && maps ? mapAttributes(maps, `${knobs.grid[0]}x${knobs.grid[1]}`, names) : null));
+    if (mesh) drawer.setMesh(meshBuffers(mesh, W, H));
+    else drawer.setGrid(W, H, knobs.grid[0], knobs.grid[1]);
+    drawer.setMaps(valuesOf(mappedNames));
+    let said = "";
+    if (cutOn) {
+      const baseSh = preview.shaders?.[preview.cut!.layouts[tier]];
+      if (!baseSh) said = `The kit gave no shader for the cut picture's ${baseDrawn.length} bones.`;
+      drawer.usePass("base");
+      if (baseSh) drawer.setShader(baseSh);
+      drawer.setMaps(valuesOf(baseMappedNames));
+      for (const p of cut!.parts) {
+        drawer.usePass(`part:${p.bone}`);
+        drawer.setShader(sh);
+        drawer.setMaps(valuesOf(mappedNames));
+      }
+      drawer.usePass("main");
     }
-    message = drawer.error;
+    message = drawer.error || said;
+  });
+
+  // stage 2: the cut picture's base and parts, each its own pass's picture
+  $effect(() => {
+    const d = drawer, c = cutOn ? cut : null;
+    if (!d || !c) return;
+    d.usePass("base");
+    d.setPicture(new ImageData(c.base.data as Uint8ClampedArray<ArrayBuffer>, c.base.width, c.base.height), W, H);
+    for (const p of c.parts) {
+      d.usePass(`part:${p.bone}`);
+      d.setPicture(new ImageData(p.picture.data as Uint8ClampedArray<ArrayBuffer>, p.picture.width, p.picture.height), W, H);
+    }
+    d.usePass("main");
   });
 
   // the picture, stretched over the rig's size as the kit does; a plain grid without one
@@ -185,16 +220,27 @@
     const t = phase * length;
     const fit = viewTransform(view ?? { x: 0, y: 0, w: W, h: H }, canvas.width, canvas.height);
     let pose;
+    // the picture in this pose: as one layer, or (stage 2) a cut picture's base, then its parts over it
+    const drawPicture = (d: SkinDrawer, r: KitRig, at: ReturnType<KitRig["pose"]>) => {
+      if (!cutOn) return d.draw(skinUniforms(r, drawn, at, mapped), fit);
+      d.usePass("base");
+      d.draw(skinUniforms(r, baseDrawn, at, baseMapped), fit);
+      for (const p of cut!.parts) {
+        d.usePass(`part:${p.bone}`);
+        d.draw(skinUniforms(r, drawn, at, mapped), fit, { clear: false });
+      }
+      d.usePass("main");
+    };
     if (posing) {
       // posing: the rig as drawn with the part where the drag has it, then its two sides faint over it (the rest of
       // the rig lines up with itself, so only the part shows doubled; under an opaque picture they'd never show)
       const r = rig, p = posing;
       pose = r.posed(p.bone, p.turn, p.dx, p.dy);
-      drawer.draw(skinUniforms(r, drawn, pose, mapped), fit);
+      drawPicture(drawer, r, pose);
       for (const g of ghosts) drawer.draw(skinUniforms(r, drawn, r.posed(p.bone, g.turn, g.dx, g.dy), mapped), fit, { clear: false, alpha: 0.3 });
     } else {
       pose = rig.pose(t, anim, amount, knobs.samples, knobs.smooth_keys, knobs.springs);
-      drawer.draw(skinUniforms(rig, drawn, pose, mapped), fit);
+      drawPicture(drawer, rig, pose);
     }
     if (drawer.error) message = drawer.error;
     pivots = showBones || pickable ? rig.bones.map((name) => {

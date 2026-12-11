@@ -157,6 +157,22 @@ The tools, over the canvas, as icons too (since 0.10.0):
   cleared the brush's very middle). Each stroke is one undo step. Saving builds the rig's mesh from the paintings (after 0.10.0), and the game draws a
   painting from it as painted at every quality; a kit from before the mesh draws it from `maps.json` at **High**,
   **Ultra** and **Extreme** and by soft circles made from it at **Light** and **Medium**.
+- **Cut it out** (in Paint, for the chosen painted bone; after 0.10.0): the bone's part is cut out of the picture and
+  moves as a piece of its own, its edge where it was painted (paint it hard for a clean cut), over what was behind it,
+  which is filled. Her side no longer stretches after a sleeve that swings away. What fills the hole:
+  - **Built-in** (the start): the game makes it from the pixels around the hole when the rig loads, in memory, never
+    written: see-through where the background was, the art beside the hole carried in.
+  - **A picture of your own**: **Export the hole...** writes `fill/<bone>_hole.png` (the hole's shape) and
+    `fill/<bone>_start.png` (the hole's box as the game fills it); paint over the start picture in any program, save
+    it, and **Use a picture...** takes it as `fill/<bone>.png` when it is the box's size.
+  - **AI fill**: your own ComfyUI draws it (start it first; its address, `http://127.0.0.1:8188` at first, a
+    checkpoint it has (**List**), and a few words of what's behind). **Make it**, **Again** for another, **Stop**. It
+    works on while you do; the Studio never downloads a model. ComfyUI keeps the last picture sent in its `input`
+    folder (`scmk_fill_crop.png`, written over each time); what it draws goes to its temp folder, which it clears as
+    it starts.
+  Preview and Motion draw the cut as the game does. A fill picture is made from the game's art, so it never goes out
+  loose: **Make the zip** packs every rig's fills into `<mod id>_fills.rpa`. A kit from 1.3.1 or before plays the rig
+  uncut.
 - **Mesh** (the grid icon, after 0.10.0): the points the game bends the picture by, at the quality tier chosen in
   Preview, drawn over it, with how many ("High: 3,120 points of 3,600"). With a bone painted, **Save the rig** builds
   a mesh a tier: the tier's grid, its squares split small along every painted edge, so the edge bends where you

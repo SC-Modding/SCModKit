@@ -17,6 +17,7 @@ import types as _scmk_rig_types
 import functools as _scmk_rig_functools
 import time as _scmk_rig_time
 import builtins as _scmk_rig_builtins
+import weakref as _scmk_rig_weakref
 
 SCMK_TIERS = ("light", "medium", "high", "ultra", "extreme")
 
@@ -158,6 +159,200 @@ def _scmk_rig_smooth(width, d):
     return t * t * (3.0 - 2.0 * t)
 
 
+def _scmk_rig_cut_rows(paint, pw, ph, box):
+    # the painting's rows sampled across the box's columns: for each picture x, the two painting columns it reads
+    # and how much of the second (bilinear at the pixel's centre, u = (x + 0.5) / 4 - 0.5, clamped at the edge)
+    cols = []
+    for x in range(box[0], box[2]):
+        u = (x + 0.5) / 4.0 - 0.5
+        i = int(_scmk_rig_math.floor(u))
+        f = u - i
+        cols.append((min(max(i, 0), pw - 1), min(max(i + 1, 0), pw - 1), 1.0 - f, f))
+    return cols
+
+
+def _scmk_rig_cut_alpha(paint, pw, ph, box):
+    # the cut's alpha over box, one byte a pixel: the painting sampled bilinearly at each pixel's centre, rounded
+    # (every weight is a multiple of 1/8, so the sums are exact and the rounding the same everywhere)
+    cols = _scmk_rig_cut_rows(paint, pw, ph, box)
+    across = {}
+
+    def row(j):
+        r = across.get(j)
+        if r is None:
+            p = paint[j * pw:(j + 1) * pw]
+            r = across[j] = [wa * p[a] + wb * p[b] for a, b, wa, wb in cols]
+        return r
+    out = bytearray()
+    for y in range(box[1], box[3]):
+        v = (y + 0.5) / 4.0 - 0.5
+        j = int(_scmk_rig_math.floor(v))
+        f = v - j
+        r0, r1 = row(min(max(j, 0), ph - 1)), row(min(max(j + 1, 0), ph - 1))
+        g = 1.0 - f
+        out += bytes(int(g * a + f * b + 0.5) for a, b in zip(r0, r1))
+    return out
+
+
+def _scmk_rig_cut_box(paint, pw, ph, w, h, margin=0):
+    # the smallest box holding every pixel whose cut alpha is above 0, grown by margin, clipped; None if none
+    rows = [j for j in range(ph) if paint[j * pw:(j + 1) * pw].strip(b"\x00")]
+    if not rows:
+        return None
+    lo, hi = pw, -1
+    for j in rows:
+        r = paint[j * pw:(j + 1) * pw]
+        lo = min(lo, pw - len(r.lstrip(b"\x00")))
+        hi = max(hi, len(r.rstrip(b"\x00")) - 1)
+    # a pixel reads the painting columns floor(u) and floor(u) + 1: these reach every one that can show
+    near = (max(4 * lo - 4, 0), max(4 * rows[0] - 4, 0), min(4 * hi + 8, w), min(4 * rows[-1] + 8, h))
+    a = _scmk_rig_cut_alpha(paint, pw, ph, near)
+    bw = near[2] - near[0]
+    ys = [y for y in range(near[3] - near[1]) if a[y * bw:(y + 1) * bw].strip(b"\x00")]
+    if not ys:
+        return None
+    x0, x1 = bw, 0
+    for y in ys:
+        r = a[y * bw:(y + 1) * bw]
+        x0 = min(x0, bw - len(r.lstrip(b"\x00")))
+        x1 = max(x1, len(r.rstrip(b"\x00")))
+    return (max(near[0] + x0 - margin, 0), max(near[1] + ys[0] - margin, 0),
+            min(near[0] + x1 + margin, w), min(near[1] + ys[-1] + 1 + margin, h))
+
+
+def _scmk_rig_pull(c, w, h):
+    # one level coarser: each cell the sum of its up to four children (whole numbers: exact in any order)
+    w2, h2 = (w + 1) // 2, (h + 1) // 2
+    out = []
+    for y in range(h2):
+        r0 = c[2 * y * w:(2 * y + 1) * w]
+        r1 = c[(2 * y + 1) * w:(2 * y + 2) * w] if 2 * y + 1 < h else [0] * w
+        if w % 2:
+            r0, r1 = r0 + [0], r1 + [0]
+        out += [a + b + d + e for a, b, d, e in zip(r0[0::2], r0[1::2], r1[0::2], r1[1::2])]
+    return out
+
+
+def _scmk_rig_up(F, w2, h2, w, h):
+    # a coarser level spread to w x h, bilinear: each pixel 3/4 of its parent and 1/4 of the next one over, across
+    # then down (wa * Fa + wb * Fb, Fa the lower index)
+    def pairs(n, n2):
+        out = []
+        for x in range(n):
+            i = x >> 1
+            if x % 2:
+                out.append((i, min(i + 1, n2 - 1), 0.75, 0.25))
+            else:
+                out.append((max(i - 1, 0), i, 0.25, 0.75))
+        return out
+    across, down = pairs(w, w2), pairs(h, h2)
+    rows = {}
+
+    def row(j):
+        r = rows.get(j)
+        if r is None:
+            p = F[j * w2:(j + 1) * w2]
+            r = rows[j] = [wa * p[a] + wb * p[b] for a, b, wa, wb in across]
+        return r
+    out = []
+    for a, b, wa, wb in down:
+        out += [wa * p + wb * q for p, q in zip(row(a), row(b))]
+    return out
+
+
+def _scmk_rig_settle(fa):
+    # a filled pixel's alpha (0 to 255) settled toward see-through or solid: smoothstep from 35% to 65%
+    t = min(max((fa / 255.0 - 0.35) / 0.3, 0.0), 1.0)
+    return int(t * t * (3.0 - 2.0 * t) * 255.0 + 0.5)
+
+
+def _scmk_rig_fill(rgba, bw, bh, hole):
+    # the hole filled from its edge, push-pull: the known pixels (hole 0) averaged down to coarser levels, colour
+    # premultiplied by alpha (see-through stays see-through, no dark fringe), then each finer level's empty cells
+    # taken from the coarser level spread back up; the known pixels come back as they were
+    known = [0 if h else 1 for h in hole]
+    A = [a * k for a, k in zip(rgba[3::4], known)]
+    chans = [[c * a for c, a in zip(rgba[i::4], A)] for i in range(3)] + [A, known]
+    levels = [(bw, bh, chans)]
+    w, h = bw, bh
+    while w > 1 or h > 1:
+        chans = [_scmk_rig_pull(c, w, h) for c in chans]
+        w, h = (w + 1) // 2, (h + 1) // 2
+        levels.append((w, h, chans))
+    F = None
+    for w, h, chans in reversed(levels):
+        K = chans[4]
+        if F is None:
+            F = [[(p / float(k)) if k else 0.0 for p, k in zip(c, K)] for c in chans[:4]]
+        else:
+            F = [[(p / float(k)) if k else u for p, k, u in zip(c, K, _scmk_rig_up(f, pw2, ph2, w, h))]
+                 for c, f in zip(chans[:4], F)]
+        pw2, ph2 = w, h
+    Fr, Fg, Fb, Fa = F
+    out = bytearray(rgba)
+    # the alpha settles to see-through or solid (a soft step from 35% to 65% of the spread alpha): where the hole
+    # meets both art and background, a clear edge between them, never a half-clear haze across the hole
+    a_out = [_scmk_rig_settle(fa) if h else a for fa, h, a in zip(Fa, hole, rgba[3::4])]
+    out[3::4] = bytes(a_out)
+    for i, Fc in enumerate((Fr, Fg, Fb)):
+        out[i::4] = bytes((min(255, int(fc / fa + 0.5)) if ao else 0) if h else c
+                          for fc, fa, ao, h, c in zip(Fc, Fa, a_out, hole, rgba[i::4]))
+    return out
+
+
+def _scmk_rig_cut_pictures(rgba, w, h, cuts):
+    # the picture cut: (base, [(bone, part, box)]). base: the picture with every cut's hole (its alpha above 0)
+    # replaced by its fill (a prepared one where given, (rgba, fw, fh, fx, fy), else the built-in fill over the box
+    # grown by 16 px, every cut's hole there unknown); each part: the picture seen through its cut's alpha,
+    # see-through outside its box. cuts: [(bone, paint, pw, ph, fill or None)], in skin order.
+    made = []
+    for bone, paint, pw, ph, fill in cuts:
+        box = _scmk_rig_cut_box(paint, pw, ph, w, h)
+        if box is not None:
+            made.append((bone, paint, pw, ph, fill, box))
+    base, parts = bytearray(rgba), []
+    for bone, paint, pw, ph, fill, box in made:
+        bw = box[2] - box[0]
+        alpha = _scmk_rig_cut_alpha(paint, pw, ph, box)
+        part = bytearray(w * h * 4)
+        for y in range(box[1], box[3]):
+            i0, i1 = (y * w + box[0]) * 4, (y * w + box[2]) * 4
+            cut = alpha[(y - box[1]) * bw:(y - box[1] + 1) * bw]
+            part[i0:i1] = rgba[i0:i1]
+            part[i0 + 3:i1:4] = bytes(int(a * c / 255.0 + 0.5) for a, c in zip(rgba[i0 + 3:i1:4], cut))
+        parts.append((bone, part, box))
+        # the built-in fill over the box grown by 16 px, the union of the cuts' holes there unknown
+        g = (max(box[0] - 16, 0), max(box[1] - 16, 0), min(box[2] + 16, w), min(box[3] + 16, h))
+        gw, gh = g[2] - g[0], g[3] - g[1]
+        hole = bytearray(gw * gh)
+        for other in made:
+            ob = other[5]
+            if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
+                oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
+                hole = bytearray(1 if p or q else 0 for p, q in zip(hole, oa))
+        region = bytearray()
+        for y in range(g[1], g[3]):
+            region += rgba[(y * w + g[0]) * 4:(y * w + g[2]) * 4]
+        filled = _scmk_rig_fill(region, gw, gh, hole)
+        if fill is not None:
+            frgba, fw, fh, fx, fy = fill
+        for y in range(box[1], box[3]):
+            cut = alpha[(y - box[1]) * bw:(y - box[1] + 1) * bw]
+            if not cut.strip(b"\x00"):
+                continue
+            for x in range(box[0], box[2]):
+                if not cut[x - box[0]]:
+                    continue
+                i = (y * w + x) * 4
+                if fill is not None and fx <= x < fx + fw and fy <= y < fy + fh:
+                    j = ((y - fy) * fw + (x - fx)) * 4
+                    base[i:i + 4] = frgba[j:j + 4]
+                else:
+                    j = ((y - g[1]) * gw + (x - g[0])) * 4
+                    base[i:i + 4] = filled[j:j + 4]
+    return base, parts
+
+
 def _scmk_rig_shader_name(layout, mapped=()):
     # the skin shader's name for n bones (an int) or a dab layout (each bone's dabs), and the bones drawn by their
     # painting (1.3): as before when no dabs and none mapped
@@ -189,6 +384,8 @@ class SCMKRig(object):
     maps, maps_file, maps_path = {}, None, None    # (1.3) for a rig restored from a save made before maps
 
     meshes, mesh_file, mesh_path = {}, None, None  # (the mesh step) for one from a save made before meshes
+
+    cuts_spec, cut_bones, cut_name, cut_paths, cut_where = None, (), None, {}, None
 
     def __init__(self, skeleton, skin):
         if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -307,6 +504,10 @@ class SCMKRig(object):
         mesh_file = skin.get("mesh")
         self.mesh_file = mesh_file if isinstance(mesh_file, str) and mesh_file else None
         self.meshes = {}
+        # stage 2: "cuts", the painted parts cut out of one picture (checked by the loader: a wrong one leaves the
+        # rig uncut; an older kit ignores the key)
+        self.cuts_spec = skin.get("cuts")
+        self.cut_bones, self.cut_name, self.cut_paths, self.cut_where = (), None, {}, None
         self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
         if self.floor <= 0:
             raise ValueError("root_floor is not above 0")
@@ -717,9 +918,13 @@ class SCMKRig(object):
         c, d = values[(j + 1) * cols + i], values[(j + 1) * cols + i + 1]
         return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 255.0 * 20.0
 
-    def at(self, pose, x, y):
+    def at(self, pose, x, y, leave_out=()):
+        # where (x, y) of the picture goes in this pose, as the skin shader moves it; leave_out (stage 2): bones
+        # left out of the skin, as a cut picture's base is drawn
         ax = ay = tot = 0.0
         skin = self.drawn_skin()
+        if leave_out:
+            skin = tuple(b for b in skin if b[0] not in leave_out)
         row = _scmk_motion_knobs_now()
         grid = row["grid"]
         tier = _scmk_rig_tier_of(row)

@@ -33,7 +33,7 @@ try {
         --add-data "$repo\tools\scmk_convert.py${sep}tools" `
         --collect-all ctranslate2 --collect-all sentencepiece `
         --paths "$repo\tools\SCRig" --hidden-import scrig_core.rigfile --hidden-import scrig_core.kitmath `
-        --hidden-import scmk_rig_project --hidden-import scmk_rig_motion --hidden-import scrig_core.gen `
+        --hidden-import scmk_rig_project --hidden-import scmk_rig_motion --hidden-import scmk_ai_fill --hidden-import scrig_core.gen `
         --add-data "$repo\template${sep}template" `
         --distpath "$here\dist" --workpath "$here\build" --specpath "$here\build" `
         "$here\scmk_sidecar.py"

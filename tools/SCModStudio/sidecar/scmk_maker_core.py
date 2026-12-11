@@ -405,7 +405,10 @@ def release_zip(mod_folder, out_dir):
     path = os.path.join(out_dir, "{}-{}.zip".format(m.id, m.info.get("version", "0")))
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         for r, ds, fs in os.walk(m.folder):
-            ds[:] = sorted(d for d in ds if d not in (".git", "__pycache__", "mod_logs"))
+            # (rigs stage 2) a rig's fill pictures are made from the game's art: they go only packed, in the
+            # <mod id>_fills.rpa SC Mod Studio's core writes first, never loose
+            rig = os.path.isfile(os.path.join(r, "skin.json")) and os.path.isfile(os.path.join(r, "skeleton.json"))
+            ds[:] = sorted(d for d in ds if d not in (".git", "__pycache__", "mod_logs") and not (rig and d == "fill"))
             for f in sorted(fs):
                 if f.endswith(".rpyc"):
                     continue

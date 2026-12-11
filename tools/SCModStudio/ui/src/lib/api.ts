@@ -165,6 +165,18 @@ export function makeApi(invoke: Invoke, push: Push) {
     rigPaintWrite: (folder: string, bone: string, w: number, h: number, alpha: string) =>
       attempt<null>("rig_paint_write", { folder, bone, w, h, alpha }),
     rigPaintRemove: (folder: string, bone: string) => attempt<null>("rig_paint_remove", { folder, bone }),
+    // stage 2: a cut part's fill (fill/<name>, from RGBA pixels, base64), and a picture of the person's own used as one
+    // (refused unless it's the hole's box's size); the preview reads a fill as any rig file (rigPicture)
+    rigFillWrite: (folder: string, name: string, w: number, h: number, rgba: string) =>
+      attempt<null>("rig_fill_write", { folder, name, w, h, rgba }),
+    rigFillUse: (folder: string, bone: string, from: string, bx: [number, number, number, number]) =>
+      attempt<null>("rig_fill_use", { folder, bone, from, bx }),
+    // AI fill through the person's own ComfyUI: its checkpoints, a fill (PNGs in base64; progress on "studio://ai"),
+    // and a stop
+    rigAiModels: (address: string) => attempt<{ checkpoints: string[] }>("rig_ai_models", { address }),
+    rigAiFill: (address: string, checkpoint: string, words: string, seed: number, crop: string, mask: string) =>
+      attempt<{ png_b64: string; seed: number }>("rig_ai_fill", { address, checkpoint, words, seed, crop, mask }),
+    rigAiStop: () => attempt<null>("rig_ai_stop", {}),
     rigMapsWrite: (folder: string, text: string) => attempt<null>("rig_maps_write", { folder, text }),
     rigMapsRemove: (folder: string) => attempt<null>("rig_maps_remove", { folder }),
     rigMeshWrite: (folder: string, text: string) => attempt<null>("rig_mesh_write", { folder, text }),

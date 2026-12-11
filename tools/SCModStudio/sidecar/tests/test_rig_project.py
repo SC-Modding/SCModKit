@@ -995,3 +995,85 @@ class Maps(Rigs):
         maps = self.rp._placeholder_maps(["pelvis"])
         self.assertEqual(len(maps["129x73"]["pelvis"]), 129 * 73)
         self.assertEqual(sorted(maps), ["129x73", "65x37", "97x55"])
+
+
+class Cuts(Rigs):
+    """Stage 2: skin.json's "cuts" (painted parts cut out of the rig's picture) through the model and back."""
+    SLEEVE = os.path.join(SIDECAR, "tests", "data", "testing_rig_sleeve")
+
+    def sleeve(self):
+        dst = os.path.join(self.tmp, "sleeve")
+        shutil.copytree(self.SLEEVE, dst)
+        return dst
+
+    def skin(self, folder):
+        with open(os.path.join(folder, "skin.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def save(self, folder, cuts, picture=None):
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        if cuts is None:
+            model.pop("cuts", None)
+        else:
+            model["cuts"] = cuts
+        return self.rp.save_rig(folder, model, picture)
+
+    def test_cuts_round_trip(self):
+        folder = self.sleeve()
+        self.save(folder, {"bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}})
+        skin = self.skin(folder)
+        self.assertEqual(skin["cuts"], {"picture": "images/scenes/rite/hero_0.png",
+                                        "bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}})
+        keys = list(skin)
+        self.assertEqual(keys.index("cuts"), keys.index("mesh" if "mesh" in skin else "maps") + 1)
+        self.assertEqual(self.rp.open_rig(folder)["model"]["cuts"],
+                         {"bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}})
+        before = raw(folder, "skin.json")
+        self.save(folder, self.rp.open_rig(folder)["model"]["cuts"])       # unchanged: the file as it was
+        self.assertEqual(raw(folder, "skin.json"), before)
+
+    def test_cuts_picture_is_the_rigs_own(self):
+        folder = self.sleeve()
+        self.save(folder, {"bones": {"bone3": {}}})
+        self.assertEqual(self.skin(folder)["cuts"]["picture"], "images/scenes/rite/hero_0.png")
+        self.save(folder, {"bones": {"bone3": {}}}, picture={"file": "pic.png"})
+        self.assertEqual(self.skin(folder)["cuts"]["picture"], "pic.png")
+
+    def test_cuts_that_cant_be_go(self):
+        # a bone without a circle, the first bone: not written; none left: no "cuts" key; the fill files untouched
+        folder = self.sleeve()
+        os.makedirs(os.path.join(folder, "fill"))
+        with open(os.path.join(folder, "fill", "bone3.png"), "wb") as f:
+            f.write(b"png")
+        self.save(folder, {"bones": {"bone3": {}, "root": {}, "nope": {}}})
+        self.assertEqual(list(self.skin(folder)["cuts"]["bones"]), ["bone3"])
+        self.save(folder, {"bones": {}})
+        self.assertNotIn("cuts", self.skin(folder))
+        self.save(folder, {"bones": {"bone3": {}}})
+        self.save(folder, None)
+        self.assertNotIn("cuts", self.skin(folder))
+        self.assertTrue(os.path.isfile(os.path.join(folder, "fill", "bone3.png")))
+
+    def test_cut_entry_shapes(self):
+        folder = self.sleeve()
+        for bad in ({"bones": {"bone3": {"fill": "fill/bone3.png"}}}, {"bones": {"bone3": {"at": [1, 2]}}},
+                    {"bones": {"bone3": {"fill": "", "at": [1, 2]}}}, {"bones": {"bone3": []}}, {"bones": []}, []):
+            with self.subTest(bad):
+                with self.assertRaises(ValueError):
+                    self.save(folder, bad)
+
+    def test_preview_gives_the_base_its_shader(self):
+        # the base of a cut picture draws the skin without the cut bones: the preview says which and gives its shaders
+        folder = self.sleeve()
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        model["cuts"] = {"bones": {"bone3": {}}}
+        model["mapped"] = ["bone3"]
+        p = self.rp.preview_rig(folder, model)
+        self.assertEqual(p["cut"]["leave_out"], ["bone3"])
+        for t in p["tiers"]:
+            self.assertEqual(p["cut"]["drawn"][t], [b for b in p["drawn"][t] if b != "bone3"], t)
+            self.assertIn(p["cut"]["layouts"][t], p["shaders"], t)
+            self.assertEqual(p["cut"]["mapped"][t], [], t)
+            self.assertNotEqual(p["cut"]["layouts"][t], p["layouts"][t], t)
+        model["cuts"] = None
+        self.assertIsNone(self.rp.preview_rig(folder, model)["cut"])

@@ -20,6 +20,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");    // Cargo.toml's: one pla
 
 pub struct Studio {
     pub sidecar: Mutex<Sidecar>,
+    /// (stage 2) a second sidecar for the AI fill, a job that waits on ComfyUI: the first stays free meanwhile
+    pub jobs: Mutex<Sidecar>,
+    /// the file whose appearing stops the AI fill running in `jobs`
+    pub ai_stop: PathBuf,
     pub profiles: Mutex<Vec<Profile>>,
     pub project: Mutex<Option<Project>>,
     pub config: PathBuf,
@@ -63,6 +67,8 @@ impl Studio {
     pub fn new(config: PathBuf) -> Self {
         Studio {
             sidecar: Mutex::new(Sidecar::new(sidecar_cmd())),
+            jobs: Mutex::new(Sidecar::new(sidecar_cmd())),
+            ai_stop: std::env::temp_dir().join(format!("scmk_studio_ai_stop_{}", std::process::id())),
             profiles: Mutex::new(profiles::load(&config)),
             project: Mutex::new(None),
             config,
@@ -321,7 +327,8 @@ pub fn mod_try(app: tauri::AppHandle, studio: tauri::State<Studio>, info: Value,
     Ok(out)
 }
 
-/// Make the zip to share: <id>-<version>.zip in `out` (refused while scmk.json has mistakes).
+/// Make the zip to share: <id>-<version>.zip in `out` (refused while scmk.json has mistakes), the rigs' fills packed in
+/// <id>_fills.rpa first.
 #[tauri::command(async)]
 pub fn mod_zip(studio: tauri::State<Studio>, out: PathBuf) -> Result<Value, StudioError> {
     studio.busy.check()?;
@@ -329,6 +336,8 @@ pub fn mod_zip(studio: tauri::State<Studio>, out: PathBuf) -> Result<Value, Stud
     refuse_game(&out, &games)?;
     let slot = studio.project.lock().unwrap();
     let p = slot.as_ref().ok_or_else(|| err("no mod is open"))?;
+    // (stage 2) the rigs' fill pictures packed first, in <mod id>_fills.rpa: the zip takes that, never them loose
+    studio_core::fills::fills_archive(&p.folder, &p.id)?;
     Ok(studio.sidecar.lock().unwrap().call("mod.zip", json!({"folder": p.folder, "out": out}), LONG_IDLE)?)
 }
 
@@ -520,6 +529,53 @@ pub fn rig_paint_remove(studio: tauri::State<Studio>, folder: PathBuf, bone: Str
     studio.busy.check()?;
     let profiles = studio.profiles.lock().unwrap().clone();
     rig::paint_remove(&profiles, &folder, &bone)
+}
+
+/// A cut part's fill (stage 2), the window's pixels, written as fill\<name> (`<bone>.png`, or Export the hole's
+/// `<bone>_hole.png` and `<bone>_start.png`).
+#[tauri::command(async)]
+pub fn rig_fill_write(studio: tauri::State<Studio>, folder: PathBuf, name: String, w: u32, h: u32, rgba: String)
+                      -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::fill_write(&profiles, &folder, &name, w, h, &rgba)
+}
+
+/// A picture of the person's own used as a cut part's fill: copied to fill\<bone>.png when it is the hole's box's size.
+#[tauri::command(async)]
+pub fn rig_fill_use(studio: tauri::State<Studio>, folder: PathBuf, bone: String, from: PathBuf, bx: [u32; 4])
+                    -> Result<(), StudioError> {
+    studio.busy.check()?;
+    let profiles = studio.profiles.lock().unwrap().clone();
+    rig::fill_use(&profiles, &folder, &bone, &from, bx)
+}
+
+/// AI fill (stage 2): the checkpoints the person's own ComfyUI has, at the address they set.
+#[tauri::command(async)]
+pub fn rig_ai_models(studio: tauri::State<Studio>, address: String) -> Result<Value, StudioError> {
+    Ok(studio.sidecar.lock().unwrap().call("rig.ai_models", json!({"address": address}), TIMEOUT)?)
+}
+
+/// AI fill (stage 2): ComfyUI draws the hole (the window's crop and mask, PNGs in base64); its progress goes to the
+/// window as "studio://ai". Runs in the second sidecar, so the rest of the Studio works meanwhile; rig_ai_stop ends it.
+#[tauri::command(async)]
+pub fn rig_ai_fill(app: tauri::AppHandle, studio: tauri::State<Studio>, address: String, checkpoint: String,
+                   words: String, seed: u32, crop: String, mask: String) -> Result<Value, StudioError> {
+    let _ = std::fs::remove_file(&studio.ai_stop);
+    let params = json!({"address": address, "checkpoint": checkpoint, "words": words, "seed": seed,
+                        "crop_png_b64": crop, "mask_png_b64": mask, "cancel_file": studio.ai_stop});
+    let r = studio.jobs.lock().unwrap().call_long("rig.ai_fill", params, LONG_IDLE, &mut |p| {
+        let _ = app.emit("studio://ai", p);
+    });
+    let _ = std::fs::remove_file(&studio.ai_stop);
+    Ok(r?)
+}
+
+/// AI fill (stage 2): the running fill stopped (ComfyUI interrupted; nothing is written).
+#[tauri::command(async)]
+pub fn rig_ai_stop(studio: tauri::State<Studio>) -> Result<(), StudioError> {
+    std::fs::write(&studio.ai_stop, b"stop")
+        .map_err(|e| StudioError { message: format!("The AI fill couldn't be stopped: {}", e) })
 }
 
 /// The rig's maps.json (1.3 D), the window's text: the paintings at the High, Ultra and Extreme grids' points.

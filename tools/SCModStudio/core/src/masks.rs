@@ -1,6 +1,7 @@
-//! A rig's masks as pictures: one colour, and an alpha the window worked out (a polygon, or a picture's alpha). This is
-//! the only picture the Studio writes, and it can't write anything else: every pixel is the one colour given, so no
-//! picture's colours (a game's) can reach a file.
+//! A rig's masks as pictures: one colour, and an alpha the window worked out (a polygon, or a picture's alpha): every
+//! pixel is the one colour given, so no picture's colours (a game's) can reach a mask. The one other picture the Studio
+//! writes is a cut part's fill (rigs stage 2, `png_rgba`): only into a rig folder's `fill\`, the modder's working file,
+//! which ships only packed in the mod's .rpa.
 use std::io::Write;
 
 use flate2::write::ZlibEncoder;
@@ -40,8 +41,35 @@ pub fn png(w: u32, h: u32, rgb: [u8; 3], alpha: &[u8]) -> Vec<u8> {
             raw.extend_from_slice(&[rgb[0], rgb[1], rgb[2], a]);
         }
     }
+    encode(w, h, &raw)
+}
+
+/// A w x h RGBA PNG (8 bits) of these pixels (`rgba`: w * h * 4 bytes, rows down): a cut part's fill (stage 2).
+pub fn png_rgba(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    assert_eq!(rgba.len(), (w as usize) * (h as usize) * 4, "the pixels are w * h * 4 bytes");
+    let mut raw = Vec::with_capacity((w as usize * 4 + 1) * h as usize);
+    if w > 0 {
+        for row in rgba.chunks(w as usize * 4) {
+            raw.push(0); // no filter
+            raw.extend_from_slice(row);
+        }
+    }
+    encode(w, h, &raw)
+}
+
+/// A PNG's width and height from its header; None for anything that isn't one.
+pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+    Some((w, h))
+}
+
+fn encode(w: u32, h: u32, raw: &[u8]) -> Vec<u8> {
     let mut z = ZlibEncoder::new(Vec::new(), Compression::best());
-    z.write_all(&raw).expect("compress in memory");
+    z.write_all(raw).expect("compress in memory");
     let data = z.finish().expect("compress in memory");
     let table = crc_table();
     let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
