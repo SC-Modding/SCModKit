@@ -209,11 +209,18 @@ fn rig_folder(folder: &Path) -> Result<(), StudioError> {
     }
 }
 
-// a fill's file name: a bone's name (or its _hole / _start working file), ending .png
+// a fill's file name: a bone's name (or its _hole / _start working file), ending .png; (1.4.5) in a picture's folder,
+// `<picture>/<name>`, the picture's name as the Studio writes it (a to z first, then a to z, 0 to 9 and _)
 fn fill_name(name: &str) -> Result<(), StudioError> {
-    match name.strip_suffix(".png") {
-        Some(stem) if paint_name(stem).is_ok() => Ok(()),
-        _ => Err(StudioError { message: format!("\"{}\" isn't a fill's name: a bone's name, ending .png", name) }),
+    let (folder, file) = match name.split_once('/') {
+        Some((f, rest)) => (Some(f), rest),
+        None => (None, name),
+    };
+    match file.strip_suffix(".png") {
+        Some(stem) if paint_name(stem).is_ok() && folder.is_none_or(|f| paint_name(f).is_ok()) => Ok(()),
+        _ => Err(StudioError {
+            message: format!("\"{}\" isn't a fill's name: a bone's name ending .png, in a picture's folder or not", name),
+        }),
     }
 }
 
@@ -237,9 +244,12 @@ pub fn fill_write(profiles: &[Profile], folder: &Path, name: &str, w: u32, h: u3
 }
 
 fn put(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), StudioError> {
-    let path = dir.join(name);
-    let aside = dir.join(format!(".{}.writing", name));
-    std::fs::create_dir_all(dir)
+    // name may be <picture>/<file> (1.4.5): written in that folder, aside beside it
+    let path = name.split('/').fold(dir.to_path_buf(), |p, s| p.join(s));
+    let dir = path.parent().unwrap_or(dir).to_path_buf();
+    let file = name.rsplit('/').next().unwrap_or(name);
+    let aside = dir.join(format!(".{}.writing", file));
+    std::fs::create_dir_all(&dir)
         .and_then(|_| std::fs::write(&aside, bytes))
         .and_then(|_| std::fs::rename(&aside, &path))
         .map_err(|e| {

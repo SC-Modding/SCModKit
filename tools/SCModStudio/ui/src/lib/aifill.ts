@@ -131,7 +131,9 @@ export function aiPlace(result: Pixels, place: AiPlace, hole: Uint8ClampedArray)
 }
 
 /** What a fill starts from: read once, when it starts (the panel's bone, rig and model may change while ComfyUI draws). */
-export interface AiJobProps { bone: string; folder: string; model: RigModel; url: string | null; address: string; checkpoint: string; words: string; seed: number }
+export interface AiJobProps { bone: string; folder: string; model: RigModel; url: string | null; address: string; checkpoint: string; words: string; seed: number;
+                              /** 1.4.5: the picture's name as the scene names it (the fill is that picture's) */
+                              picture: string }
 /** What a fill needs from the window and the core (the window's own, in the panel; stand-ins in the tests). */
 export interface AiJobDeps {
   pixelsOf: (src: string) => Promise<Pixels>;
@@ -142,11 +144,11 @@ export interface AiJobDeps {
 }
 
 /** One AI fill, start to end: the crop and mask made, ComfyUI's picture brought back into the hole and written as
- *  fill/<bone>.png in the rig folder it started in. Says which rig and bone it filled (the caller sets that bone's cut
- *  there, if that rig is still open), or why not. */
+ *  fill/<picture>/<bone>.png in the rig folder it started in. Says which rig, picture and bone it filled (the caller
+ *  sets that fill there, if that rig is still open), or why not. */
 export async function aiFillJob(props: AiJobProps, deps: AiJobDeps):
-  Promise<{ ok: true; folder: string; bone: string; entry: CutEntry; seed: number } | { ok: false; error: string }> {
-  const { bone, folder, model, url, address, checkpoint, words, seed } = props;     // read once, now
+  Promise<{ ok: true; folder: string; picture: string; bone: string; entry: CutEntry; seed: number } | { ok: false; error: string }> {
+  const { bone, folder, model, url, address, checkpoint, words, seed, picture: name } = props;     // read once, now
   if (!url) return { ok: false, error: "The rig has no picture to cut: choose one first." };
   const picture = await deps.pixelsOf(url);
   const f = holeFiles(picture, model, bone);
@@ -158,8 +160,8 @@ export async function aiFillJob(props: AiJobProps, deps: AiJobDeps):
   if (!back) return { ok: false, error: "ComfyUI's picture couldn't be read." };
   const px = aiPlace(back, place, f.hole);
   const [w, h] = [f.box[2] - f.box[0], f.box[3] - f.box[1]];
-  const path = fillPath(model, bone);                 // never over a file another cut names
+  const path = fillPath(model, name, bone);           // never over a file another fill names
   const wrote = await deps.rigFillWrite(folder, path.slice("fill/".length), w, h, toBase64(new Uint8Array(px.buffer, px.byteOffset, px.byteLength)));
   if (!wrote.ok) return { ok: false, error: wrote.error };
-  return { ok: true, folder, bone, entry: { fill: path, at: [f.box[0], f.box[1]] }, seed: r.value.seed };
+  return { ok: true, folder, picture: name, bone, entry: { fill: path, at: [f.box[0], f.box[1]] }, seed: r.value.seed };
 }

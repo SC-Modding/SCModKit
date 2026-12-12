@@ -289,6 +289,21 @@ init -870 python:
                 if not _scmk_rs_when_ok(entry["when"]):
                     raise ValueError('{}: "when" is {}'.format(where, _SCMK_RS_WHEN_RULE))
                 out["when"] = entry["when"]
+            if "place" in entry:
+                # (1.4.5) how the game places this layer's pictures for good (zoom and align, or a matrix): the stack
+                # draws them so, inside the lowest picture's place. A wrong one: said once, left out
+                place = entry["place"]
+                ok = isinstance(place, _SCMK_RS_DICT) and (
+                    (set(place) == {"zoom", "align"} and _scmk_rs_num(place["zoom"]) and place["zoom"] > 0
+                     and isinstance(place["align"], _SCMK_RS_LIST) and len(place["align"]) == 2
+                     and all(_scmk_rs_num(v) for v in place["align"]))
+                    or (set(place) == {"matrix"} and isinstance(place["matrix"], _SCMK_RS_LIST)
+                        and len(place["matrix"]) == 6 and all(_scmk_rs_num(v) for v in place["matrix"])))
+                if ok:
+                    out["place"] = place
+                else:
+                    self.mod.log('{}: "place" is {{"zoom": z, "align": [x, y]}} or {{"matrix": [a, b, c, d, tx, ty]}}; '
+                                 'left out'.format(where))
             return out
 
     def _scmk_rs_shows(data):
@@ -441,6 +456,10 @@ init -870 python:
                 if self.layer_for("image", name) is None and self.layer_for("file", name) is None:
                     raise ValueError('"shows" {}: no layer of the scene draws a picture by that name'.format(name))
             self._hooked = False
+            # (1.4.5) the stack: the order the caught pictures drew in (this frame's, the last clean frame's), each
+            # picture's latest (layer, game picture, kept layers) by name, its fills made, a failure that ends it
+            self._stack = {"ft": None, "names": [], "moving": False, "prev": None, "kids": {}}
+            self._stack_made, self._stack_off, self._nul, self._fade_kept = False, False, None, {}
             self._gen = 0                    # +1 each reload (the live link): a frame then makes its kept layers again
             self._made = None                # (path, active, clock, amount): what reload() builds it again from
 
@@ -592,6 +611,8 @@ init -870 python:
             if not self.shows(name):
                 self._first[name] = now
             self._shown[name] = now
+            if self.stacked():
+                self._stack_see(name, now)
 
         def _newest(self, entry):
             # when the newest of an entry's "shows" pictures on screen came on (a dissolve: the picture coming in wins)
@@ -777,6 +798,16 @@ init -870 python:
                     # the scene was reloaded (the live link): its layers are new, what this frame kept goes
                     kept.clear()
                     gen[0] = scene._gen
+                if i < len(scene.layers) and name is not None and scene.stacked() and scene.on():
+                    try:
+                        d = scene._stack_frame(i, name, cur, kept, st, at)
+                        if d is not None:
+                            return d, scene.delay()
+                    except Exception as e:
+                        # anything at all: each picture draws itself from now on (1.4.0's way), said once
+                        scene._stack_off = True
+                        scene.mod.log("rig scene {}: the stack failed, each picture draws itself ({}: {})".format(
+                            scene.path, type(e).__name__, e))
                 if i < len(scene.layers) and scene.on() and scene.layer_on(i):
                     try:
                         mine = []
@@ -804,7 +835,191 @@ init -870 python:
                     scene._see(name)
                     return frame(st, at)
                 return DynamicDisplayable(seen_frame)
-            return cls(frame, lambda: scene._see(name), (self.mod.id, self.path, i, name, cur))
+            d = cls(frame, lambda: scene._see(name), (self.mod.id, self.path, i, name, cur))
+            d._scmk_stack = (self, i, name, cur, kept)   # (1.4.5) found again in a dissolve's old and new scene
+            return d
+
+        # ---- the stack (1.4.5): parts over everything the scene's rig draws ---------------------------------------
+        def stacked(self):
+            # the rig cuts every picture it bends, and the stack hasn't failed: the lowest caught picture draws them all
+            rig = self.rig
+            return bool(getattr(rig, "cut_every", False) and rig.cut_bones) and not self._stack_off
+
+        def _stack_see(self, name, now):
+            # a caught picture drew: a new frame at a new frame time, or when a picture draws again (Ren'Py's frame
+            # clock is coarse, and it uses one render of a picture for the whole frame, so a name never repeats in
+            # one). A frame drawn while a transition ran isn't one to learn the order from.
+            st = self._stack
+            if now != st["ft"] or name in st["names"]:
+                if st["names"]:
+                    if st["moving"]:
+                        # a frame of a transition isn't one to learn from; after the kit's own fade, its new stack
+                        st["prev"] = st.pop("after", None)
+                    else:
+                        st["prev"] = self._stack_merge(st["names"], st["prev"], now)
+                st["names"], st["ft"] = [], now
+                st["moving"] = _scmk_rs_transition() is not None
+            st["names"].append(name)
+
+        def _stack_merge(self, names, prev, now):
+            # the stack's order from a frame's: Ren'Py may draw only some of the caught pictures in a frame (the lowest
+            # more often than the others, at the slower tiers), which says nothing about the rest: a picture of the
+            # last order not drawn this frame stays, in its place, while it was drawn within its own redraw time; one
+            # drawn longer ago is gone (taken off the screen)
+            slack = 1.5 * self.delay() + 0.02
+            out = list(names)
+            for j, p in enumerate(prev or []):
+                if p in out:
+                    continue
+                t = self._shown.get(p)
+                if t is None or now - t > slack:
+                    continue
+                pos = 0
+                for q in reversed(prev[:j]):
+                    if q in out:
+                        pos = out.index(q) + 1
+                        break
+                out.insert(pos, p)
+            return out
+
+        def _null(self):
+            if self._nul is None:
+                self._nul = Null()
+            return self._nul
+
+        def _stack_frame(self, i, name, cur, kept, st, at):
+            # what caught picture i (by name) draws now in the stack: the stack, nothing (None: itself, as before)
+            if not self._stack_made:
+                self._stack_made = True
+                self._stack_prepare()
+            self._stack["kids"][name] = (i, cur, kept)
+            tr = _scmk_rs_transition()
+            if tr is not None:
+                key, t, plain = tr
+                return self._stack_fade(name, key, t, st, at) if plain else None
+            prev = self._stack["prev"]
+            if not prev or name not in prev:
+                return None                      # new this frame: itself; it joins the stack next frame
+            # Ren'Py draws a stack bottom to top: the first picture of the stack drawn this frame is its lowest still
+            # there (one below it would have drawn first); it draws the stack from itself up, the others nothing
+            now = self._stack["names"]
+            before = now[:now.index(name)] if name in now else now
+            if any(n in prev for n in before):
+                return self._null()
+            kids = self._stack["kids"]
+            return self._stack_compose(kept, ("stack",), [kids[n] for n in prev[prev.index(name):] if n in kids], st,
+                                       at)
+
+        def _stack_compose(self, kept, key, entries, st, at):
+            # the stack: each picture's base (a cut picture's base, any other draw whole) in order, then every part,
+            # each placed as its layer's "place" says
+            bases, parts, seen = [], [], set()
+            for i, cur, kept_i in entries:
+                mine = []
+
+                def me(cur=cur, mine=mine):
+                    if not mine:
+                        mine.append(_scmk_motion_plain(cur, st, at))
+                    return mine[0]
+                found = []
+                d = self._draw(self.layers[i]["draw"], kept_i, me, parts=found) if self.layer_on(i) else cur
+                if d is not None:
+                    bases.append(self._placed(i, d, kept_i, 0))
+                for n, p in enumerate(found):
+                    if id(p) not in seen:
+                        seen.add(id(p))
+                        parts.append(self._placed(i, p, kept_i, n + 1))
+            drawn = bases + parts
+            return self._compose(kept, key, drawn, lambda: Fixed(*drawn, xysize=self.rig.size))
+
+        def _placed(self, i, d, kept, slot):
+            # d inside the game's own placing of layer i ("place"), one Transform kept per slot; d itself without
+            place = self.layers[i].get("place")
+            if not place:
+                return d
+            memo = kept.get(("place", slot))
+            if memo is not None and memo[0] is d:
+                return memo[1]
+            if "matrix" in place:
+                t = Transform(d, matrixtransform=self.rig.matrix(place["matrix"]), matrixanchor=(0, 0), subpixel=True)
+            else:
+                t = Transform(d, zoom=place["zoom"], xalign=place["align"][0], yalign=place["align"][1], subpixel=True)
+            kept[("place", slot)] = (d, t)
+            return t
+
+        def _stack_fade(self, name, key, t, st, at):
+            # a plain Dissolve running: the lowest caught picture of its old scene and of its new draws Ren'Py's own
+            # Dissolve of the old stack and the new, as far as the transition is; the others nothing
+            stacks = getattr(t, "_scmk_stacks", None)
+            if stacks is None:
+                stacks = {}
+                t._scmk_stacks = stacks           # on the transition itself: Ren'Py makes a new one each interaction
+            mine = stacks.get(id(self))
+            if mine is None:
+                mine = stacks[id(self)] = (self._stack_find(t.old_widget), self._stack_find(t.new_widget))
+            old, new = mine
+            self._stack["after"] = [e[1] for e in new] or None    # the stack once it ends
+            if not old and not new:
+                return None
+            names = set(e[1] for e in old) | set(e[1] for e in new)
+            if name not in names:
+                return None
+            if name not in set(x[0][1] for x in (old, new) if x):
+                return self._null()
+            a = self._stack_compose(self._fade_kept, ("fade", "old", id(t)), [e[:1] + e[2:] for e in old], st, at)
+            b = self._stack_compose(self._fade_kept, ("fade", "new", id(t)), [e[:1] + e[2:] for e in new], st, at)
+            face = renpy.display.interface
+            start = (getattr(face, "transition_time", None) or {}).get(key)
+            now = self._frame_time()
+            done = (now - start) / t.time if start is not None and now is not None and t.time else 0.0
+            if done <= 0 or st <= 0:
+                return a
+            if done >= 1:
+                return b
+            # Ren'Py's own Dissolve (its blend, its time warp), its time set so that at this st it is as far along
+            return renpy.display.transition.Dissolve(st / done, old_widget=a, new_widget=b, time_warp=t.time_warp)
+
+        def _stack_find(self, widget):
+            # the scene's caught pictures in a scene of Ren'Py's, in drawing order: [(layer, name, game picture, kept)]
+            found = []
+
+            def see(x):
+                info = getattr(x, "_scmk_stack", None)
+                if info is not None and info[0] is self and all(e[1] != info[2] for e in found):
+                    found.append(info[1:])
+            if widget is not None:
+                widget.visit_all(see)
+            return found
+
+        def _stack_prepare(self):
+            # the scene came on: every picture it bends that it can name up front cut now, before its first frame
+            names = set()
+            skinned = set(i for i, layer in enumerate(self.layers) if _scmk_rs_skins(layer["draw"], "self"))
+            files = self.files
+            listing = getattr(renpy, "list_files", None)
+            if files and listing is not None and skinned:
+                for f in listing():
+                    f = f.replace("\\", "/")
+                    if f.startswith(files) and "/" not in f[len(files):]:
+                        if self.layer_for("file", f[len(files):]) in skinned:
+                            names.add(f)
+            images = self.images
+            if images and skinned:
+                table = getattr(getattr(renpy.display, "image", None), "images", None) or {}
+                for k in list(table.keys()):
+                    n = k[0] if len(k) == 1 else None
+                    if n and n.startswith(images) and self.layer_for("image", n[len(images):]) in skinned:
+                        # the game's own picture the scene's wrap holds: never drawn here (that would cut it now)
+                        d = table[k]
+                        info = getattr(d, "_scmk_stack", None)
+                        names.add(self.rig.picture_name(info[3] if info is not None else d))
+            for layer in self.layers:
+                for n in _scmk_rs_skins(layer["draw"], None):
+                    if n in self.pictures:
+                        names.add(self.pictures[n]["file"])
+            names.discard(None)
+            took = self.rig.make_cuts(sorted(names), log=self.mod.log)
+            self.mod.log("rig scene {}: {} pictures cut in {:.2f} s".format(self.path, len(names), took))
 
         def _picture(self, name, me):
             if name == "self":
@@ -855,9 +1070,15 @@ init -870 python:
                 _scmk_rig_redraw(rider[0])          # Ren'Py keeps a kept Transform's render: a new picture must say so
             return rider[0]
 
-        def _bent(self, keep, key, picture):
+        def _bent(self, keep, key, picture, parts=None):
             # a picture bent by the skin on this frame's pose: one layer, kept, its picture changed in place (the
-            # rig's cut picture, stage 2: its base and parts)
+            # rig's cut picture, stage 2: its base and parts; with parts, 1.4.5's stack: its base, its parts added
+            # to parts)
+            if parts is not None:
+                got = _scmk_rig_cut_layers(self.rig, keep, key, picture, self.pose_now())
+                if got is not None:
+                    parts.extend(got[1])
+                    return got[0]
             cut = _scmk_rig_bent_cut(self.rig, keep, key, picture, self.pose_now())
             if cut is not None:
                 return cut
@@ -869,10 +1090,10 @@ init -870 python:
                 layer.set_pose(self.pose_now())
             return layer
 
-        def _skin(self, name, kept, me, key):
+        def _skin(self, name, kept, me, key, parts=None):
             if name == "self":
-                return self._bent(kept, key, me())
-            return self._bent(self._shared, name, self._picture(name, me))
+                return self._bent(kept, key, me(), parts)
+            return self._bent(self._shared, name, self._picture(name, me), parts)
 
         def _place(self, bone):
             # a kept Transform's function: its matrix from this frame's pose each time Ren'Py draws it
@@ -883,10 +1104,10 @@ init -870 python:
                 return scene.delay()
             return place
 
-        def _ride(self, node, kept, me):
+        def _ride(self, node, kept, me, parts=None):
             bone = node["bone"]
             if node["bend"] and any(b[0] == bone for b in self.rig.drawn_skin()):
-                return self._skin(node["picture"], kept, me, ("bent", node["id"]))
+                return self._skin(node["picture"], kept, me, ("bent", node["id"]), parts)
             picture = self._picture(node["picture"], me)
             if node["move"] == "translate":
                 return self._slide(node, kept, picture)
@@ -929,9 +1150,10 @@ init -870 python:
             kept[key] = (tuple(parts), d)
             return d
 
-        def _draw(self, node, kept, me, group=None):
+        def _draw(self, node, kept, me, group=None, parts=None):
+            # parts (1.4.5's stack): a cut picture's skin draws give its base, its parts added to the list
             if ("tier" in node and not self.knobs_now()[node["tier"]]) or ("when" in node and not self.cond(node["when"])):
-                return self._draw(node["else"], kept, me) if "else" in node else None
+                return self._draw(node["else"], kept, me, parts=parts) if "else" in node else None
             t = node["type"]
             if t == "rig":
                 sub = self.subrigs[node["rig"]]
@@ -958,11 +1180,11 @@ init -870 python:
                     shot = shots[int(round(self.depth_now(node.get("offset", 0.0)) * (len(shots) - 1)))]
                 return self._rider(kept, ("frames", node["id"]), node["bone"], shot) if "bone" in node else shot
             if t == "skin":
-                return self._skin(node["picture"], kept, me, ("skin", node["id"]))
+                return self._skin(node["picture"], kept, me, ("skin", node["id"]), parts)
             if t == "cut":
                 return self._picture(node["picture"], me)
             if t == "ride":
-                return self._ride(node, kept, me)
+                return self._ride(node, kept, me, parts)
             if t == "mask":
                 picture = self._draw(node["picture"], kept, me)
                 shape = node["shape"]
@@ -973,10 +1195,46 @@ init -870 python:
                                      lambda: AlphaMask(picture, shape))
             shown = []
             for item in node["items"]:
-                shown.append(self._draw(item, kept, me, shown))
+                shown.append(self._draw(item, kept, me, shown, parts))
             parts = [d for d in shown if d is not None]
             return self._compose(kept, ("group", node["id"]), parts,
                                  lambda: Fixed(*parts, xysize=self.rig.size))
+
+    def _scmk_rs_transition():
+        # (1.4.5) the transition Ren'Py runs now: (its layer key, it, whether it is a plain Dissolve), or None
+        face = getattr(renpy.display, "interface", None)
+        get = getattr(face, "get_ongoing_transition", None)
+        made = getattr(face, "instantiated_transition", None) or {}
+        if get is None:
+            return None
+        for key, t in list(made.items()):
+            if get(key) is None:
+                continue
+            dissolve = getattr(getattr(renpy.display, "transition", None), "Dissolve", None)
+            return key, t, dissolve is not None and type(t) is dissolve
+        return None
+
+    def _scmk_rs_skins(node, which):
+        # (1.4.5) the pictures a draw bends by the skin: which "self": does it bend the game's own (True/False);
+        # which None: the names of the scene's pictures it bends
+        out = set()
+
+        def walk(n):
+            if not isinstance(n, _SCMK_RS_DICT):
+                return
+            t = n.get("type")
+            if t == "skin" or (t == "ride" and n.get("bend")):
+                out.add(n.get("picture"))
+            for k in ("else", "picture", "shape"):
+                if isinstance(n.get(k), _SCMK_RS_DICT):
+                    walk(n[k])
+            for item in n.get("items") or []:
+                walk(item)
+        walk(node)
+        if which == "self":
+            return "self" in out
+        out.discard("self")
+        return out
 
     _SCMK_RS_FILES = {}                      # mod id -> its scenes that draw files the screens add by path
 

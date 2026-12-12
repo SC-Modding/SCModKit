@@ -1018,35 +1018,65 @@ class Cuts(Rigs):
             model["cuts"] = cuts
         return self.rp.save_rig(folder, model, picture)
 
+    HERO = "images/scenes/rite/hero_0.png"
+
     def test_cuts_round_trip(self):
+        # (1.4.5) every picture the rig bends is cut: "bones", prepared fills by picture in "fills", pictures left in
+        # "skip"; no "picture"
         folder = self.sleeve()
-        self.save(folder, {"bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}})
+        cuts = {"bones": {"bone3": {}}, "fills": {self.HERO: {"bone3": {"fill": "fill/hero_0/bone3.png", "at": [520, 140]}}},
+                "skip": ["images/scenes/rite/red.png"]}
+        self.save(folder, cuts)
         skin = self.skin(folder)
-        self.assertEqual(skin["cuts"], {"picture": "images/scenes/rite/hero_0.png",
-                                        "bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}})
+        self.assertEqual(skin["cuts"], cuts)
         keys = list(skin)
         self.assertEqual(keys.index("cuts"), keys.index("mesh" if "mesh" in skin else "maps") + 1)
-        self.assertEqual(self.rp.open_rig(folder)["model"]["cuts"],
-                         {"bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}})
+        self.assertEqual(self.rp.open_rig(folder)["model"]["cuts"], cuts)
         before = raw(folder, "skin.json")
         self.save(folder, self.rp.open_rig(folder)["model"]["cuts"])       # unchanged: the file as it was
         self.assertEqual(raw(folder, "skin.json"), before)
-
-    def test_cuts_picture_is_the_rigs_own(self):
-        folder = self.sleeve()
         self.save(folder, {"bones": {"bone3": {}}})
-        self.assertEqual(self.skin(folder)["cuts"]["picture"], "images/scenes/rite/hero_0.png")
-        self.save(folder, {"bones": {"bone3": {}}}, picture={"file": "pic.png"})
-        self.assertEqual(self.skin(folder)["cuts"]["picture"], "pic.png")
+        self.assertEqual(self.skin(folder)["cuts"], {"bones": {"bone3": {}}})   # no empty "fills" or "skip"
+
+    def test_open_gives_the_scene(self):
+        # (1.4.5) the scene's layers as written, for Cut it out's picture list and Check the rig
+        folder = self.sleeve()
+        scene = {"format": 1, "skeleton": "skeleton.json", "skin": "skin.json", "files": "images/scenes/rite/",
+                 "layers": [{"for": {"file_prefix": "hero_"}, "draw": {"skin": "self"}}]}
+        with open(os.path.join(folder, "scene.json"), "w", encoding="utf-8") as f:
+            json.dump(scene, f)
+        got = self.rp.open_rig(folder)["scene"]
+        self.assertEqual(got, {"files": "images/scenes/rite/", "images": None, "layers": scene["layers"]})
+        os.remove(os.path.join(folder, "scene.json"))
+        self.assertIsNone(self.rp.open_rig(folder)["scene"])
+
+    def test_old_cuts_open_in_the_new_form(self):
+        # a rig cut by 1.4.0 (one picture, its fills in "bones"): opened as the new form, saved so
+        folder = self.sleeve()
+        skin = self.skin(folder)
+        skin["cuts"] = {"picture": self.HERO, "bones": {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}}
+        with open(os.path.join(folder, "skin.json"), "w", encoding="utf-8", newline="\n") as f:
+            json.dump(skin, f, indent=1)
+        model = self.rp.open_rig(folder)["model"]
+        self.assertEqual(model["cuts"], {"bones": {"bone3": {}},
+                                         "fills": {self.HERO: {"bone3": {"fill": "fill/bone3.png", "at": [520, 140]}}}})
+        # the final review: saved with its cuts as they were opened, it keeps 1.4.0's form (no silent switch to
+        # every picture, nor to needing kit 1.4.5); once its cuts change, it is written in the new form
+        self.save(folder, model["cuts"])
+        self.assertEqual(self.skin(folder)["cuts"], skin["cuts"])
+        self.save(folder, dict(model["cuts"], skip=["images/scenes/rite/red.png"]))
+        self.assertNotIn("picture", self.skin(folder)["cuts"])
 
     def test_cuts_that_cant_be_go(self):
-        # a bone without a circle, the first bone: not written; none left: no "cuts" key; the fill files untouched
+        # a bone without a circle, the first bone: not written, nor its fills; none left: no "cuts" key; the fill
+        # files untouched
         folder = self.sleeve()
         os.makedirs(os.path.join(folder, "fill"))
         with open(os.path.join(folder, "fill", "bone3.png"), "wb") as f:
             f.write(b"png")
-        self.save(folder, {"bones": {"bone3": {}, "root": {}, "nope": {}}})
-        self.assertEqual(list(self.skin(folder)["cuts"]["bones"]), ["bone3"])
+        self.save(folder, {"bones": {"bone3": {}, "root": {}, "nope": {}},
+                           "fills": {self.HERO: {"nope": {"fill": "fill/hero_0/nope.png", "at": [1, 2]}}}})
+        self.assertEqual(self.skin(folder)["cuts"], {"bones": {"bone3": {}}})
         self.save(folder, {"bones": {}})
         self.assertNotIn("cuts", self.skin(folder))
         self.save(folder, {"bones": {"bone3": {}}})
@@ -1056,8 +1086,12 @@ class Cuts(Rigs):
 
     def test_cut_entry_shapes(self):
         folder = self.sleeve()
-        for bad in ({"bones": {"bone3": {"fill": "fill/bone3.png"}}}, {"bones": {"bone3": {"at": [1, 2]}}},
-                    {"bones": {"bone3": {"fill": "", "at": [1, 2]}}}, {"bones": {"bone3": []}}, {"bones": []}, []):
+        for bad in ({"bones": {"bone3": {"fill": "fill/bone3.png", "at": [1, 2]}}},        # fills go in "fills" now
+                    {"bones": {"bone3": []}}, {"bones": []}, [],
+                    {"bones": {"bone3": {}}, "fills": {self.HERO: {"bone3": {"fill": "fill/x.png"}}}},
+                    {"bones": {"bone3": {}}, "fills": {self.HERO: {"bone3": {"fill": "", "at": [1, 2]}}}},
+                    {"bones": {"bone3": {}}, "fills": []},
+                    {"bones": {"bone3": {}}, "skip": "red.png"}, {"bones": {"bone3": {}}, "skip": [1]}):
             with self.subTest(bad):
                 with self.assertRaises(ValueError):
                     self.save(folder, bad)

@@ -287,7 +287,8 @@ class _Rig(object):
                 "mapped": self._maps_info()[0], "maps_problem": self._maps_info()[1],
                 # (the mesh step) whether skin.json names mesh.json and it's there: a rig painted before it has none
                 "meshed": self.skin.get("mesh") == "mesh.json" and os.path.isfile(os.path.join(self.folder, "mesh.json")),
-                # (stage 2) the painted parts cut out of the rig's picture: {"bones": {bone: {} or {"fill", "at"}}}
+                # (stage 2, 1.4.5) the painted parts cut out of every picture the rig bends: {"bones": {bone: {}},
+                # "fills": {picture: {bone: {"fill", "at"}}}, "skip": [picture]}
                 "cuts": self._cuts_view(),
                 "masks": {"files": sorted(n for n in os.listdir(self.folder) if n.lower().endswith(".png") and
                                           os.path.isfile(os.path.join(self.folder, n)) and
@@ -295,37 +296,73 @@ class _Rig(object):
                           "recipes": json.loads(json.dumps(self.mask_recipes))}}
 
     def _cuts_view(self):
-        # skin.json's "cuts" as the model shows them (the picture is always the rig's own: not in the model)
+        # skin.json's "cuts" as the model shows them, always 1.4.5's form: a rig cut by 1.4.0 (one "picture", each
+        # bone's fill in "bones") comes in with its fills under that picture
         cuts = self.skin.get("cuts")
         if not (isinstance(cuts, dict) and isinstance(cuts.get("bones"), dict)):
             return None
-        return {"bones": json.loads(json.dumps(cuts["bones"]))}
+        out = {"bones": {b: {} for b in cuts["bones"]}}
+        if "picture" in cuts:
+            pic = cuts.get("picture")
+            fills = {b: e for b, e in cuts["bones"].items() if isinstance(e, dict) and e.get("fill")}
+            if isinstance(pic, str) and pic and fills:
+                out["fills"] = {pic: json.loads(json.dumps(fills))}
+            return out
+        if isinstance(cuts.get("fills"), dict) and cuts["fills"]:
+            out["fills"] = json.loads(json.dumps(cuts["fills"]))
+        if isinstance(cuts.get("skip"), list) and cuts["skip"]:
+            out["skip"] = list(cuts["skip"])
+        return out
 
     def _build_cuts(self, model, sk, skin):
-        # the model's cuts (stage 2) after "mesh" (or "maps", "dabs", "skin"), naming the rig's own picture; a bone
-        # without a circle, or the first bone (it holds the rest), isn't written; none left: no key. The fill pictures
-        # stay as they are either way (a working file of the person's).
+        # the model's cuts after "mesh" (or "maps", "dabs", "skin"), in 1.4.5's form (every picture the rig bends
+        # cut; prepared fills by picture; pictures left uncut); a bone without a circle, or the first bone (it holds
+        # the rest), isn't written, nor its fills; none left: no key. The fill pictures stay as they are either way
+        # (a working file of the person's).
         cuts = model.get("cuts")
+        rule = 'cuts are {"bones": {bone: {}}, "fills": {picture: {bone: {"fill": file, "at": [x, y]}}}, "skip": [picture]}'
         if cuts is not None:
             if not (isinstance(cuts, dict) and isinstance(cuts.get("bones"), dict)):
-                raise ValueError('cuts are {"bones": {bone: {} or {"fill": "fill/<bone>.png", "at": [x, y]}}}')
+                raise ValueError(rule)
             for bone, e in cuts["bones"].items():
-                if not isinstance(e, dict) or set(e) - {"fill", "at"}:
-                    raise ValueError('the cut of "{}" is {{}} or {{"fill": ..., "at": [x, y]}}'.format(bone))
-                if e and not (isinstance(e.get("fill"), str) and e["fill"] and isinstance(e.get("at"), list)
-                              and len(e["at"]) == 2 and all(_num(v) for v in e["at"])):
-                    raise ValueError('the cut of "{}": "fill" (a file) and "at" ([x, y]) go together'.format(bone))
+                if e != {}:
+                    raise ValueError('the cut of "{}" is {{}} (its fills are in "fills", by picture)'.format(bone))
+            fills = cuts.get("fills", {})
+            if not isinstance(fills, dict) or not all(isinstance(v, dict) for v in fills.values()):
+                raise ValueError(rule)
+            for pic, entries in fills.items():
+                for bone, e in entries.items():
+                    if not (isinstance(e, dict) and set(e) == {"fill", "at"} and isinstance(e["fill"], str) and e["fill"]
+                            and isinstance(e["at"], list) and len(e["at"]) == 2 and all(_num(v) for v in e["at"])):
+                        raise ValueError('the fill of "{}" on {}: "fill" (a file) and "at" ([x, y]) go together'.format(
+                            bone, pic))
+            skip = cuts.get("skip", [])
+            if not (isinstance(skip, list) and all(isinstance(p, str) and p for p in skip)):
+                raise ValueError(rule)
+        old = self.skin.get("cuts")
+        if isinstance(old, dict) and "picture" in old and cuts is not None \
+                and json.dumps(cuts, sort_keys=True) == json.dumps(self._cuts_view(), sort_keys=True):
+            # a rig cut by 1.4.0, its cuts as they were opened: kept in 1.4.0's form (one picture cut, kit 1.4.0)
+            # until they change, never switched to every picture by a save made for something else
+            return skin if json.dumps(skin.get("cuts")) == json.dumps(old) else _put_after(
+                skin, "cuts", old, next(k for k in ("mesh", "maps", "dabs", "skin") if k in skin))
         first = next(iter(sk), None)
-        bones = {b: (cuts or {}).get("bones", {})[b] for b in sk if b != first and b in (cuts or {}).get("bones", {})}
-        pic = getattr(self, "save_picture", None) or self.picture() or {}
-        name = pic.get("game") or pic.get("file") if isinstance(pic, dict) else None
-        if not bones or not isinstance(name, str) or not name:
+        bones = {b: {} for b in sk if b != first and b in (cuts or {}).get("bones", {})}
+        if not bones:
             if "cuts" in skin:
                 skin = dict(skin)
                 skin.pop("cuts")
             return skin
-        value = {"picture": name, "bones": {b: ({"fill": e["fill"], "at": [_clean(v) for v in e["at"]]} if e else {})
-                                            for b, e in bones.items()}}
+        value = {"bones": bones}
+        fills = {}
+        for pic, entries in ((cuts or {}).get("fills") or {}).items():
+            kept = {b: {"fill": e["fill"], "at": [_clean(v) for v in e["at"]]} for b, e in entries.items() if b in bones}
+            if kept:
+                fills[pic] = kept
+        if fills:
+            value["fills"] = fills
+        if (cuts or {}).get("skip"):
+            value["skip"] = list(cuts["skip"])
         if json.dumps(skin.get("cuts")) == json.dumps(value):
             return skin
         after = next(k for k in ("mesh", "maps", "dabs", "skin") if k in skin)
@@ -789,6 +826,11 @@ def open_rig(folder):
     r = _Rig(folder)
     return {"model": r.model(), "picture": r.picture(), "errors": _check(r.sk, r.skin),
             "scene_files": r.scene.get("files") if isinstance(r.scene.get("files"), str) else None,
+            # (1.4.5) the scene's layers as written: Cut it out lists the pictures they bend, Check the rig what they miss
+            "scene": ({"files": r.scene.get("files") if isinstance(r.scene.get("files"), str) else None,
+                       "images": r.scene.get("images") if isinstance(r.scene.get("images"), str) else None,
+                       "layers": json.loads(json.dumps(r.scene["layers"]))}
+                      if isinstance(r.scene.get("layers"), list) else None),
             "kit_note": _kit_note(r.folder, r.skin)}
 
 

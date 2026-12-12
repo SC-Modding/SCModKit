@@ -251,12 +251,15 @@ export function cutPictures(rgba: Uint8ClampedArray, w: number, h: number, cuts:
     }
     const region = new Uint8ClampedArray(gw * gh * 4);
     for (let y = g[1]; y < g[3]; y++) region.set(rgba.subarray((y * w + g[0]) * 4, (y * w + g[2]) * 4), (y - g[1]) * gw * 4);
+    // (1.4.5) a see-through pixel under a cut had nothing in front of it: known (see-through), not filled
+    for (let i = 0; i < hole.length; i++) hole[i] = hole[i] && region[i * 4 + 3] ? 1 : 0;
     const filled = covered ? region : fillHole(region, gw, gh, hole);
     const f = c.fill;
     for (let y = box[1]; y < box[3]; y++) {
       for (let x = box[0]; x < box[2]; x++) {
         if (!alpha[(y - box[1]) * bw + (x - box[0])]) continue;
         const i = (y * w + x) * 4;
+        if (!rgba[i + 3]) continue;                       // see-through: it stays so (nothing was in front)
         if (f && f.x <= x && x < f.x + f.w && f.y <= y && y < f.y + f.h) {
           base.set(f.rgba.subarray(((y - f.y) * f.w + (x - f.x)) * 4, ((y - f.y) * f.w + (x - f.x)) * 4 + 4), i);
         } else {

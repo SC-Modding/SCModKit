@@ -90,7 +90,7 @@ describe("aiPlace", () => {
 describe("aiFillJob (the final review: a fill keeps the bone and rig it started on)", () => {
   it("writes for the bone and folder it started with, though the panel moved on while ComfyUI drew", async () => {
     const { aiFillJob } = await import("./aifill");
-    const now = { bone: "bone3", folder: "C:/rigs/a" };
+    const now = { bone: "bone3", folder: "C:/rigs/a", picture: "images/x/hero_0.png" };
     let answer!: (v: unknown) => void;
     const writes: unknown[] = [];
     const W = 64, H = 64;
@@ -101,6 +101,7 @@ describe("aiFillJob (the final review: a fill keeps the bone and rig it started 
                     root_floor: null, pin: {}, locked: null, paint: { bone3: toBase64(paint) } } as never;
     const job = aiFillJob(
       { get bone() { return now.bone; }, get folder() { return now.folder; }, get model() { return model; }, get url() { return "u"; },
+        get picture() { return now.picture; },
         address: "http://x", checkpoint: "c", words: "", seed: 5 },
       {
         pixelsOf: async () => ({ width: W, height: H, data: new Uint8ClampedArray(W * H * 4).fill(255) }),
@@ -112,9 +113,11 @@ describe("aiFillJob (the final review: a fill keeps the bone and rig it started 
     await new Promise((r) => setTimeout(r, 0));
     now.bone = "bone9";                                 // another bone picked, another rig opened, meanwhile
     now.folder = "C:/rigs/b";
+    now.picture = "images/x/legs_1.png";
     answer({ ok: true, value: { png_b64: "AAAA", seed: 5 } });
     const out = await job;
-    expect(out).toMatchObject({ ok: true, folder: "C:/rigs/a", bone: "bone3", entry: { fill: "fill/bone3.png" } });
-    expect((writes[0] as unknown[]).slice(0, 2)).toEqual(["C:/rigs/a", "bone3.png"]);
+    expect(out).toMatchObject({ ok: true, folder: "C:/rigs/a", picture: "images/x/hero_0.png", bone: "bone3",
+                                entry: { fill: "fill/hero_0/bone3.png" } });
+    expect((writes[0] as unknown[]).slice(0, 2)).toEqual(["C:/rigs/a", "hero_0/bone3.png"]);
   });
 });

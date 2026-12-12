@@ -16,18 +16,21 @@
   import { fromBase64, paintSize, toBase64 } from "./paint";
   import { pixelsOf, pixelsOfBytes } from "./pixels";
   import type { Pixels } from "./cutview";
-  import { fillPath, type CutEntry, type RigModel } from "./rig";
+  import { cutEntry, fillPath, setCutEntry, setSkip, type CutEntry, type RigModel } from "./rig";
 
-  let { api, model, bone, folder, url, onchange, onentry, push }: {
+  let { api, model, bone, folder, url, picture, choices = [], onpick = () => {}, onchange, onentry, push }: {
     api: Api;
     model: RigModel;
     bone: string;
     folder: string;
-    url: string | null;                     // the rig's picture, for Export the hole
+    url: string | null;                     // the picture whose fill is made, for Export the hole and AI fill
+    picture: string;                        // (1.4.5) that picture's name, as the scene names it
+    choices?: string[];                     // (1.4.5) the scene's pictures the rig bends, the rig's own first
+    onpick?: (picture: string) => void;     // (1.4.5) another of them picked
     onchange: (m: RigModel) => void;
-    /** a cut set once a job ends (a picture used, an AI fill): for the rig and bone it started on, which the section
-     *  applies to its model as it is then, if that rig is still open */
-    onentry: (folder: string, bone: string, entry: CutEntry) => void;
+    /** a fill set once a job ends (a picture used, an AI fill): for the rig, picture and bone it started on, which the
+     *  section applies to its model as it is then, if that rig is still open */
+    onentry: (folder: string, picture: string, bone: string, entry: CutEntry) => void;
     push: (kind: "info" | "ok" | "error", text: string) => void;
   } = $props();
 
@@ -61,7 +64,9 @@
     unlisten.then((f) => f());
   });
 
-  const entry = $derived<CutEntry | null>(model.cuts?.bones?.[bone] ?? null);
+  const entry = $derived<CutEntry | null>(cutEntry(model, picture, bone));
+  const skipped = $derived((model.cuts?.skip ?? []).includes(picture));
+  const short = (p: string) => p.slice(p.lastIndexOf("/") + 1);
   const first = $derived(model.skin[0]?.bone === bone);
   const paint = $derived(model.paint?.[bone] ? fromBase64(model.paint[bone]) : null);
   const box = $derived.by(() => {
@@ -77,10 +82,7 @@
   });
 
   function setEntry(e: CutEntry | null) {
-    const bones = { ...(model.cuts?.bones ?? {}) };
-    if (e) bones[bone] = e;
-    else delete bones[bone];
-    onchange({ ...model, cuts: { bones } });
+    onchange(setCutEntry(model, picture, bone, e));
   }
 
   function toggle(on: boolean) {
@@ -114,11 +116,11 @@
       let seed = Math.floor(Math.random() * 2 ** 31);
       if (again && seed === lastSeed) seed = (seed + 1) % 2 ** 31;
       // the bone, rig and model as they are now: the job keeps them while the panel may move on
-      const r = await aiFillJob({ bone, folder, model, url, address, checkpoint, words, seed },
+      const r = await aiFillJob({ bone, folder, model, url, picture, address, checkpoint, words, seed },
                                 { pixelsOf, pngB64, pixelsOfBytes, rigAiFill: api.rigAiFill, rigFillWrite: api.rigFillWrite });
       if (!r.ok) return push(r.error === "Stopped." ? "info" : "error", r.error);
       lastSeed = r.seed;
-      onentry(r.folder, r.bone, r.entry);
+      onentry(r.folder, r.picture, r.bone, r.entry);
       push("ok", `ComfyUI filled the hole behind ${r.bone} (seed ${r.seed}): Preview shows it; Again makes another.`);
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
@@ -130,18 +132,19 @@
 
   async function exportHole() {
     if (!url) return push("error", "The rig has no picture to cut: choose one first.");
-    const [bone_, folder_, model_] = [bone, folder, model];         // as they are now, while the files are made
+    const [bone_, folder_, model_, picture_] = [bone, folder, model, picture];   // as they are now, while the files are made
     busy = true;
     try {
       const f = holeFiles(await pixelsOf(url), model_, bone_);
       const bone = bone_, folder = folder_;
       if (!f) return push("error", `${bone} has nothing painted to cut out.`);
       const [w, h] = [f.box[2] - f.box[0], f.box[3] - f.box[1]];
-      for (const [name, px] of [[`${bone}_hole.png`, f.hole], [`${bone}_start.png`, f.start]] as const) {
+      const dir = fillPath(model_, picture_, bone).split("/")[1];      // fill/<picture>/: that picture's folder
+      for (const [name, px] of [[`${dir}/${bone}_hole.png`, f.hole], [`${dir}/${bone}_start.png`, f.start]] as const) {
         const r = await api.rigFillWrite(folder, name, w, h, toBase64(new Uint8Array(px.buffer, px.byteOffset, px.byteLength)));
         if (!r.ok) return push("error", r.error);
       }
-      push("ok", `Wrote fill/${bone}_hole.png and fill/${bone}_start.png: paint over the start picture and save it as fill/${bone}.png`);
+      push("ok", `Wrote fill/${dir}/${bone}_hole.png and fill/${dir}/${bone}_start.png: paint over the start picture, save it, then Use a picture`);
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
     } finally {
@@ -151,7 +154,7 @@
 
   async function usePicture() {
     if (!box) return push("error", `${bone} has nothing painted to cut out.`);
-    const [b, at, bx, path] = [bone, folder, box, fillPath(model, bone)];   // as they are now, while the dialog is open
+    const [b, at, bx, pic, path] = [bone, folder, box, picture, fillPath(model, picture, bone)];   // as they are now, while the dialog is open
     const f = await open({ title: `The picture behind ${bone} (${box[2] - box[0]} x ${box[3] - box[1]}, PNG)`,
                            filters: [{ name: "PNG pictures", extensions: ["png"] }] });
     if (typeof f !== "string") return;
@@ -160,7 +163,7 @@
       const r = await api.rigFillUse(at, b, path.slice("fill/".length), f, bx);
       if (!r.ok) return push("error", r.error);
       own = false;
-      onentry(at, b, { fill: path, at: [bx[0], bx[1]] });
+      onentry(at, pic, b, { fill: path, at: [bx[0], bx[1]] });
       push("ok", `${path} is the picture behind ${b}: Preview shows it, and it goes into the mod's fills archive when you make the zip.`);
     } finally {
       busy = false;
@@ -175,7 +178,21 @@
              onchange={(e) => toggle((e.currentTarget as HTMLInputElement).checked)} />
       Cut it out
     </label>
-    {#if entry}
+    {#if entry && choices.length > 1}
+      <div class="pick">
+        <label class="name" for="cutpick">Fills for</label>
+        <select id="cutpick" value={picture} disabled={busy} title="Each of the scene's pictures the rig bends is cut; each has its own fill"
+                onchange={(e) => onpick((e.currentTarget as HTMLSelectElement).value)}>
+          {#each choices as c (c)}<option value={c}>{short(c)}</option>{/each}
+        </select>
+        <label class="row" title="This picture is drawn as it is, not cut (an outfit layer whose part shouldn't move with the bone)">
+          <input type="checkbox" class="check" checked={skipped} disabled={busy}
+                 onchange={(e) => onchange(setSkip(model, picture, (e.currentTarget as HTMLInputElement).checked))} />
+          Skip this picture
+        </label>
+      </div>
+    {/if}
+    {#if entry && !skipped}
       <div class="choice" role="radiogroup" aria-label="What fills the hole">
         <label><input type="radio" name="cutfill" checked={!ownChosen} disabled={busy} onchange={builtIn} /> Built-in</label>
         <label><input type="radio" name="cutfill" checked={ownChosen} disabled={busy} onchange={() => { own = true; ai = false; }} /> A picture of your own</label>
@@ -230,6 +247,13 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: center;
+    margin: 4px 0;
   }
   .choice {
     display: grid;

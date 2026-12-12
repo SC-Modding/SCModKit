@@ -11,14 +11,26 @@ fn err(m: String) -> StudioError {
     StudioError { message: m }
 }
 
-// the fill pictures a rig's cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}}), beside its skin; a path
+// the fill pictures a rig's cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}} or 1.4.5's "fills": {picture:
+// {bone: {"fill": path}}}), beside its skin; a path
 // that leaves the rig folder, or a file that isn't there, is left out (the kit falls back to its built-in fill). A fill
 // no cut names any more (left over after Built-in was chosen again) never goes in.
 fn rig_fills(rig: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
     let Ok(text) = std::fs::read(rig.join("skin.json")) else { return };
     let Ok(skin) = serde_json::from_slice::<serde_json::Value>(&text) else { return };
-    let Some(bones) = skin["cuts"]["bones"].as_object() else { return };
-    for e in bones.values() {
+    // "bones" (1.4.0: fills in each bone's entry) and "fills" (1.4.5: {picture: {bone: {"fill": path}}})
+    let mut entries: Vec<&serde_json::Value> = Vec::new();
+    if let Some(bones) = skin["cuts"]["bones"].as_object() {
+        entries.extend(bones.values());
+    }
+    if let Some(fills) = skin["cuts"]["fills"].as_object() {
+        for bones in fills.values() {
+            if let Some(bones) = bones.as_object() {
+                entries.extend(bones.values());
+            }
+        }
+    }
+    for e in entries {
         let Some(fill) = e["fill"].as_str() else { continue };
         let parts: Vec<&str> = fill.split(['/', '\\']).collect();
         if fill.is_empty() || fill.starts_with(['/', '\\']) || fill.contains(':')

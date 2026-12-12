@@ -81,7 +81,9 @@ export type Picture = { game: string } | { file: string };
 /** Stage 2: a cut bone's fill: the built-in one ({}), or a picture of the hole's box placed at "at". */
 export interface CutEntry { fill?: string; at?: [number, number] }
 /** skin.json's "cuts" as the model holds them (the picture is always the rig's own, written by the sidecar). */
-export interface Cuts { bones: Record<string, CutEntry> }
+/** skin.json's "cuts" in 1.4.5's form: every picture the rig bends is cut by these bones ({} each); prepared fills by
+ *  picture (named as the scene names it, a game path or a file beside the skin), then by bone; pictures left uncut. */
+export interface Cuts { bones: Record<string, CutEntry>; fills?: Record<string, Record<string, CutEntry>>; skip?: string[] }
 
 /** A quality tier's knobs the preview follows, as the kit's table has them. */
 export interface Knobs {
@@ -298,29 +300,70 @@ export function removeBone(m: RigModel, name: string): RigModel {
 function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint" | "cuts"> {
   const move = <T>(o: Record<string, T>) =>
     Object.fromEntries(Object.entries(o).flatMap(([k, v]) => { const n = to(k); return n === null ? [] : [[n, v]]; }));
-  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}),
-           ...(m.cuts ? { cuts: { bones: move(m.cuts.bones) } } : {}) };
+  const cuts = m.cuts ? { ...m.cuts, bones: move(m.cuts.bones),
+                          ...(m.cuts.fills ? { fills: Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, move(f)])) } : {}) }
+                     : null;
+  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}), ...(cuts ? { cuts } : {}) };
 }
 
-/** Stage 2: the file a new fill for `bone` is written to (from the rig folder): its cut's own fill file when it has one
- *  in fill/ (a renamed bone keeps its file), else fill/<bone>.png, unless another cut names that, then a free one. */
-export function fillPath(m: RigModel, bone: string): string {
-  const bones = m.cuts?.bones ?? {};
-  const own = bones[bone]?.fill;
-  if (own && /^fill\/[a-z][a-z0-9_]*\.png$/.test(own)) return own;
-  const taken = new Set(Object.entries(bones).filter(([b]) => b !== bone).map(([, e]) => e.fill));
+/** 1.4.5: a picture's folder name under fill/: its file's name without the extension, a to z, 0 to 9 and _ (a letter
+ *  first); when another picture in `all` has the same, its folder's name in front. */
+export function pictureKey(picture: string, all: string[]): string {
+  const safe = (s: string) => {
+    const t = s.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+    return /^[a-z]/.test(t) ? t : `p_${t}`;
+  };
+  const parts = picture.replace(/\\/g, "/").split("/");
+  const stem = (p: string) => safe(p.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]*$/, ""));
+  const key = stem(picture);
+  const clash = all.some((o) => o !== picture && stem(o) === key);
+  return clash && parts.length > 1 ? `${safe(parts[parts.length - 2])}_${key}` : key;
+}
+
+/** 1.4.5: the file a new fill for `bone` on `picture` is written to (from the rig folder): its own fill file when it
+ *  has one in a picture's folder under fill/ (a renamed bone keeps its file), else fill/<picture>/<bone>.png, unless
+ *  another fill names that, then a free one. */
+export function fillPath(m: RigModel, picture: string, bone: string): string {
+  const fills = m.cuts?.fills ?? {};
+  const own = fills[picture]?.[bone]?.fill;
+  if (own && /^fill\/[a-z][a-z0-9_]*\/[a-z][a-z0-9_]*\.png$/.test(own)) return own;
+  const key = pictureKey(picture, [...Object.keys(fills), picture]);
+  const taken = new Set(Object.entries(fills).flatMap(([p, f]) =>
+    Object.entries(f).filter(([b]) => !(p === picture && b === bone)).map(([, e]) => e.fill)));
   for (let i = 1; ; i++) {
-    const p = i === 1 ? `fill/${bone}.png` : `fill/${bone}_${i}.png`;
+    const p = i === 1 ? `fill/${key}/${bone}.png` : `fill/${key}/${bone}_${i}.png`;
     if (!taken.has(p)) return p;
   }
 }
 
-/** Stage 2: one bone's cut set (or taken away: null) on the model as it is, everything else kept. */
-export function setCutEntry(m: RigModel, bone: string, entry: CutEntry | null): RigModel {
+/** 1.4.5: a bone's cut on one picture: null when the bone isn't cut, {} for the built-in fill, else its fill. */
+export function cutEntry(m: RigModel, picture: string, bone: string): CutEntry | null {
+  if (!Object.hasOwn(m.cuts?.bones ?? {}, bone)) return null;
+  return m.cuts?.fills?.[picture]?.[bone] ?? {};
+}
+
+/** 1.4.5: one bone's cut set on the model as it is, everything else kept: null, not cut at all (its fills go too); {},
+ *  cut, with the built-in fill on `picture`; a fill, cut, with that fill on `picture`. */
+export function setCutEntry(m: RigModel, picture: string, bone: string, entry: CutEntry | null): RigModel {
   const bones = { ...(m.cuts?.bones ?? {}) };
-  if (entry) bones[bone] = entry;
+  let fills = m.cuts?.fills ? Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, { ...f }])) : undefined;
+  if (entry) bones[bone] = {};
   else delete bones[bone];
-  return { ...m, cuts: { bones } };
+  if (!entry) {
+    for (const f of Object.values(fills ?? {})) delete f[bone];
+  } else if (entry.fill) {
+    fills = { ...(fills ?? {}), [picture]: { ...(fills?.[picture] ?? {}), [bone]: entry } };
+  } else if (fills?.[picture]) {
+    delete fills[picture][bone];
+  }
+  return { ...m, cuts: { ...m.cuts, bones, ...(fills ? { fills } : {}) } };
+}
+
+/** 1.4.5: `picture` left uncut (on), or cut again (off). */
+export function setSkip(m: RigModel, picture: string, on: boolean): RigModel {
+  const skip = (m.cuts?.skip ?? []).filter((p) => p !== picture);
+  if (on) skip.push(picture);
+  return { ...m, cuts: { ...(m.cuts ?? { bones: {} }), skip } };
 }
 
 /** Stage 2: the cuts a save writes: a bone with a reach circle (not the first: it holds the rest) and a painting (the
@@ -330,7 +373,14 @@ export function cutsToSave(m: RigModel): Cuts | undefined {
   const bones = m.cuts?.bones ?? {};
   const painted = (b: string) => (m.paint ? !!m.paint[b] : (m.painted ?? []).includes(b));
   const kept = m.skin.slice(1).map((c) => c.bone).filter((b) => Object.hasOwn(bones, b) && painted(b));
-  return kept.length ? { bones: Object.fromEntries(kept.map((b) => [b, bones[b]])) } : undefined;
+  if (!kept.length) return undefined;
+  const fills = Object.fromEntries(Object.entries(m.cuts?.fills ?? {}).flatMap(([p, f]) => {
+    const own = kept.filter((b) => f[b]?.fill).map((b) => [b, f[b]] as const);
+    return own.length ? [[p, Object.fromEntries(own)]] : [];
+  }));
+  const skip = m.cuts?.skip ?? [];
+  return { bones: Object.fromEntries(kept.map((b) => [b, {}])), ...(Object.keys(fills).length ? { fills } : {}),
+           ...(skip.length ? { skip: [...skip] } : {}) };
 }
 
 /** Sets (or adds) a bone's reach circle, in whole pixels, its radius at least 1. */

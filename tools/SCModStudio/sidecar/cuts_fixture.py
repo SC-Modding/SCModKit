@@ -95,6 +95,9 @@ def fixture():
         case("square", rgba, [("arm", painting(4, 4, 7, 8), None)]),
         case("overlap", rgba, [("a", painting(2, 3, 5, 7), None), ("b", painting(5, 3, 8, 7), None)]),
         case("prepared", rgba, [("arm", painting(4, 4, 7, 8), (fill, 6, 14, 14, 13))]),
+        # (1.4.5) a cut over the see-through corner: its see-through pixels stay so, never filled
+        case("see_through", rgba, [("arm", painting(7, 0, 10, 4), None)]),
+        case("see_through_prepared", rgba, [("arm", painting(7, 0, 10, 4), (fill, 6, 14, 26, 0))]),
     ], "fill": fill_case(), "fill_soft": soft_case()}
 
 

@@ -18,6 +18,7 @@ import functools as _scmk_rig_functools
 import time as _scmk_rig_time
 import builtins as _scmk_rig_builtins
 import weakref as _scmk_rig_weakref
+import hashlib as _scmk_rig_hashlib
 
 SCMK_TIERS = ("light", "medium", "high", "ultra", "extreme")
 
@@ -285,10 +286,13 @@ def _scmk_rig_fill(rgba, bw, bh, hole):
         w, h = (w + 1) // 2, (h + 1) // 2
         levels.append((w, h, chans))
     F = None
-    for w, h, chans in reversed(levels):
+    for n, (w, h, chans) in enumerate(reversed(levels)):
         K = chans[4]
         if F is None:
             F = [[(p / float(k)) if k else 0.0 for p, k in zip(c, K)] for c in chans[:4]]
+        elif n == len(levels) - 1:
+            # the finest level: only the hole's pixels are read below, and there k is 0 (the coarser level's)
+            F = [_scmk_rig_up(f, pw2, ph2, w, h) for f in F]
         else:
             F = [[(p / float(k)) if k else u for p, k, u in zip(c, K, _scmk_rig_up(f, pw2, ph2, w, h))]
                  for c, f in zip(chans[:4], F)]
@@ -306,20 +310,42 @@ def _scmk_rig_fill(rgba, bw, bh, hole):
     return out
 
 
-def _scmk_rig_cut_pictures(rgba, w, h, cuts):
+def _scmk_rig_cut_plan(w, h, cuts):
+    # (1.4.5) what a cut takes from its paintings alone, the same for every picture of the rig: for each cut with
+    # a box, (bone, box, its alpha over the box, the box grown by 16 px, the union of every cut's hole there).
+    # cuts: [(bone, paint, pw, ph, ...)], in skin order.
+    made = []
+    for c in cuts:
+        box = _scmk_rig_cut_box(c[1], c[2], c[3], w, h)
+        if box is not None:
+            made.append((c[0], c[1], c[2], c[3], box))
+    plan = []
+    for bone, paint, pw, ph, box in made:
+        g = (max(box[0] - 16, 0), max(box[1] - 16, 0), min(box[2] + 16, w), min(box[3] + 16, h))
+        hole = bytearray((g[2] - g[0]) * (g[3] - g[1]))
+        for other in made:
+            ob = other[4]
+            if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
+                oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
+                hole = bytearray(1 if p or q else 0 for p, q in zip(hole, oa))
+        plan.append((bone, box, _scmk_rig_cut_alpha(paint, pw, ph, box), g, hole))
+    return plan
+
+
+def _scmk_rig_cut_pictures(rgba, w, h, cuts, plan=None, memo=None):
     # the picture cut: (base, [(bone, part, box)]). base: the picture with every cut's hole (its alpha above 0)
     # replaced by its fill (a prepared one where given, (rgba, fw, fh, fx, fy), else the built-in fill over the box
     # grown by 16 px, every cut's hole there unknown); each part: the picture seen through its cut's alpha,
-    # see-through outside its box. cuts: [(bone, paint, pw, ph, fill or None)], in skin order.
-    made = []
-    for bone, paint, pw, ph, fill in cuts:
-        box = _scmk_rig_cut_box(paint, pw, ph, w, h)
-        if box is not None:
-            made.append((bone, paint, pw, ph, fill, box))
+    # see-through outside its box. cuts: [(bone, paint, pw, ph, fill or None)], in skin order. plan: what
+    # _scmk_rig_cut_plan gives for these cuts (1.4.5: made once for every picture of a rig), made here if None.
+    # memo: a dict kept across a rig's pictures, so pictures with the same pixels around a cut share its fill.
+    if plan is None:
+        plan = _scmk_rig_cut_plan(w, h, cuts)
+    fills = dict((c[0], c[4]) for c in cuts)
     base, parts = bytearray(rgba), []
-    for bone, paint, pw, ph, fill, box in made:
+    for bone, box, alpha, g, hole in plan:
+        fill = fills.get(bone)
         bw = box[2] - box[0]
-        alpha = _scmk_rig_cut_alpha(paint, pw, ph, box)
         part = bytearray(w * h * 4)
         for y in range(box[1], box[3]):
             i0, i1 = (y * w + box[0]) * 4, (y * w + box[2]) * 4
@@ -331,18 +357,21 @@ def _scmk_rig_cut_pictures(rgba, w, h, cuts):
         # when a prepared fill covers the whole box)
         covered = fill is not None and fill[3] <= box[0] and fill[4] <= box[1] and \
             fill[3] + fill[1] >= box[2] and fill[4] + fill[2] >= box[3]
-        g = (max(box[0] - 16, 0), max(box[1] - 16, 0), min(box[2] + 16, w), min(box[3] + 16, h))
         gw, gh = g[2] - g[0], g[3] - g[1]
-        hole = bytearray(gw * gh)
-        for other in (() if covered else made):
-            ob = other[5]
-            if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
-                oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
-                hole = bytearray(1 if p or q else 0 for p, q in zip(hole, oa))
         region = bytearray()
         for y in range(g[1], g[3]):
             region += rgba[(y * w + g[0]) * 4:(y * w + g[2]) * 4]
-        filled = None if covered else _scmk_rig_fill(region, gw, gh, hole)
+        if covered:
+            filled = None
+        else:
+            # (1.4.5) a see-through pixel under a cut had nothing in front of it: known (see-through), not filled
+            mkey = (bone, _scmk_rig_hashlib.blake2b(bytes(region), digest_size=16).digest())
+            filled = memo.get(mkey) if memo is not None else None
+            if filled is None:
+                filled = _scmk_rig_fill(region, gw, gh, bytearray(1 if p and a else 0
+                                                                  for p, a in zip(hole, region[3::4])))
+                if memo is not None:
+                    memo[mkey] = filled
         if fill is not None:
             frgba, fw, fh, fx, fy = fill
         for y in range(box[1], box[3]):
@@ -353,6 +382,8 @@ def _scmk_rig_cut_pictures(rgba, w, h, cuts):
                 if not cut[x - box[0]]:
                     continue
                 i = (y * w + x) * 4
+                if not rgba[i + 3]:
+                    continue                         # see-through: it stays so (nothing was in front)
                 if fill is not None and fx <= x < fx + fw and fy <= y < fy + fh:
                     j = ((y - fy) * fw + (x - fx)) * 4
                     base[i:i + 4] = frgba[j:j + 4]
@@ -395,6 +426,8 @@ class SCMKRig(object):
     meshes, mesh_file, mesh_path = {}, None, None  # (the mesh step) for one from a save made before meshes
 
     cuts_spec, cut_bones, cut_name, cut_paths, cut_where, cut_mod = None, (), None, {}, None, None
+
+    cut_every, cut_fills, cut_skip = False, {}, frozenset()
 
     def __init__(self, skeleton, skin):
         if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -517,6 +550,7 @@ class SCMKRig(object):
         # rig uncut; an older kit ignores the key)
         self.cuts_spec = skin.get("cuts")
         self.cut_bones, self.cut_name, self.cut_paths, self.cut_where = (), None, {}, None
+        self.cut_every, self.cut_fills, self.cut_skip = False, {}, frozenset()
         self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
         if self.floor <= 0:
             raise ValueError("root_floor is not above 0")
@@ -883,8 +917,11 @@ class SCMKRig(object):
 
     def cut_key(self):
         # what a rig's cut is made from: rigs with the same key share their pictures
+        # (1.4.5) the prepared fills and pictures left uncut too: a rig loaded again with a new fill (the live
+        # link) makes its own cut, never the old rig's
         return (self.cut_where, self.cut_name, _scmk_rig_json.dumps(self.cut_paths, sort_keys=True),
-                tuple(self.size))
+                tuple(self.size), _scmk_rig_json.dumps(getattr(self, "cut_fills", {}), sort_keys=True),
+                tuple(sorted(getattr(self, "cut_skip", ()))))
 
     def mesh_layout(self, skin, tier):
         # the skin bones (their indices) drawn by the tier's mesh values, the first 16 in skin order

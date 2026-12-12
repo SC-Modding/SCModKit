@@ -156,18 +156,25 @@ def walk(mod_folder, sub):
 
 
 def named_fills(read, present):
-    """Rigs stage 2: the fill pictures the rigs' cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}}),
-    as paths from the mod folder; read(rel) gives a file's bytes. A path leaving its rig folder is left out."""
+    """Rigs stage 2: the fill pictures the rigs' cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}}, and
+    1.4.5's {"fills": {picture: {bone: {"fill": path}}}}), as paths from the mod folder; read(rel) gives a file's
+    bytes. A path leaving its rig folder is left out."""
     out = set()
     for rel in present:
         if not (rel == "skin.json" or rel.endswith("/skin.json")):
             continue
         rig = rel[:-len("skin.json")]
         try:
-            bones = json.loads(read(rel).decode("utf-8-sig"))["cuts"]["bones"]
+            cuts = json.loads(read(rel).decode("utf-8-sig"))["cuts"]
         except Exception:
             continue
-        for e in (bones.values() if isinstance(bones, dict) else ()):
+        entries = []
+        if isinstance(cuts, dict) and isinstance(cuts.get("bones"), dict):
+            entries += list(cuts["bones"].values())
+        if isinstance(cuts, dict) and isinstance(cuts.get("fills"), dict):
+            for bones in cuts["fills"].values():
+                entries += list(bones.values()) if isinstance(bones, dict) else []
+        for e in entries:
             fill = e.get("fill") if isinstance(e, dict) else None
             parts = fill.replace("\\", "/").split("/") if isinstance(fill, str) else []
             if parts and fill[:1] not in ("/", "\\") and ":" not in fill and all(p not in ("", ".", "..") for p in parts):
@@ -182,9 +189,13 @@ def rig_fill(rel, present, named=()):
     if rel in named:
         return "pack"
     parts = rel.split("/")
-    if len(parts) < 2 or parts[-2] != "fill":
+    # fill/<file>, or (1.4.5) fill/<picture>/<file>
+    if len(parts) >= 2 and parts[-2] == "fill":
+        rig = "/".join(parts[:-2])
+    elif len(parts) >= 3 and parts[-3] == "fill":
+        rig = "/".join(parts[:-3])
+    else:
         return None
-    rig = "/".join(parts[:-2])
     if not all((rig + "/" if rig else "") + n in present for n in ("skin.json", "skeleton.json")):
         return None
     return "drop"

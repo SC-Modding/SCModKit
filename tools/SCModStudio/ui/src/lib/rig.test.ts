@@ -299,46 +299,79 @@ describe("paint and dabs follow their bone (1.3 C)", () => {
   });
 });
 
-describe("a cut follows its bone (stage 2)", () => {
+const HERO = "images/scenes/rite/hero_0.png";
+const LEGS = "images/scenes/rite/legs_1.png";
+
+describe("a cut follows its bone (stage 2, 1.4.5's form)", () => {
   it("test_cut_follows_rename_and_goes_with_painting", async () => {
     const { renameBone, removeCircle, cutsToSave } = await import("./rig");
     let m = addBone(model(), "bone1", "chest", 1100, 400);
     m = setCircle(m, "bone1", { x: 1100, y: 400, r: 40, s: 0.001 });
-    m = { ...m, paint: { bone1: "AAAA" }, cuts: { bones: { bone1: { fill: "fill/bone1.png", at: [1000, 300] } } } };
+    m = { ...m, paint: { bone1: "AAAA" },
+          cuts: { bones: { bone1: {} }, fills: { [HERO]: { bone1: { fill: "fill/hero_0/bone1.png", at: [1000, 300] } } },
+                  skip: [LEGS] } };
     const r = renameBone(m, "bone1", "sleeve", model().bones.map((b) => b.name));
-    expect(r.cuts).toEqual({ bones: { sleeve: { fill: "fill/bone1.png", at: [1000, 300] } } });   // the path as written
+    expect(r.cuts).toEqual({ bones: { sleeve: {} }, fills: { [HERO]: { sleeve: { fill: "fill/hero_0/bone1.png", at: [1000, 300] } } },
+                             skip: [LEGS] });                                    // the path as written
     expect(cutsToSave(r)).toEqual(r.cuts);
     expect(cutsToSave({ ...r, paint: {} })).toBeUndefined();                    // erased to nothing: the cut goes
-    expect(removeBone(r, "sleeve").cuts).toEqual({ bones: {} });
+    expect(removeBone(r, "sleeve").cuts).toEqual({ bones: {}, fills: { [HERO]: {} }, skip: [LEGS] });
     expect(cutsToSave(removeCircle(r, "sleeve"))).toBeUndefined();               // no circle: can't be cut
-    const first = { ...r, paint: { ...r.paint, root: "AAAA" }, cuts: { bones: { ...r.cuts!.bones, root: {} } } };
+    const first = { ...r, paint: { ...r.paint, root: "AAAA" }, cuts: { ...r.cuts!, bones: { ...r.cuts!.bones, root: {} } } };
     expect(Object.keys(cutsToSave(first)!.bones)).toEqual(["sleeve"]);           // the first bone holds the rest
     expect(cutsToSave(model())).toBeUndefined();
     const { paint: _, ...unread } = r;                                            // paintings not read yet: the files'
     expect(cutsToSave({ ...unread, painted: ["sleeve"] })).toEqual(r.cuts);
+    // a fill of a bone no longer cut, an empty picture's fills, an empty skip: not saved
+    const loose = { ...r, cuts: { bones: { sleeve: {} }, fills: { [HERO]: { gone: { fill: "fill/hero_0/gone.png", at: [0, 0] as [number, number] } } }, skip: [] } };
+    expect(cutsToSave(loose)).toEqual({ bones: { sleeve: {} } });
   });
 });
 
-describe("setCutEntry (the final review: a finished fill lands on the model as it is now)", () => {
-  it("sets one bone's cut and keeps every other change", async () => {
-    const { setCutEntry } = await import("./rig");
+describe("setCutEntry (a picture's fill lands on the model as it is now)", () => {
+  it("cuts a bone, sets or clears one picture's fill, and keeps every other change", async () => {
+    const { setCutEntry, cutEntry } = await import("./rig");
     const m = { ...model(), cuts: { bones: { chest: {} } }, root_floor: 0.5 };
-    const out = setCutEntry(m, "belly", { fill: "fill/belly.png", at: [1, 2] });
-    expect(out.cuts).toEqual({ bones: { chest: {}, belly: { fill: "fill/belly.png", at: [1, 2] } } });
+    const out = setCutEntry(m, LEGS, "belly", { fill: "fill/legs_1/belly.png", at: [1, 2] });
+    expect(out.cuts).toEqual({ bones: { chest: {}, belly: {} }, fills: { [LEGS]: { belly: { fill: "fill/legs_1/belly.png", at: [1, 2] } } } });
     expect(out.root_floor).toBe(0.5);
-    expect(setCutEntry(out, "chest", null).cuts).toEqual({ bones: { belly: { fill: "fill/belly.png", at: [1, 2] } } });
-    expect(setCutEntry(model(), "chest", {}).cuts).toEqual({ bones: { chest: {} } });
+    expect(cutEntry(out, LEGS, "belly")).toEqual({ fill: "fill/legs_1/belly.png", at: [1, 2] });
+    expect(cutEntry(out, HERO, "belly")).toEqual({});                              // cut, the built-in fill there
+    expect(cutEntry(out, HERO, "arm")).toBeNull();                                 // not cut
+    expect(setCutEntry(out, LEGS, "belly", {}).cuts).toEqual({ bones: { chest: {}, belly: {} }, fills: { [LEGS]: {} } });
+    expect(setCutEntry(out, LEGS, "belly", null).cuts).toEqual({ bones: { chest: {} }, fills: { [LEGS]: {} } });   // not cut at all
+    expect(setCutEntry(model(), HERO, "chest", {}).cuts).toEqual({ bones: { chest: {} } });
+  });
+
+  it("setSkip leaves a picture uncut, or cut again", async () => {
+    const { setSkip } = await import("./rig");
+    const m = { ...model(), cuts: { bones: { chest: {} } } };
+    const out = setSkip(m, LEGS, true);
+    expect(out.cuts).toEqual({ bones: { chest: {} }, skip: [LEGS] });
+    expect(setSkip(out, LEGS, true).cuts!.skip).toEqual([LEGS]);
+    expect(setSkip(out, LEGS, false).cuts).toEqual({ bones: { chest: {} }, skip: [] });
   });
 });
 
-describe("fillPath (a fill never overwrites one another cut names)", () => {
-  it("keeps a cut's own file, else the bone's, else a free one", async () => {
+describe("fillPath (a fill per picture, never over one another cut names)", () => {
+  it("keeps a cut's own file, else the picture's folder and the bone, else a free one", async () => {
     const { fillPath } = await import("./rig");
-    const m = { ...model(), cuts: { bones: { sleeve: { fill: "fill/bone3.png", at: [1, 2] as [number, number] }, chest: {} } } };
-    expect(fillPath(m, "sleeve")).toBe("fill/bone3.png");                 // renamed: its own file, as written
-    expect(fillPath(m, "chest")).toBe("fill/chest.png");
-    expect(fillPath(m, "bone3")).toBe("fill/bone3_2.png");                // the name another cut still uses
-    const odd = { ...m, cuts: { bones: { chest: { fill: "art/x.png", at: [0, 0] as [number, number] } } } };
-    expect(fillPath(odd, "chest")).toBe("fill/chest.png");                // a hand-written path elsewhere: not written over
+    const m = { ...model(), cuts: { bones: { sleeve: {}, chest: {} },
+                                    fills: { [HERO]: { sleeve: { fill: "fill/hero_0/bone3.png", at: [1, 2] as [number, number] } } } } };
+    expect(fillPath(m, HERO, "sleeve")).toBe("fill/hero_0/bone3.png");          // renamed: its own file, as written
+    expect(fillPath(m, HERO, "chest")).toBe("fill/hero_0/chest.png");
+    expect(fillPath(m, HERO, "bone3")).toBe("fill/hero_0/bone3_2.png");         // the name another cut still uses
+    expect(fillPath(m, LEGS, "chest")).toBe("fill/legs_1/chest.png");
+    const odd = { ...m, cuts: { bones: { chest: {} }, fills: { [HERO]: { chest: { fill: "art/x.png", at: [0, 0] as [number, number] } } } } };
+    expect(fillPath(odd, HERO, "chest")).toBe("fill/hero_0/chest.png");         // a hand-written path elsewhere: not written over
+  });
+
+  it("pictureKey: the file's name, safe, and the folder's in front on a clash", async () => {
+    const { pictureKey } = await import("./rig");
+    expect(pictureKey("images/scenes/rite/legs_1.png", [])).toBe("legs_1");
+    expect(pictureKey("a/legs_1.png", ["a/legs_1.png", "b/legs_1.png"])).toBe("a_legs_1");
+    expect(pictureKey("pic.png", ["pic.png"])).toBe("pic");
+    expect(pictureKey("images/Body-Main 2.webp", [])).toBe("body_main_2");
+    expect(pictureKey("images/2.png", [])).toBe("p_2");                          // a letter first, as a fill name needs
   });
 });

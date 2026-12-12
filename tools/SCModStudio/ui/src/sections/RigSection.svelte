@@ -36,6 +36,8 @@
   import { addKey, bakedKeys, keyRows, posedFromDrag, removeKey, setKey, type Term } from "../lib/motion";
   import { dragSlide, dragTurn, poseNote } from "../lib/posing";
   import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
+  import { pickedUrl, scenePictures, uncaughtWarnings } from "../lib/scenepics";
+  import type { SceneInfo } from "../lib/api";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
            addBoneDragged, cutsToSave, keptSelection, setCutEntry, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
@@ -57,9 +59,16 @@
   let saved = $state(kept.saved);
   let picture = $state<Picture | null>(kept.picture);
   let savedPicture = $state(kept.savedPicture);
+  // (1.4.5) the rig's own picture by the name a scene's cuts know it by (a game path, or a file beside the skin)
+  const pictureName = $derived(picture ? ("game" in picture ? picture.game : picture.file) : null);
+  // (1.4.5) Cut it out's pictures: every one of the scene's the rig bends, as the game's files show them (the rig's
+  // own first); the one picked, its picture (the game's, by reference) shown in the preview and the canvas
+  let cutPick = $state<string | null>(null);
+  let cutLoaded = $state<{ name: string; url: string | null } | null>(null);   // the picked picture, for its name
   let errors = $state<string[]>(kept.errors);
   let sceneFiles = $state<string | null>(kept.sceneFiles);
-  $effect(() => rigState.set({ folder, model, saved, picture, savedPicture, errors, sceneFiles }));
+  let scene = $state<SceneInfo | null>(kept.scene ?? null);
+  $effect(() => rigState.set({ folder, model, saved, picture, savedPicture, errors, sceneFiles, scene }));
   let url = $state<string | null>(null);
   // 1.3.1: the zoomed view, shared by Edit, Motion and Preview; null is Fit (the whole picture)
   let view = $state<View | null>(null);
@@ -79,6 +88,12 @@
   let typed = $state("");
   let newFolder = $state("");
   let names = $state<string[]>([]);
+  const cutChoices = $derived(pictureName ? scenePictures(scene, names, pictureName) : []);
+  const cutOn = $derived(cutPick && cutChoices.includes(cutPick) ? cutPick : pictureName);
+  // Cut it out's picture: null while the picked one loads (no fill from another picture's pixels); the canvas and
+  // the preview show the rig's own meanwhile
+  const cutUrl = $derived(pickedUrl(cutOn, pictureName, url, cutLoaded));
+  const shownUrl = $derived(cutUrl ?? url);
   let importing = $state<{ source: string; spine: boolean; folder: string } | null>(null);
   let importNotes = $state<string[]>([]);       // what the kit leaves out of the rig imported last
   // the Mask tool: what's drawn on the canvas, and the mask shown over the rig (its file, read by reference)
@@ -274,7 +289,8 @@
   const drawn = $derived(model ? drawnSkin(model, tier) : []);
   // the mask is only the picture's when it's the rig's size (a picture of another size is drawn stretched)
   const checkMask = $derived(model && opaque && loaded && loaded[0] === model.size[0] && loaded[1] === model.size[1] ? opaque : null);
-  const warnings = $derived(model ? rigWarnings(model, checkMask, paintReady) : []);
+  const warnings = $derived(model ? [...rigWarnings(model, checkMask, paintReady),
+                                     ...(model.cuts && pictureName ? uncaughtWarnings(scene, names, pictureName) : [])] : []);
   // the tint follows each change, a moment after the last (a drag moves it many times)
   // (only while the picture shows, in the edit view; each new picture's URL lets the last one go)
   $effect(() => {
@@ -369,9 +385,33 @@
   // the mesh step: the previewed tier's mesh, from the paintings the preview was made from
   // stage 2: the cut picture's base and parts for the preview, from the model shown (its paintings, cuts and fills: a
   // fill read by the path its cut names, as the game reads it); made again only when that model or the picture changes
+  $effect(() => {
+    const p = cutOn, own = pictureName;
+    const drop = () => {
+      const old = untrack(() => cutLoaded);
+      if (old?.url) URL.revokeObjectURL(old.url);
+    };
+    if (!p || p === own) {
+      drop();
+      cutLoaded = null;
+      return;
+    }
+    let stale = false;
+    void loadPic(p).then((u) => {
+      if (stale) {
+        if (u) URL.revokeObjectURL(u);
+        return;
+      }
+      drop();
+      cutLoaded = { name: p, url: u };
+    });
+    return () => {
+      stale = true;
+    };
+  });
   let cutNow = $state.raw<CutView | null>(null);
   $effect(() => {
-    const m = playing ? shownFor : null, u = url, at = folder;
+    const m = playing ? shownFor : null, u = cutUrl, at = folder, name = cutOn ?? "";   // the picked picture's own pixels
     if (!m || !u || !cutsToSave(m)) {
       cutNow = null;
       return;
@@ -380,7 +420,7 @@
     (async () => {
       const picture = await pixelsOf(u);
       const fills: Record<string, Pixels | null> = {};
-      for (const [bone, e] of Object.entries(cutsToSave(m)!.bones)) {
+      for (const [bone, e] of Object.entries(cutsToSave(m)!.fills?.[name] ?? {})) {
         if (!e.fill) continue;
         const r = await api.rigPicture(null, at, { file: e.fill });
         let f: Pixels | null = null;
@@ -396,7 +436,7 @@
         }
         fills[bone] = f;
       }
-      if (!stale) cutNow = cutView(m, picture, fills);
+      if (!stale) cutNow = cutView(m, picture, fills, name);
     })().catch(() => {
       if (!stale) cutNow = null;
     });
@@ -453,7 +493,7 @@
   });
 
   // again: the same rig read back after a save: the view, the bone chosen, the preview and the picture stay
-  function took(o: { model: RigModel; picture: Picture | null; errors: string[]; scene_files: string | null }, at: string,
+  function took(o: { model: RigModel; picture: Picture | null; errors: string[]; scene_files: string | null; scene?: SceneInfo | null }, at: string,
                 again = false) {
     try {
       localStorage.setItem(LAST, at);
@@ -477,6 +517,9 @@
     savedPicture = JSON.stringify(o.picture);
     errors = o.errors;
     sceneFiles = o.scene_files;
+    scene = o.scene ?? null;
+    if (!again) cutPick = null;
+    if (scene) void loadNames();
     if (again) {
       selected = keptSelection(o.model, selected);
       return;
@@ -986,7 +1029,7 @@
       <div class="canvas" use:zoomPan={{ W: model.size[0], H: model.size[1], get: () => view ?? fitView(model!.size[0], model!.size[1]),
                                           set: (v) => (view = v.w >= model!.size[0] ? null : v) }}>
         {#if playing && shown && !shown.errors.length}
-          <RigPreview {view} preview={shown} {url} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow} mesh={meshNow} cut={cutNow}
+          <RigPreview {view} preview={shown} url={shownUrl} {note} {anim} tier={look.tier} {clock} amount={look.force / 100} showBones={look.bones} maps={mapsNow} mesh={meshNow} cut={cutNow}
                       ontick={(p) => (phase = p)} {posing} {ghosts} pickable={look.view === "motion"}
                       onpick={(n) => (selected = n)} ondrag={poseDragged} />
         {:else if playing && shown}
@@ -994,7 +1037,7 @@
         {:else if playing}
           <p class="loading">Getting the preview…</p>
         {:else}
-          <RigCanvas {view} {meshLines} {model} {url} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
+          <RigCanvas {view} {meshLines} {model} url={shownUrl} {selected} {tool} {placing} onadd={addDragged} onchange={(m) => setModel(m, "canvas")}
                      tint={whatMoves ? tintUrl : null} onpoint={(x, y) => (pointSaid = pointText(model!, drawn, x, y, paintedNow))}
                      onselect={(n) => (selected = n)} onerror={(t) => push("error", t)}
                      mask={tool === "mask" ? maskDraw : null} overlay={tool === "mask" ? overlayUrl : null}
@@ -1084,8 +1127,9 @@
           <input type="range" min="0" max="100" step="5" bind:value={hardness} aria-label="Brush hardness" />
         </div>
         {#if selected}
-          <CutPanel {api} {model} bone={selected} {folder} {url} onchange={(m) => setModel(m)} {push}
-                    onentry={(at, b, e) => { if (at === folder && model) setModel(setCutEntry(model, b, e)); }} />
+          <CutPanel {api} {model} bone={selected} {folder} url={cutUrl} picture={cutOn ?? ""} choices={cutChoices}
+                    onpick={(p) => (cutPick = p)} onchange={(m) => setModel(m)} {push}
+                    onentry={(at, p, b, e) => { if (at === folder && model) setModel(setCutEntry(model, p, b, e)); }} />
         {/if}
         <p class="muted">Paint where the bone moves the picture, erase where it shouldn't. Each stroke goes into the
           rig's mesh when you save, which the game bends the picture by at every quality (an older kit draws the

@@ -173,6 +173,15 @@ The tools, over the canvas, as icons too (since 0.11.0):
   Preview and Motion draw the cut as the game does. A fill picture is made from the game's art, so it never goes out
   loose: **Make the zip** packs every rig's fills into `<mod id>_fills.rpa`. A kit before 1.4.0 plays the rig
   uncut.
+
+  **Every picture of a scene** (since SC Mod Kit 1.4.5): the cut cuts every picture the rig bends (a scene's outfit
+  stages, the pictures stacked over her body), and in the game the part moves over all of them. **Fills for** picks
+  one of the scene's pictures (the rig's own first): Preview and the canvas show it, and Export the hole, Use a picture
+  and AI fill make that picture's fill, in `fill/<picture>/` (`fill/legs_1/sleeve.png`). Each picture without a fill
+  of its own gets the built-in one. **Skip this picture** leaves one uncut (an outfit layer whose part shouldn't move
+  with the bone). **Check the rig** warns about a picture of the game named like the scene's that no layer catches:
+  it would show above the parts. A rig cut before opens with its fills under its own picture and saves in the new
+  form, which needs SC Mod Kit 1.4.5.
 - **Mesh** (the grid icon, since 0.11.0): the points the game bends the picture by, at the quality tier chosen in
   Preview, drawn over it, with how many ("High: 3,120 points of 3,600"). With a bone painted, **Save the rig** builds
   a mesh a tier: the tier's grid, its squares split small along every painted edge, so the edge bends where you

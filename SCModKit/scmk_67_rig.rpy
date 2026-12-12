@@ -44,6 +44,7 @@ init -880 python:
     import time as _scmk_rig_time
     import builtins as _scmk_rig_builtins
     import weakref as _scmk_rig_weakref
+    import hashlib as _scmk_rig_hashlib
 
     # JSON gives plain lists and dicts; in the store, list and dict are Ren'Py's revertable kinds
     _SCMK_RIG_LIST, _SCMK_RIG_DICT = _scmk_rig_builtins.list, _scmk_rig_builtins.dict
@@ -278,10 +279,13 @@ init -880 python:
             w, h = (w + 1) // 2, (h + 1) // 2
             levels.append((w, h, chans))
         F = None
-        for w, h, chans in reversed(levels):
+        for n, (w, h, chans) in enumerate(reversed(levels)):
             K = chans[4]
             if F is None:
                 F = [[(p / float(k)) if k else 0.0 for p, k in zip(c, K)] for c in chans[:4]]
+            elif n == len(levels) - 1:
+                # the finest level: only the hole's pixels are read below, and there k is 0 (the coarser level's)
+                F = [_scmk_rig_up(f, pw2, ph2, w, h) for f in F]
             else:
                 F = [[(p / float(k)) if k else u for p, k, u in zip(c, K, _scmk_rig_up(f, pw2, ph2, w, h))]
                      for c, f in zip(chans[:4], F)]
@@ -298,20 +302,41 @@ init -880 python:
                               for fc, fa, ao, h, c in zip(Fc, Fa, a_out, hole, rgba[i::4]))
         return out
 
-    def _scmk_rig_cut_pictures(rgba, w, h, cuts):
+    def _scmk_rig_cut_plan(w, h, cuts):
+        # (1.4.5) what a cut takes from its paintings alone, the same for every picture of the rig: for each cut with
+        # a box, (bone, box, its alpha over the box, the box grown by 16 px, the union of every cut's hole there).
+        # cuts: [(bone, paint, pw, ph, ...)], in skin order.
+        made = []
+        for c in cuts:
+            box = _scmk_rig_cut_box(c[1], c[2], c[3], w, h)
+            if box is not None:
+                made.append((c[0], c[1], c[2], c[3], box))
+        plan = []
+        for bone, paint, pw, ph, box in made:
+            g = (max(box[0] - 16, 0), max(box[1] - 16, 0), min(box[2] + 16, w), min(box[3] + 16, h))
+            hole = bytearray((g[2] - g[0]) * (g[3] - g[1]))
+            for other in made:
+                ob = other[4]
+                if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
+                    oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
+                    hole = bytearray(1 if p or q else 0 for p, q in zip(hole, oa))
+            plan.append((bone, box, _scmk_rig_cut_alpha(paint, pw, ph, box), g, hole))
+        return plan
+
+    def _scmk_rig_cut_pictures(rgba, w, h, cuts, plan=None, memo=None):
         # the picture cut: (base, [(bone, part, box)]). base: the picture with every cut's hole (its alpha above 0)
         # replaced by its fill (a prepared one where given, (rgba, fw, fh, fx, fy), else the built-in fill over the box
         # grown by 16 px, every cut's hole there unknown); each part: the picture seen through its cut's alpha,
-        # see-through outside its box. cuts: [(bone, paint, pw, ph, fill or None)], in skin order.
-        made = []
-        for bone, paint, pw, ph, fill in cuts:
-            box = _scmk_rig_cut_box(paint, pw, ph, w, h)
-            if box is not None:
-                made.append((bone, paint, pw, ph, fill, box))
+        # see-through outside its box. cuts: [(bone, paint, pw, ph, fill or None)], in skin order. plan: what
+        # _scmk_rig_cut_plan gives for these cuts (1.4.5: made once for every picture of a rig), made here if None.
+        # memo: a dict kept across a rig's pictures, so pictures with the same pixels around a cut share its fill.
+        if plan is None:
+            plan = _scmk_rig_cut_plan(w, h, cuts)
+        fills = dict((c[0], c[4]) for c in cuts)
         base, parts = bytearray(rgba), []
-        for bone, paint, pw, ph, fill, box in made:
+        for bone, box, alpha, g, hole in plan:
+            fill = fills.get(bone)
             bw = box[2] - box[0]
-            alpha = _scmk_rig_cut_alpha(paint, pw, ph, box)
             part = bytearray(w * h * 4)
             for y in range(box[1], box[3]):
                 i0, i1 = (y * w + box[0]) * 4, (y * w + box[2]) * 4
@@ -323,18 +348,21 @@ init -880 python:
             # when a prepared fill covers the whole box)
             covered = fill is not None and fill[3] <= box[0] and fill[4] <= box[1] and \
                 fill[3] + fill[1] >= box[2] and fill[4] + fill[2] >= box[3]
-            g = (max(box[0] - 16, 0), max(box[1] - 16, 0), min(box[2] + 16, w), min(box[3] + 16, h))
             gw, gh = g[2] - g[0], g[3] - g[1]
-            hole = bytearray(gw * gh)
-            for other in (() if covered else made):
-                ob = other[5]
-                if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
-                    oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
-                    hole = bytearray(1 if p or q else 0 for p, q in zip(hole, oa))
             region = bytearray()
             for y in range(g[1], g[3]):
                 region += rgba[(y * w + g[0]) * 4:(y * w + g[2]) * 4]
-            filled = None if covered else _scmk_rig_fill(region, gw, gh, hole)
+            if covered:
+                filled = None
+            else:
+                # (1.4.5) a see-through pixel under a cut had nothing in front of it: known (see-through), not filled
+                mkey = (bone, _scmk_rig_hashlib.blake2b(bytes(region), digest_size=16).digest())
+                filled = memo.get(mkey) if memo is not None else None
+                if filled is None:
+                    filled = _scmk_rig_fill(region, gw, gh, bytearray(1 if p and a else 0
+                                                                      for p, a in zip(hole, region[3::4])))
+                    if memo is not None:
+                        memo[mkey] = filled
             if fill is not None:
                 frgba, fw, fh, fx, fy = fill
             for y in range(box[1], box[3]):
@@ -345,6 +373,8 @@ init -880 python:
                     if not cut[x - box[0]]:
                         continue
                     i = (y * w + x) * 4
+                    if not rgba[i + 3]:
+                        continue                         # see-through: it stays so (nothing was in front)
                     if fill is not None and fx <= x < fx + fw and fy <= y < fy + fh:
                         j = ((y - fy) * fw + (x - fx)) * 4
                         base[i:i + 4] = frgba[j:j + 4]
@@ -416,6 +446,8 @@ init -880 python:
         meshes, mesh_file, mesh_path = {}, None, None  # (the mesh step) for one from a save made before meshes
         # (stage 2) cuts: for one from a save made before them (and the defaults until the loader checks a rig's)
         cuts_spec, cut_bones, cut_name, cut_paths, cut_where, cut_mod = None, (), None, {}, None, None
+        # (1.4.5) every picture the rig bends cut ("cuts" without "picture"), prepared fills by picture, pictures left
+        cut_every, cut_fills, cut_skip = False, {}, frozenset()
 
         def __init__(self, skeleton, skin):
             if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -538,6 +570,7 @@ init -880 python:
             # rig uncut; an older kit ignores the key)
             self.cuts_spec = skin.get("cuts")
             self.cut_bones, self.cut_name, self.cut_paths, self.cut_where = (), None, {}, None
+            self.cut_every, self.cut_fills, self.cut_skip = False, {}, frozenset()
             self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
             if self.floor <= 0:
                 raise ValueError("root_floor is not above 0")
@@ -905,21 +938,45 @@ init -880 python:
             return cells
 
         # ---- cuts (stage 2): the picture with its cut parts' holes filled, and the parts, made in memory once ----
-        def cut_pictures(self, log=None):
+        def picture_name(self, picture):
+            # (1.4.5) the name a picture is known by in "cuts": its path (an Image's file, a displayable showing one);
+            # None when it has none
+            d = _scmk_motion_plain(picture)
+            name = d if isinstance(d, str) else getattr(d, "filename", None)
+            return name.replace("\\", "/") if isinstance(name, str) else None
+
+        def make_cuts(self, names, log=None):
+            # (1.4.5) every named picture's cut made now (a scene's, when it first comes on); the seconds it took
+            start = _scmk_rig_time.perf_counter()
+            for name in names:
+                if name:
+                    self.cut_pictures(name, log=log)
+            return _scmk_rig_time.perf_counter() - start
+
+        def cut_pictures(self, picture=None, log=None):
             # {"base": the picture with the holes filled, "parts": [(bone, the picture seen through its cut)],
             # "leave_out": the bones cut} as in-memory pictures, made once and kept outside the rig (a save holds the
             # rig, never these: a rig loaded from one makes them again); None when it has no usable cut. Anything
-            # wrong: one line in the log, that bone (or the rig) uncut.
+            # wrong: one line in the log, that bone (or the rig) uncut. picture: the picture's name (1.4.5, every
+            # picture cut); None: the one picture "cuts" names (1.4.0's form).
             if not self.cut_bones:
                 return None
-            made = _SCMK_RIG_CUTS.get(self)
+            name = picture if picture is not None else self.cut_name
+            if not name or (self.cut_every and picture is None) or (not self.cut_every and name != self.cut_name):
+                return None
+            if name in self.cut_skip:
+                return None
+            store = _SCMK_RIG_CUTS.get(self)
+            if store is None:
+                store = _SCMK_RIG_CUTS[self] = {}
+            made = store.get(name)
             if made is not None:
                 return made or None
             # a rig restored from a save: the rig the game loaded from the same files has made them already
-            key = self.cut_key()
+            key = self.cut_key() + (name,)
             twin = _SCMK_RIG_CUT_TWINS.get(key)
-            if twin is not None and twin is not self and _SCMK_RIG_CUTS.get(twin) is not None:
-                made = _SCMK_RIG_CUTS[self] = _SCMK_RIG_CUTS[twin]
+            if twin is not None and twin is not self and (_SCMK_RIG_CUTS.get(twin) or {}).get(name) is not None:
+                made = store[name] = _SCMK_RIG_CUTS[twin][name]
                 return made or None
             mod = scmk.mod(self.cut_mod) if self.cut_mod else None
             log = log or (mod.log if mod is not None else scmk.me.log)
@@ -931,28 +988,45 @@ init -880 python:
             made = False
             try:
                 try:
-                    rgba, w, h = _scmk_rig_read_rgba(self.cut_name)
+                    rgba, w, h = _scmk_rig_read_rgba(name)
                 except Exception as e:
                     rgba = None
-                    say("{}: the picture {} couldn't be read ({}); the rig draws uncut".format(bones, self.cut_name, e))
+                    say("{}: the picture {} couldn't be read ({}); the rig draws uncut".format(bones, name, e))
                 if rgba is not None and (w, h) != tuple(self.size):
                     say("{}: the picture {} is {} x {}, not the rig's {} x {}; the rig draws uncut".format(
-                        bones, self.cut_name, w, h, self.size[0], self.size[1]))
+                        bones, name, w, h, self.size[0], self.size[1]))
                 elif rgba is not None:
                     pw, ph = (w + 3) // 4, (h + 3) // 4
+                    # the paintings and what they give (the cut's box, alpha and hole): read and worked out once for
+                    # every picture of the rig (1.4.5), kept outside it like its pictures
+                    planned = _SCMK_RIG_CUT_PLANS.get(self)
+                    if planned is None:
+                        paints = []
+                        for bone in self.cut_bones:
+                            paint_path = self.cut_paths[bone][0]
+                            try:
+                                paint, a, b = _scmk_rig_read_rgba(paint_path)
+                            except Exception as e:
+                                say("{}: its painting {} couldn't be read ({}); that bone is drawn uncut".format(
+                                    bone, paint_path, e))
+                                continue
+                            if (a, b) != (pw, ph):
+                                say("{}: the painting is {} x {}, not {} x {}; that bone is drawn uncut".format(
+                                    bone, a, b, pw, ph))
+                                continue
+                            paints.append((bone, bytearray(paint[3::4]), pw, ph))
+                        planned = _SCMK_RIG_CUT_PLANS[self] = (paints, _scmk_rig_cut_plan(w, h, paints), {})
+                    paints, plan, memo = planned
+                    if self.cut_every and not any(
+                            rgba[(y * w + box[0]) * 4 + 3:(y * w + box[2]) * 4:4].strip(b"\0")
+                            for bone, box, alpha, g, hole in plan for y in range(box[1], box[3])):
+                        # nothing of this picture under any cut (an outfit layer see-through there): drawn uncut
+                        paints, plan = [], []
                     cuts = []
-                    for bone in self.cut_bones:
+                    for bone, paint, pw, ph in paints:
                         paint_path, fill_path, at = self.cut_paths[bone]
-                        try:
-                            paint, a, b = _scmk_rig_read_rgba(paint_path)
-                        except Exception as e:
-                            say("{}: its painting {} couldn't be read ({}); that bone is drawn uncut".format(
-                                bone, paint_path, e))
-                            continue
-                        if (a, b) != (pw, ph):
-                            say("{}: the painting is {} x {}, not {} x {}; that bone is drawn uncut".format(
-                                bone, a, b, pw, ph))
-                            continue
+                        if self.cut_every:
+                            fill_path, at = (self.cut_fills.get(name) or {}).get(bone, (None, None))
                         fill = None
                         if fill_path:
                             try:
@@ -963,26 +1037,37 @@ init -880 python:
                             except Exception as e:
                                 say("{}: its fill {} couldn't be read ({}); its built-in fill is used".format(
                                     bone, fill_path, e))
-                        cuts.append((bone, bytearray(paint[3::4]), pw, ph, fill))
+                        cuts.append((bone, paint, pw, ph, fill))
                     if cuts:
-                        base, parts = _scmk_rig_cut_pictures(rgba, w, h, cuts)
+                        base, parts = _scmk_rig_cut_pictures(rgba, w, h, cuts, plan, memo)
+                        if self.cut_every:
+                            # (1.4.5) a part with nothing in it (the picture see-through under the cut) isn't drawn;
+                            # the base leaves out every cut bone, the ones whose shaders were made at load (the
+                            # loader kept only bones whose painting gives a cut). Nothing under any cut: uncut.
+                            leave = tuple(self.cut_bones)
+                            parts = [(bone, part, box) for bone, part, box in parts if part[3::4].strip(b"\0")]
+                        else:
+                            leave = tuple(bone for bone, part, box in parts)
                         if parts:
-                            made = {"base": _scmk_rig_surface(base, w, h, self.cut_name + "#cut"),
-                                    "parts": [(bone, _scmk_rig_surface(part, w, h, self.cut_name + "#" + bone))
+                            made = {"base": _scmk_rig_surface(base, w, h, name + "#cut"),
+                                    "parts": [(bone, _scmk_rig_part(part, w, box, name + "#" + bone))
                                               for bone, part, box in parts],
-                                    "leave_out": tuple(bone for bone, part, box in parts)}
-                            log("{}: cut made in {:.2f} s".format(where, _scmk_rig_time.perf_counter() - start))
+                                    "leave_out": leave}
+                            log("{}: cut {} made in {:.2f} s".format(where, name, _scmk_rig_time.perf_counter() - start))
             except Exception as e:                      # anything at all: the cut goes, never the rig
                 made = False
                 say("{}: it couldn't be made ({}); the rig draws uncut".format(bones, e))
-            _SCMK_RIG_CUTS[self] = made
+            store[name] = made
             _SCMK_RIG_CUT_TWINS[key] = self
             return made or None
 
         def cut_key(self):
             # what a rig's cut is made from: rigs with the same key share their pictures
+            # (1.4.5) the prepared fills and pictures left uncut too: a rig loaded again with a new fill (the live
+            # link) makes its own cut, never the old rig's
             return (self.cut_where, self.cut_name, _scmk_rig_json.dumps(self.cut_paths, sort_keys=True),
-                    tuple(self.size))
+                    tuple(self.size), _scmk_rig_json.dumps(getattr(self, "cut_fills", {}), sort_keys=True),
+                    tuple(sorted(getattr(self, "cut_skip", ()))))
 
         def mesh_layout(self, skin, tier):
             # the skin bones (their indices) drawn by the tier's mesh values, the first 16 in skin order
@@ -1070,13 +1155,11 @@ init -880 python:
             return layer
 
         def is_cut(self, picture):
-            # (stage 2) is this the picture "cuts" names, and is its cut made?
+            # (stage 2) is this picture cut ("cuts" names it, or every picture is cut, 1.4.5), and is its cut made?
             if not self.cut_bones:
                 return False
-            d = _scmk_motion_plain(picture)
-            name = d if isinstance(d, str) else getattr(d, "filename", None)
-            return isinstance(name, str) and name.replace("\\", "/") == self.cut_name and \
-                self.cut_pictures() is not None
+            name = self.picture_name(picture)
+            return name is not None and self.cut_pictures(name) is not None
 
         def matrix(self, m):
             # a bone's matrix from a pose as Ren'Py's Matrix: row-major 4x4, for matrixtransform
@@ -1147,12 +1230,15 @@ init -880 python:
                 return Fixed(*shown, xysize=rig.size), delay
             return DynamicDisplayable(frame)
 
-    def _scmk_rig_bent_cut(rig, keep, key, picture, pose):
-        # (stage 2) the cut picture as its layers, kept in keep under key: the base (the picture with the holes filled)
-        # bent with the cut bones left out, then each part bent by the whole skin; None for any other picture
-        if not rig.is_cut(picture):
+    def _scmk_rig_cut_layers(rig, keep, key, picture, pose):
+        # (stage 2) a cut picture as its layers, kept in keep under key: (the base, the picture with the holes filled,
+        # bent with the cut bones left out; [each part, bent by the whole skin]); None for a picture that isn't cut
+        if not rig.cut_bones:
             return None
-        cut = rig.cut_pictures()
+        name = rig.picture_name(picture)
+        cut = rig.cut_pictures(name) if name is not None else None
+        if cut is None:
+            return None
         layers = []
         for role, slot, d, leave in [("base", ("base",), cut["base"], cut["leave_out"])] + \
                 [(b, ("part", b), p, ()) for b, p in cut["parts"]]:
@@ -1163,7 +1249,16 @@ init -880 python:
             else:
                 layer.set_picture(d)
                 layer.set_pose(pose)
+            layer.cut_picture = name if rig.cut_every else None
             layers.append(layer)
+        return layers[0], layers[1:]
+
+    def _scmk_rig_bent_cut(rig, keep, key, picture, pose):
+        # (stage 2) the cut picture as one group of its layers (the base, then each part); None for any other picture
+        got = _scmk_rig_cut_layers(rig, keep, key, picture, pose)
+        if got is None:
+            return None
+        layers = [got[0]] + got[1]
         memo = keep.get((key, "cut"))
         if memo is None or len(memo[0]) != len(layers) or not all(a is b for a, b in zip(memo[0], layers)):
             memo = keep[(key, "cut")] = (tuple(layers), Fixed(*layers, xysize=rig.size))
@@ -1269,6 +1364,7 @@ init -880 python:
         _mapped, _maps_off = (), False          # (1.3) for a layer restored from a save made before maps
         leave_out = ()                           # (stage 2) for one from a save made before cuts
         cut_role = None                          # (stage 2) "base", or the part's bone: its picture is its rig's cut
+        cut_picture = None                       # (1.4.5) the picture whose cut it is (None: the rig's one cut picture)
 
         def __getstate__(self):
             # a cut layer's picture is made in memory (a surface no save can hold): left out, found again from the rig
@@ -1282,12 +1378,12 @@ init -880 python:
         def after_setstate(self):
             self._mesh = self._mesh_key = self._tex = None
             if self.cut_role is not None and "picture" not in self.__dict__:
-                cut = self.rig.cut_pictures()
+                cut = self.rig.cut_pictures(self.cut_picture)
                 found = None
                 if cut is not None:
                     found = cut["base"] if self.cut_role == "base" else dict(cut["parts"]).get(self.cut_role)
                 # its rig no longer cuts (a changed mod): the picture itself, as the rig names it
-                self.picture = found if found is not None else self.rig.cut_name
+                self.picture = found if found is not None else (self.cut_picture or self.rig.cut_name)
             self._tier = None                    # its tier's numbers worked out again (a save from an older kit)
 
         def __init__(self, rig, picture, grid=None, leave_out=(), **properties):
@@ -1443,6 +1539,7 @@ init -880 python:
             return rv
 
     _SCMK_RIG_CUTS = _scmk_rig_weakref.WeakKeyDictionary()    # (stage 2) rig -> its cut pictures (False: none)
+    _SCMK_RIG_CUT_PLANS = _scmk_rig_weakref.WeakKeyDictionary()     # (1.4.5) rig -> (its paintings, their cut plan)
     _SCMK_RIG_CUT_TWINS = _scmk_rig_weakref.WeakValueDictionary()   # a rig's cut_key() -> the rig that made them
 
     def _scmk_rig_read_rgba(path):
@@ -1460,6 +1557,16 @@ init -880 python:
         finally:
             surf.unlock()
         return data, w, h
+
+    def _scmk_rig_part(rgba, w, box, name):
+        # (1.4.5) a cut part kept as its box only (the rest is see-through), placed there on a picture of the
+        # rig's size when its texture is made (Ren'Py's im.Composite: the whole picture isn't kept)
+        x0, y0, x1, y1 = box
+        rows = bytearray()
+        for y in range(y0, y1):
+            rows += rgba[(y * w + x0) * 4:(y * w + x1) * 4]
+        size = (w, len(rgba) // (4 * w))
+        return _SCMK_IM.Composite(size, (x0, y0), _scmk_rig_surface(rows, x1 - x0, y1 - y0, name), cache=False)
 
     def _scmk_rig_surface(rgba, w, h, name):
         # bytes (R G B A, straight alpha) as an in-memory picture Ren'Py draws like any other (never written)
@@ -1481,10 +1588,12 @@ init -880 python:
         def say(msg):
             mod.log("{}: {}".format(skin_path, msg))
         if not isinstance(spec, _SCMK_RIG_DICT) or not isinstance(spec.get("bones"), _SCMK_RIG_DICT):
-            say('"cuts" is not {"picture": the picture cut, "bones": {bone: {...}}}; the rig draws uncut')
+            say('"cuts" is not {"bones": {bone: {...}}, "fills": {...}, "skip": [...]}; the rig draws uncut')
             return
+        # (1.4.5) without "picture": every picture the rig bends is cut; with it, that one picture (1.4.0)
+        every = "picture" not in spec
         pic = spec.get("picture")
-        if not isinstance(pic, str) or not pic:
+        if not every and (not isinstance(pic, str) or not pic):
             say("\"cuts\" needs \"picture\", the picture cut (as the rig's draws name it); the rig draws uncut")
             return
         order = [b[0] for b in rig.skin]
@@ -1501,7 +1610,9 @@ init -880 python:
                 say("cut {}: no painting ({}); that bone is drawn uncut".format(bone, paint))
                 continue
             fill = None
-            if not isinstance(entry, _SCMK_RIG_DICT):
+            if every:
+                pass                                    # its fills are in "fills", by picture
+            elif not isinstance(entry, _SCMK_RIG_DICT):
                 say('cut {}: is not {{}} or {{"fill": "fill/{}.png", "at": [x, y]}}; its built-in fill is used'.format(
                     bone, bone))
             elif entry.get("fill") is not None or entry.get("at") is not None:
@@ -1516,8 +1627,68 @@ init -880 python:
                     fill = (beside(f), (float(at[0]), float(at[1])))
             paths[bone] = (paint, fill[0] if fill else None, fill[1] if fill else None)
         rig.cut_bones = tuple(b for b in order if b in paths)
-        rig.cut_name = pic if "/" in pic else beside(pic)
         rig.cut_paths, rig.cut_where, rig.cut_mod = paths, skin_path, getattr(mod, "id", None)
+        rig.cut_every = every
+        if not every:
+            rig.cut_name = pic if "/" in pic else beside(pic)
+            return
+        rig.cut_name = None
+
+        def named(p):
+            # a picture as "fills" and "skip" name it: a game path, or a file beside the skin
+            p = p.replace("\\", "/")
+            return p if "/" in p else beside(p)
+        fills = {}
+        given = spec.get("fills", {})
+        if not isinstance(given, _SCMK_RIG_DICT) or not all(isinstance(v, _SCMK_RIG_DICT) for v in given.values()):
+            say('"fills" is not {picture: {bone: {"fill": file, "at": [x, y]}}}; every cut picture gets its built-in '
+                'fill')
+            given = {}
+        for picture, bones in given.items():
+            for bone, entry in bones.items():
+                if bone not in paths:
+                    continue
+                f = entry.get("fill") if isinstance(entry, _SCMK_RIG_DICT) else None
+                at = entry.get("at") if isinstance(entry, _SCMK_RIG_DICT) else None
+                if not (isinstance(f, str) and f and isinstance(at, _SCMK_RIG_LIST) and len(at) == 2
+                        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in at)):
+                    say('cut {} on {}: "fill" and "at" go together ("fill": file, "at": [x, y]); its built-in fill is '
+                        'used'.format(bone, picture))
+                elif not mod.loadable(beside(f)):
+                    say("cut {} on {}: its fill {} is not there; its built-in fill is used".format(
+                        bone, picture, beside(f)))
+                else:
+                    fills.setdefault(named(picture), {})[bone] = (beside(f), (float(at[0]), float(at[1])))
+        skip = spec.get("skip", [])
+        if not isinstance(skip, _SCMK_RIG_LIST) or not all(isinstance(p, str) and p for p in skip):
+            say('"skip" is not a list of pictures; no picture is left uncut')
+            skip = []
+        rig.cut_fills, rig.cut_skip = fills, frozenset(named(p) for p in skip)
+
+    def _scmk_rig_cut_paints_ok(rig, skin_path, mod):
+        # (1.4.5) the every-picture form at load: a cut bone whose painting can't be read, is another size, or is
+        # painted nowhere over half is dropped now (said once), so the bones every cut picture's base leaves out are
+        # the ones whose shaders are made at load. Only the paintings are read (small); no picture is cut now.
+        w, h = rig.size
+        pw, ph = (w + 3) // 4, (h + 3) // 4
+        kept = []
+        for bone in rig.cut_bones:
+            path = rig.cut_paths[bone][0]
+            try:
+                paint, a, b = _scmk_rig_read_rgba(path)
+                if (a, b) != (pw, ph):
+                    why = "the painting is {} x {}, not {} x {}".format(a, b, pw, ph)
+                elif _scmk_rig_cut_box(bytearray(paint[3::4]), pw, ph, w, h) is None:
+                    why = "nothing painted over half"
+                else:
+                    why = None
+            except Exception as e:
+                why = "its painting {} couldn't be read ({})".format(path, e)
+            if why:
+                mod.log("{}: cut {}: {}; that bone is drawn uncut".format(skin_path, bone, why))
+            else:
+                kept.append(bone)
+        rig.cut_bones = tuple(kept)
 
     def _scmk_rig_load(skeleton_path, skin_path, mod):
         # the rig, or an exception saying why not (a rig scene says it in its own line)
@@ -1570,15 +1741,18 @@ init -880 python:
                 rig.meshes = {}
                 mod.log("{}: {}; the rig draws as it did without it".format(path, problem))
         _scmk_rig_load_cuts(rig, skin_path, mod)
+        if rig.cut_bones and rig.cut_every:
+            _scmk_rig_cut_paints_ok(rig, skin_path, mod)
         # (stage 2) the cut made now, at load (never while it plays); it logs what goes wrong
-        cut = rig.cut_pictures(log=mod.log) if rig.cut_bones else None
+        cut = rig.cut_pictures(log=mod.log) if rig.cut_bones and not rig.cut_every else None
         try:
             rig.shader = _scmk_rig_shaders(rig.dab_layout(rig.skin))
             for tier in SCMK_TIERS:              # a smaller skin at a lower tier: its shader made now too
                 row = _scmk_motion_knobs_now(tier)
                 whole = rig.drawn_skin(tier)
                 # a cut picture's base draws the skin without the cut bones: its shaders too
-                skins = [whole] + ([tuple(b for b in whole if b[0] not in cut["leave_out"])] if cut else [])
+                leave = cut["leave_out"] if cut else (rig.cut_bones if rig.cut_every else ())
+                skins = [whole] + ([tuple(b for b in whole if b[0] not in leave)] if leave else [])
                 for drawn in skins:
                     mapped = rig.map_layout(drawn, row["grid"]) if row.get("paint_maps") and _scmk_rig_map_api() \
                         else ()

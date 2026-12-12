@@ -82,7 +82,15 @@ export interface RigOpened {
   picture: Picture | null;
   errors: string[];
   scene_files: string | null;
+  scene?: SceneInfo | null;       // 1.4.5: the scene's layers as written (none without a scene.json)
   kit_note?: string;              // 1.3 C: a rig with paint in a mod that needs an older kit
+}
+
+/** 1.4.5: a rig scene's pictures as scene.json says: its "files" folder, its "images" prefix, its layers. */
+export interface SceneInfo {
+  files: string | null;
+  images: string | null;
+  layers: { for?: Record<string, string | undefined>; draw?: unknown }[];
 }
 
 /** A picture's bytes from the core: an ArrayBuffer, or a list of numbers when Tauri sends them as JSON. */

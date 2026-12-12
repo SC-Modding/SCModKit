@@ -15,16 +15,18 @@ export interface CutView {
   leaveOut: string[];
 }
 
-/** The base and parts for the model's cuts (a prepared fill from `fills` where the cut names one, else the built-in
- *  fill), or null when nothing is cut: no cut kept at save (cutsToSave), the picture not the rig's size, or nothing
- *  painted. A cut bone whose painting isn't read is left uncut, as the kit leaves one it can't read. */
-export function cutView(m: RigModel, picture: Pixels, fills: Record<string, Pixels | null>): CutView | null {
+/** The base and parts for the model's cuts on the picture named `name` (a prepared fill from `fills` where that
+ *  picture's fill names one, else the built-in fill), or null when nothing is cut: no cut kept at save (cutsToSave),
+ *  the picture left uncut ("skip"), not the rig's size, or nothing painted. A cut bone whose painting isn't read is
+ *  left uncut, as the kit leaves one it can't read. */
+export function cutView(m: RigModel, picture: Pixels, fills: Record<string, Pixels | null>, name: string): CutView | null {
   const cuts = cutsToSave(m);
   const [W, H] = m.size;
-  if (!cuts || picture.width !== W || picture.height !== H) return null;
+  if (!cuts || (cuts.skip ?? []).includes(name) || picture.width !== W || picture.height !== H) return null;
   const [pw, ph] = paintSize(W, H);
   const ins: CutIn[] = [];
-  for (const [bone, entry] of Object.entries(cuts.bones)) {
+  for (const bone of Object.keys(cuts.bones)) {
+    const entry = cuts.fills?.[name]?.[bone] ?? {};
     const b64 = m.paint?.[bone];
     if (!b64) continue;
     const paint = fromBase64(b64);

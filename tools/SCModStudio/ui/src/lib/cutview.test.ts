@@ -30,7 +30,7 @@ function model(): RigModel {
 
 describe("cutView", () => {
   it("leaves out the cut bones and keeps the skin's order", () => {
-    const v = cutView(model(), picture, {})!;
+    const v = cutView(model(), picture, {}, "pic.png")!;
     expect(v.leaveOut).toEqual(["arm"]);                         // root holds the rest; leg has no painting
     expect(v.parts.map((p) => p.bone)).toEqual(["arm"]);
     const want = cutPictures(picture.data, 40, 40, [{ bone: "arm", paint: painting(6, 4, 9, 7), pw: 10, ph: 10, fill: null }]);
@@ -40,20 +40,24 @@ describe("cutView", () => {
   });
 
   it("falls back like the kit", () => {
-    expect(cutView({ ...model(), cuts: null }, picture, {})).toBeNull();
-    expect(cutView({ ...model(), cuts: { bones: { leg: {} } } }, picture, {})).toBeNull();
-    expect(cutView(model(), { ...picture, width: 20 }, {})).toBeNull();             // not the rig's size
-    expect(cutView({ ...model(), paint: { arm: toBase64(new Uint8Array(100)) } }, picture, {})).toBeNull();   // nothing painted
+    expect(cutView({ ...model(), cuts: null }, picture, {}, "pic.png")).toBeNull();
+    expect(cutView({ ...model(), cuts: { bones: { leg: {} } } }, picture, {}, "pic.png")).toBeNull();
+    expect(cutView(model(), { ...picture, width: 20 }, {}, "pic.png")).toBeNull();             // not the rig's size
+    expect(cutView({ ...model(), cuts: { ...model().cuts!, skip: ["pic.png"] } }, picture, {}, "pic.png")).toBeNull();   // left uncut (1.4.5)
+    expect(cutView({ ...model(), paint: { arm: toBase64(new Uint8Array(100)) } }, picture, {}, "pic.png")).toBeNull();   // nothing painted
   });
 
   it("uses a prepared fill where given", () => {
-    const m = { ...model(), cuts: { bones: { arm: { fill: "fill/arm.png", at: [20, 12] as [number, number] } } } };
+    const m = { ...model(), cuts: { bones: { arm: {} }, fills: { "pic.png": { arm: { fill: "fill/pic/arm.png", at: [20, 12] as [number, number] } } } } };
     const fill = { width: 20, height: 20, data: new Uint8ClampedArray(20 * 20 * 4).fill(200) };
-    const v = cutView(m, picture, { arm: fill })!;
+    const v = cutView(m, picture, { arm: fill }, "pic.png")!;
+    // (1.4.5) another picture's fill isn't this one's: the built-in fill here
+    const other = cutView(m, picture, { arm: fill }, "legs.png")!;
+    expect(Buffer.from(other.base.data).equals(Buffer.from(cutView(model(), picture, {}, "legs.png")!.base.data))).toBe(true);
     const want = cutPictures(picture.data, 40, 40, [{ bone: "arm", paint: painting(6, 4, 9, 7), pw: 10, ph: 10,
                                                       fill: { rgba: fill.data, w: 20, h: 20, x: 20, y: 12 } }]);
     expect(Buffer.from(v.base.data).equals(Buffer.from(want.base))).toBe(true);
-    const noFile = cutView(m, picture, { arm: null })!;                               // the file not there: built-in
-    expect(Buffer.from(noFile.base.data).equals(Buffer.from(cutView(model(), picture, {})!.base.data))).toBe(true);
+    const noFile = cutView(m, picture, { arm: null }, "pic.png")!;                    // the file not there: built-in
+    expect(Buffer.from(noFile.base.data).equals(Buffer.from(cutView(model(), picture, {}, "pic.png")!.base.data))).toBe(true);
   });
 });

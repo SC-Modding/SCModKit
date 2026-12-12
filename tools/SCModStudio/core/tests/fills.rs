@@ -99,6 +99,27 @@ fn fill_write_writes_fill_hole_and_start() {
 }
 
 #[test]
+fn fill_write_takes_a_pictures_folder() {
+    // (1.4.5) fills by picture: fill\<picture>\<bone>.png, and its working files beside it
+    let dir = tempfile::tempdir().unwrap();
+    let folder = a_rig(dir.path());
+    let rgba = [9u8; 2 * 2 * 4];
+    for name in ["legs_1/bone3.png", "legs_1/bone3_hole.png", "body/bone3_start.png"] {
+        rig::fill_write(&[], &folder, name, 2, 2, &b64(&rgba)).unwrap();
+        assert!(folder.join("fill").join(name).is_file(), "{}", name);
+    }
+    let left: Vec<_> = fs::read_dir(folder.join("fill").join("legs_1")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 2, "no file written aside is left: {:?}", left);
+    for bad in ["legs_1/../x.png", "Legs/x.png", "a/b/c.png", "/x.png", "legs_1/", "legs-1/x.png", "legs_1\\x.png"] {
+        assert!(rig::fill_write(&[], &folder, bad, 2, 2, &b64(&rgba)).is_err(), "{}", bad);
+    }
+    let mine = dir.path().join("painted.png");
+    fs::write(&mine, masks::png_rgba(2, 2, &rgba)).unwrap();
+    rig::fill_use(&[], &folder, "bone3", "legs_2/bone3.png", &mine, [0, 0, 2, 2]).unwrap();
+    assert!(folder.join("fill").join("legs_2").join("bone3.png").is_file());
+}
+
+#[test]
 fn fill_write_refuses_bad_names_and_game_folders() {
     let dir = tempfile::tempdir().unwrap();
     let g = a_game(dir.path());
@@ -207,6 +228,25 @@ fn fills_archive_names_and_skips() {
     fs::write(m.join("rigs").join("hero").join("skin.json"), r#"{"cuts": {"picture": "p.png", "bones": {"bone3": {}}}}"#).unwrap();
     assert_eq!(fills::fills_archive(&m, "MyMod").unwrap(), None);
     assert!(!m.join("MyMod_fills.rpa").exists());
+}
+
+#[test]
+fn fills_archive_takes_fills_by_picture() {
+    // (1.4.5) "fills": {picture: {bone: {"fill": path}}} named too; their working files and old ones stay out
+    let dir = tempfile::tempdir().unwrap();
+    let m = dir.path().join("MyMod");
+    let rig = m.join("rigs").join("hero");
+    fs::create_dir_all(rig.join("fill").join("legs_1")).unwrap();
+    fs::write(rig.join("skeleton.json"), "{}").unwrap();
+    fs::write(rig.join("skin.json"), r#"{"cuts": {"bones": {"bone3": {}}, "fills": {
+              "images/scenes/x/legs_1.png": {"bone3": {"fill": "fill/legs_1/bone3.png", "at": [1, 2]}},
+              "images/scenes/x/body.png": {"bone3": {"fill": "../../../out.png", "at": [0, 0]}}}}}"#).unwrap();
+    for (n, b) in [("bone3.png", &b"fill"[..]), ("bone3_hole.png", b"hole"), ("old.png", b"left over")] {
+        fs::write(rig.join("fill").join("legs_1").join(n), b).unwrap();
+    }
+    let path = fills::fills_archive(&m, "MyMod").unwrap().unwrap();
+    let names: Vec<String> = rpa::index(&path).unwrap().keys().cloned().collect();
+    assert_eq!(names, vec!["rigs/hero/fill/legs_1/bone3.png".to_string()]);
 }
 
 /// A mod's fills archive written on request (FILLS_MOD=<mod folder>, FILLS_ID=<mod id>), as Make the zip writes it:

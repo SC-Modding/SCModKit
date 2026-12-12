@@ -4,6 +4,7 @@ import { derived, writable } from "svelte/store";
 
 import { Clock } from "./clock";
 import { History } from "./history";
+import type { SceneInfo } from "./api";
 import type { Picture, RigModel } from "./rig";
 
 export interface RigState {
@@ -14,6 +15,8 @@ export interface RigState {
   savedPicture: string;    // the picture's path as opened or last saved (JSON)
   errors: string[];
   sceneFiles: string | null;
+  /** (1.4.5) the scene's layers as written (Cut it out's pictures, Check the rig), none without a scene.json */
+  scene?: SceneInfo | null;
 }
 
 export const rigState = writable<RigState>({ folder: "", model: null, saved: "", picture: null, savedPicture: "",
