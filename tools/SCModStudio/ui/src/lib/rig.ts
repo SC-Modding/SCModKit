@@ -126,8 +126,11 @@ export function removePiece(m: RigModel, name: string): RigModel {
     return Object.keys(rest).length ? [[p, rest]] : [];
   })) : undefined;
   const { fills: _f, ...without } = cuts;
+  // a scene layer placed after it goes back among the pictures (scene.json never names a piece the rig hasn't)
+  const after = m.sceneAfter ? Object.fromEntries(Object.entries(m.sceneAfter).filter(([, p]) => p !== name)) : undefined;
   return { ...m, cuts: { ...without, pieces: cuts.pieces!.filter((p) => p.name !== name),
-                         ...(fills && Object.keys(fills).length ? { fills } : {}) } };
+                         ...(fills && Object.keys(fills).length ? { fills } : {}) },
+           ...(after ? { sceneAfter: after } : {}) };
 }
 
 /** 1.4.5 part 2: a piece moved `by` places in the drawing order (up: later, drawn over more), as far as it goes. */
@@ -378,10 +381,11 @@ export function removeBone(m: RigModel, name: string): RigModel {
 }
 
 // a bone's dabs, painting and cut renamed (or dropped: null) with it; nothing when the model has none of them
-function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint" | "cuts"> {
+function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint" | "cuts" | "sceneAfter"> {
   const move = <T>(o: Record<string, T>, by = to) =>
     Object.fromEntries(Object.entries(o).flatMap(([k, v]) => { const n = by(k); return n === null ? [] : [[n, v]]; }));
   let cuts: Cuts | null = null;
+  let sceneAfter: Record<string, string> | undefined;
   if (m.cuts?.pieces) {
     // (1.4.5 part 2) a piece follows its bone; one named after it is renamed with it (when the name is free), its
     // fills with it; a bone gone takes its pieces and their fills
@@ -396,6 +400,13 @@ function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "
       }
     }
     const byName = (k: string) => (Object.hasOwn(names, k) ? names[k] : k);
+    // the scene's places follow their piece: renamed with it, gone with it
+    if (m.sceneAfter) {
+      sceneAfter = Object.fromEntries(Object.entries(m.sceneAfter).flatMap(([i, p]) => {
+        const n = byName(p);
+        return n === null ? [] : [[i, n]];
+      }));
+    }
     cuts = { ...m.cuts,
              pieces: pieces.filter((p) => names[p.name] !== null).map((p) => ({ ...p, name: names[p.name]!,
                                                                                ...(p.bone ? { bone: to(p.bone)! } : {}) })),
@@ -404,7 +415,8 @@ function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "
     cuts = { ...m.cuts, bones: move(m.cuts.bones ?? {}),
              ...(m.cuts.fills ? { fills: Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, move(f)])) } : {}) };
   }
-  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}), ...(cuts ? { cuts } : {}) };
+  return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}), ...(cuts ? { cuts } : {}),
+           ...(sceneAfter ? { sceneAfter } : {}) };
 }
 
 /** 1.4.5: a picture's folder name under fill/: its file's name without the extension, a to z, 0 to 9 and _ (a letter

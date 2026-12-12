@@ -1,10 +1,10 @@
 // Bring in a PSD (rigs 1.4.5 part 2): a modder's layers over the game's picture become pieces, their art and fills;
 // a starting PSD holds no art. Pure: psd.ts's reader on one side, the rig model (rig.ts) on the other.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { readPsd, writePsd, type Box, type Psd, type PsdLayer } from "./psd";
-import { applyImport, importRows, startingPsd, type ImportRow } from "./psdimport";
+import { applyImport, checkRows, importRows, startingPsd, type ImportRow } from "./psdimport";
 import { piecesOf, type RigModel } from "./rig";
 
 const PIC = "images/scenes/rite/body.png";
@@ -194,7 +194,8 @@ describe("startingPsd", () => {
   });
 });
 
-describe("a PSD saved by Krita", () => {
+// its .psd fixture isn't in the public copy (it ships no .psd): skipped there
+describe.skipIf(!existsSync(new URL("./fixtures/psd/krita_basic.psd", import.meta.url)))("a PSD saved by Krita", () => {
   it("comes in as pieces", () => {
     const psd = readPsd(new Uint8Array(readFileSync(new URL("./fixtures/psd/krita_basic.psd", import.meta.url))));
     const m = model({ paint: { arm: "AAAA" } });
@@ -204,5 +205,46 @@ describe("a PSD saved by Krita", () => {
     const { files } = applyImport(m, PIC, rows, psd);
     expect(files.map((f) => [f.name, f.w, f.h])).toEqual([["art/body/arm.png", 20, 12], ["piece/torso.png", 64, 48]]);
     expect(writePsd).toBeTypeOf("function");
+  });
+});
+
+describe("the minors before the release", () => {
+  const red = solid([200, 0, 0, 255]);
+
+  it("a layer over the whole picture is left out", () => {
+    // M16: the game's picture pasted above "Background" (clear in places, but reaching every edge) isn't a piece
+    const game = layer("Layer 2", [0, 0, 64, 48], (x, y) => (x > 50 && y < 10 ? [0, 0, 0, 0] : [9, 9, 9, 255]));
+    const rows = importRows(psdOf([game, layer("arm", [10, 8, 30, 20], red)]), model({ paint: { arm: "AAAA" } }), PIC) as ImportRow[];
+    expect(rows.map((r) => [r.layerName, r.role])).toEqual([["Background", "out"], ["Layer 2", "out"], ["arm", "art"]]);
+    expect(rows[1].notes.join()).toContain("the whole picture");
+  });
+
+  it("re-import remakes a bone-less piece's shape from its new art", () => {
+    // M10: the cape drawn again elsewhere: its shape (its art's coverage) follows
+    const m = model();
+    const first = psdOf([layer("cape", [2, 2, 6, 6], red)]);
+    const once = applyImport(m, PIC, importRows(first, m, PIC) as ImportRow[], first).model;
+    const again = psdOf([layer("cape", [10, 10, 20, 20], red)]);
+    const { files } = applyImport(once, PIC, importRows(again, once, PIC) as ImportRow[], again);
+    const shape = files.find((f) => f.name === "piece/cape.png")!;
+    const a = (x: number, y: number) => shape.rgba[(y * 64 + x) * 4 + 3];
+    expect([a(15, 15), a(3, 3)]).toEqual([255, 0]);
+  });
+
+  it("Bring it in checks the rows again", () => {
+    // M9: two rows of one role for one piece, or a fill for no piece, are refused in plain words; fill rows come in
+    // unique, as art and shape rows do
+    const m = model({ paint: { arm: "AAAA" } });
+    const psd = psdOf([layer("arm", [0, 0, 4, 4], red), layer("sleeve", [0, 0, 4, 4], red), layer("arm fill", [0, 0, 4, 4], red),
+                       layer("arm fill", [4, 4, 8, 8], red)]);
+    const rows = importRows(psd, m, PIC) as ImportRow[];
+    expect(rows.filter((r) => r.role === "fill").map((r) => r.piece)).toEqual(["arm", "arm_2"]);
+    expect(checkRows(rows.map((r) => (r.layer === 4 ? { ...r, role: "out" as const } : r)), m)).toBeNull();
+    expect(checkRows(rows, m)).toContain("arm_2");                         // a fill for a piece nobody brings
+    const twice = rows.map((r) => (r.layerName === "sleeve" ? { ...r, piece: "arm" } : r.layer === 4 ? { ...r, role: "out" as const } : r));
+    const said = checkRows(twice, m)!;
+    expect(said).toContain('"arm" and "sleeve"');
+    expect(said).toContain("art");
+    expect(checkRows(rows.map((r) => (r.layer >= 3 ? { ...r, role: "out" as const } : r)), m)).toBeNull();
   });
 });

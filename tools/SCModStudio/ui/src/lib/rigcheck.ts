@@ -6,7 +6,7 @@ import { movedBones, shares } from "./reach";
 import { piecesOf, type Circle, type RigModel } from "./rig";
 
 export interface RigWarning {
-  kind: "tiny" | "body_all" | "faint" | "uncaught" | "covered" | "unpainted";
+  kind: "tiny" | "body_all" | "faint" | "uncaught" | "covered" | "unpainted" | "unmatched";
   bones: string[];
   text: string;
   fix: "place_again" | "make_room" | "fade" | null;

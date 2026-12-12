@@ -1053,6 +1053,14 @@ init -870 python:
             names.discard(None)
             took = self.rig.make_cuts(sorted(names), log=self.mod.log)
             self.mod.log("rig scene {}: {} pictures cut in {:.2f} s".format(self.path, len(names), took))
+            # (1.4.5) a prepared fill or a skipped picture for no picture the scene bends (one renamed or gone): said
+            # once, here, as it is never used
+            for key, given in (("fills", getattr(self.rig, "cut_fills", None) or {}),
+                               ("skip", getattr(self.rig, "cut_skip", None) or ())):
+                for p in sorted(given):
+                    if p not in names:
+                        self.mod.log('rig scene {}: "{}" names {}, which the scene doesn\'t bend (or can\'t name '
+                                     'before it draws it); it is never used'.format(self.path, key, p))
 
         def _picture(self, name, me):
             if name == "self":

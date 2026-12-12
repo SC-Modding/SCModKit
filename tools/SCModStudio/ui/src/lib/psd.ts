@@ -64,6 +64,7 @@ interface Rec {
   channels: { id: number; len: number }[];
   blend: string; opacity: number; clipping: number; flags: number;
   mask: boolean; name: string; section: number; keys: Set<string>;
+  fill: number;                                               // Photoshop's fill opacity (iOpa), 255 when none
 }
 
 export function readPsd(bytes: Uint8Array): Psd {
@@ -122,6 +123,9 @@ function readLayerInfo(r: Reader, width: number, height: number): PsdLayer[] {
   for (const rec of recs) pixels.push(readChannels(r, rec));
   // groups: walk bottom to top; a "</Layer group>" marker opens a group (its folder record comes above its layers)
   const hiddenAbove: boolean[] = new Array(recs.length).fill(false);
+  // the opacities of the groups round each layer (a group drawn at 50%: its layers each at half their alpha, as a
+  // lone layer in it is drawn; where they overlap inside it the program draws the group first, so that's noted)
+  const groupOps: number[][] = recs.map(() => []);
   {
     const stack: number[] = [];                                // indices of the markers still open
     for (let i = 0; i < recs.length; i++) {
@@ -131,6 +135,7 @@ function readLayerInfo(r: Reader, width: number, height: number): PsdLayer[] {
         const open = stack.pop();
         const folderHidden = (recs[i].flags & 2) !== 0;
         if (open !== undefined && folderHidden) for (let j = open + 1; j < i; j++) hiddenAbove[j] = true;
+        if (open !== undefined && recs[i].opacity < 255) for (let j = open + 1; j < i; j++) groupOps[j].push(recs[i].opacity);
       }
     }
   }
@@ -146,7 +151,18 @@ function readLayerInfo(r: Reader, width: number, height: number): PsdLayer[] {
       else if (ADJUST.has(k) && kind === "pixels") kind = "adjust";
     }
     if ([...rec.keys].some((k) => EFFECTS.has(k))) notes.push("effects left out");
-    const { box, rgba } = clip(rec, pixels[i], width, height);
+    // the layer's opacity, its fill opacity (exactly as a plain layer is drawn) and its groups' (noted), one rounding
+    const px = pixels[i];
+    if (px) {
+      const ops = [rec.opacity, rec.fill, ...groupOps[i]];
+      const num = ops.reduce((a, b) => a * b, 1), den = 255 ** ops.length;
+      for (let k = 3; k < px.length; k += 4) px[k] = Math.round((px[k] * num) / den);
+    }
+    if (groupOps[i].length) {
+      const g = groupOps[i].reduce((a, b) => a * b / 255, 255);
+      notes.push(`in a group at ${Math.round((g / 255) * 100)}% opacity: its alpha taken down to match`);
+    }
+    const { box, rgba } = clip(rec, px, width, height);
     out.push({ name: rec.name, hidden: (rec.flags & 2) !== 0 || hiddenAbove[i], box, rgba, notes, kind });
   });
   return out;
@@ -170,7 +186,7 @@ function readRecord(r: Reader): Rec {
   const plen = extra.u8();
   let name = extra.str(plen);                                   // Pascal names: one byte a letter
   extra.skip((4 - ((plen + 1) % 4)) % 4);
-  let section = 0;
+  let section = 0, fill = 255;
   const keys = new Set<string>();
   while (extra.pos + 12 <= extra.end) {
     const sig = extra.str(4);
@@ -188,11 +204,13 @@ function readRecord(r: Reader): Rec {
       }
     } else if ((key === "lsct" || key === "lsdk") && len >= 4) {
       section = blk.u32();
+    } else if (key === "iOpa" && len >= 1) {
+      fill = blk.u8();
     }
     // lengths are meant to be even; some writers don't pad
     if (len % 2 && extra.pos < extra.end && extra.b[extra.pos] === 0 && !looksLikeSig(extra, extra.pos)) extra.pos++;
   }
-  return { top, left, bottom, right, channels, blend, opacity, clipping, flags, mask: maskLen > 0, name, section, keys };
+  return { top, left, bottom, right, channels, blend, opacity, clipping, flags, mask: maskLen > 0, name, section, keys, fill };
 }
 
 function looksLikeSig(r: Reader, p: number) {
@@ -201,7 +219,7 @@ function looksLikeSig(r: Reader, p: number) {
   return s === "8BIM" || s === "8B64";
 }
 
-// A layer's channels as box-sized RGBA (no alpha channel: solid), opacity applied; null for an empty box.
+// A layer's channels as box-sized RGBA (no alpha channel: solid); null for an empty box.
 function readChannels(r: Reader, rec: Rec): Uint8ClampedArray | null {
   const w = rec.right - rec.left, h = rec.bottom - rec.top;
   const out = w > 0 && h > 0 ? new Uint8ClampedArray(w * h * 4) : null;
@@ -218,11 +236,8 @@ function readChannels(r: Reader, rec: Rec): Uint8ClampedArray | null {
     if (slot === 3) hasAlpha = true;
   }
   if (!out) return null;
-  for (let i = 3; i < out.length; i += 4) {
-    const a = hasAlpha ? out[i] : 255;
-    out[i] = Math.round((a * rec.opacity) / 255);
-  }
-  return out;
+  if (!hasAlpha) for (let i = 3; i < out.length; i += 4) out[i] = 255;
+  return out;                                                  // opacities applied with the groups' (readLayerInfo)
 }
 
 function decodePlane(r: Reader, comp: number, w: number, h: number): Uint8Array {

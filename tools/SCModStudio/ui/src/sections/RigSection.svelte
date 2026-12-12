@@ -37,7 +37,7 @@
   import { addKey, bakedKeys, keyRows, posedFromDrag, removeKey, setKey, type Term } from "../lib/motion";
   import { dragSlide, dragTurn, poseNote } from "../lib/posing";
   import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
-  import { pickedUrl, scenePictures, uncaughtWarnings } from "../lib/scenepics";
+  import { pickedUrl, scenePictures, uncaughtWarnings, unmatchedWarnings } from "../lib/scenepics";
   import type { SceneInfo } from "../lib/api";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
@@ -333,7 +333,7 @@
   });
   const warnings = $derived(model ? [...rigWarnings(model, checkMask, paintReady),
                                      ...(model.cuts && pictureName ? uncaughtWarnings(scene, names, pictureName) : []),
-                                     ...pieceWarnings(model), ...coveredNow] : []);
+                                     ...pieceWarnings(model), ...unmatchedWarnings(model.cuts, cutChoices), ...coveredNow] : []);
   // the tint follows each change, a moment after the last (a drag moves it many times)
   // (only while the picture shows, in the edit view; each new picture's URL lets the last one go)
   $effect(() => {

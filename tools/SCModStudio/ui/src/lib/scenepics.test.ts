@@ -1,7 +1,7 @@
 // SC Mod Kit 1.4.5: the pictures of a scene a rig bends, as SC Mod Studio can see them (from the game's files)
 import { describe, expect, it } from "vitest";
 
-import { pickedUrl, scenePictures, uncaughtWarnings } from "./scenepics";
+import { pickedUrl, scenePictures, uncaughtWarnings, unmatchedWarnings } from "./scenepics";
 
 const RITE = {
   images: "image_underdecks_rite_", files: "images/scenes/underdecks_rite/",
@@ -58,5 +58,22 @@ describe("pickedUrl (the final review: a fill is only made from the picture it i
     expect(pickedUrl("c.png", "own.png", "blob:own", { name: "b.png", url: "blob:b" })).toBeNull();   // c still loading
     expect(pickedUrl("c.png", "own.png", "blob:own", { name: "c.png", url: null })).toBeNull();       // c couldn't be read
     expect(pickedUrl(null, null, null, null)).toBeNull();
+  });
+});
+
+describe("unmatchedWarnings (Check the rig: a fill or skip for no picture the rig bends)", () => {
+  it("warns about a picture in fills or skip that isn't one of the scene's", () => {
+    const pictures = [D + "body.png", D + "legs_1.png"];
+    const cuts = { pieces: [{ name: "arm", bone: "arm" }], skip: [D + "legs_9.png"],
+                   fills: { [D + "body.png"]: { arm: { fill: "fill/body/arm.png", at: [1, 2] as [number, number] } },
+                            [D + "bdy.png"]: { arm: { fill: "fill/bdy/arm.png", at: [1, 2] as [number, number] } } } };
+    const w = unmatchedWarnings(cuts, pictures);
+    expect(w.map((x) => x.kind)).toEqual(["unmatched", "unmatched"]);
+    expect(w[0].text).toContain("bdy.png");
+    expect(w[0].text).toContain('"fills"');
+    expect(w[1].text).toContain("legs_9.png");
+    expect(w[1].text).toContain('"skip"');
+    expect(unmatchedWarnings(cuts, [])).toEqual([]);                    // the game's pictures not known: nothing said
+    expect(unmatchedWarnings(null, pictures)).toEqual([]);
   });
 });

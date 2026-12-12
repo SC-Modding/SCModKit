@@ -56,8 +56,15 @@ export function importRows(psd: Psd, m: RigModel, picture: string): ImportRow[] 
       notes.push("a text layer: its pixels as they are");
     }
     if (i === 0 || l.hidden) role = "out";
+    // a layer reaching every edge of the picture is the game's picture painted over (pasted above "Background"), or
+    // one like it: not a piece unless picked as one
+    const cover = role === "art" ? coverage(l) : null;
+    if (cover && cover[0] === 0 && cover[1] === 0 && cover[2] === W && cover[3] === H) {
+      role = "out";
+      notes.push("it covers the whole picture (the game's picture?): left out; pick what it is to bring it in");
+    }
     let piece = safeName(name);
-    if (role === "art" || role === "shape") {
+    if (role === "art" || role === "shape" || role === "fill") {
       const base = piece;
       for (let k = 2; taken[role].has(piece); k++) piece = `${base}_${k}`;
       taken[role].add(piece);
@@ -107,6 +114,28 @@ function mask(l: PsdLayer, W: number, H: number): Uint8ClampedArray {
   return out;
 }
 
+/** Why the rows can't be brought in as they are (null: they can): a piece's name not one a piece may have, two rows of
+ *  one role for one piece (the last would win), or a fill for a piece that neither the rig has nor the rows bring. */
+export function checkRows(rows: ImportRow[], m: RigModel): string | null {
+  const live = rows.filter((r) => r.role !== "out");
+  const bad = live.find((r) => !/^[a-z][a-z0-9_]*$/.test(r.piece));
+  if (bad) return `"${bad.piece}" can't be a piece's name: small letters, digits and _, a letter first.`;
+  const words: Record<string, string> = { art: "art", shape: "shape", fill: "fill" };
+  for (const role of ["art", "shape", "fill"] as const) {
+    const seen = new Map<string, ImportRow>();
+    for (const r of live.filter((x) => x.role === role)) {
+      const had = seen.get(r.piece);
+      if (had) return `The layers "${had.layerName}" and "${r.layerName}" are both the ${words[role]} of ${r.piece}: ` +
+                      `rename one piece, or leave one layer out.`;
+      seen.set(r.piece, r);
+    }
+  }
+  const pieces = new Set([...piecesOf(m).map((p) => p.name), ...live.filter((r) => r.role !== "fill").map((r) => r.piece)]);
+  const lost = live.find((r) => r.role === "fill" && !pieces.has(r.piece));
+  if (lost) return `The fill "${lost.layerName}" is for ${lost.piece}, which isn't a piece: give it a piece's name, or leave it out.`;
+  return null;
+}
+
 /** The rows brought in on `picture`: the model with the pieces the PSD names set (art at its box's corner, shapes the
  *  picture's size, fills at their box's corner; a piece with neither bone nor shape gets its art's coverage as its
  *  shape), in the PSD's order, the pieces it doesn't name keeping their places among them; and the files to write.
@@ -147,11 +176,12 @@ export function applyImport(m: RigModel, picture: string, rows: ImportRow[], psd
     }
     out = setPiece(out, p);
   }
-  // a piece with neither a bone nor a shape: its art's coverage is its shape
+  // a piece with neither a bone nor a shape of its own: its art's coverage is its shape, made again from the art
+  // this PSD brings (unless it brings the piece's shape layer too)
   for (const name of named) {
     const p = piece(name);
-    if (p.bone || p.shape) continue;
-    const r = rows.find((x) => x.piece === name && x.role === "art" && x.layer < psd.layers.length);
+    if (p.bone || rows.some((x) => x.piece === name && x.role === "shape" && psd.layers[x.layer] && coverage(psd.layers[x.layer]))) continue;
+    const r = rows.find((x) => x.piece === name && x.role === "art" && psd.layers[x.layer] && coverage(psd.layers[x.layer]));
     if (!r) continue;
     const file = shapePath(name);
     files.push({ name: file, w: W, h: H, rgba: mask(psd.layers[r.layer], W, H) });

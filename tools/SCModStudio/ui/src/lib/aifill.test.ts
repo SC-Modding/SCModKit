@@ -26,7 +26,9 @@ describe("aiInputs", () => {
     expect([crop.width, crop.height]).toEqual([1024, 1120]);
     expect([place.sw, place.sh]).toEqual([1024, 1120]);
     expect([mask.width, mask.height]).toEqual([1024, 1120]);
-    for (let i = 3; i < crop.data.length; i += 4) expect(crop.data[i]).toBe(255);      // opaque, over green
+    let clear = 0;                                                                      // opaque, over green
+    for (let i = 3; i < crop.data.length; i += 4) if (crop.data[i] !== 255) clear++;
+    expect(clear).toBe(0);
   });
 
   it("puts the picture over green (keyed out of what comes back) and pre-fills the hole", () => {

@@ -454,3 +454,17 @@ describe("pieces in the model", () => {
     expect(gone.cuts!.fills).toEqual({ [HERO]: { torso: { fill: "fill/hero_0/torso.png", at: [3, 4] } } });
   });
 });
+
+describe("a scene's places follow their piece (the minors before the release)", () => {
+  it("renaming or removing a piece updates or clears sceneAfter", async () => {
+    // M7: scene.json's "after" never names a piece the rig doesn't have
+    const { removePiece, renameBone, setCircle: circle } = await import("./rig");
+    let m = addBone(model(), "arm", "chest", 1100, 400);
+    m = circle(m, "arm", { x: 1100, y: 400, r: 40, s: null });
+    m = { ...m, paint: { arm: "AAAA" }, sceneAfter: { "1": "arm", "2": "torso", "3": "torso" },
+          cuts: { pieces: [{ name: "torso", shape: "piece/torso.png" }, { name: "arm", bone: "arm" }] } };
+    expect(removePiece(m, "torso").sceneAfter).toEqual({ "1": "arm" });
+    expect(renameBone(m, "arm", "limb", model().bones.map((b) => b.name)).sceneAfter).toEqual({ "1": "limb", "2": "torso", "3": "torso" });
+    expect(removeBone(m, "arm").sceneAfter).toEqual({ "2": "torso", "3": "torso" });
+  });
+});

@@ -68,3 +68,19 @@ export function pickedUrl(on: string | null, own: string | null, url: string | n
   if (on === own) return url;
   return loaded && loaded.name === on ? loaded.url : null;
 }
+
+/** Check the rig (1.4.5, a part 1 minor): a picture "fills" or "skip" names that isn't one of the scene's pictures the
+ *  rig bends (`pictures`, scenePictures: the rig's own first): never used. Said only when the game's pictures are
+ *  known (a picture list longer than the rig's own); a rig without cuts says nothing. */
+export function unmatchedWarnings(cuts: { fills?: Record<string, unknown>; skip?: string[] } | null | undefined,
+                                  pictures: string[]): RigWarning[] {
+  if (!cuts || pictures.length < 2) return [];
+  const name = (p: string) => p.slice(p.lastIndexOf("/") + 1);
+  return [...Object.keys(cuts.fills ?? {}).map((p) => [p, "fills"] as const), ...(cuts.skip ?? []).map((p) => [p, "skip"] as const)]
+    .filter(([p]) => !pictures.includes(p))
+    .map(([p, key]) => ({
+      kind: "unmatched" as const, bones: [], fix: null,
+      text: `"${key}" names ${name(p)}, which isn't one of the scene's pictures the rig bends: it's never used ` +
+            `(a picture renamed or gone? ${p}).`,
+    }));
+}

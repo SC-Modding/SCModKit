@@ -11,7 +11,8 @@
   import { fromBase64, toBase64 } from "./paint";
   import { pixelsOfBytes } from "./pixels";
   import { PsdError, readPsd, type Psd } from "./psd";
-  import { applyImport, importRows, startingPsd, type ImportFile, type ImportRow, type Role } from "./psdimport";
+  import { CHECKS_ON, queuedPick } from "./picks";
+  import { applyImport, checkRows, importRows, startingPsd, type ImportFile, type ImportRow, type Role } from "./psdimport";
   import { movePiece, piecesOf, removePiece, setPiece, type RigModel } from "./rig";
   import type { SceneDraw } from "./rigcheck";
 
@@ -27,11 +28,10 @@
 
   let busy = $state(false);
 
-  // a file chosen: the dialog, or a path the Studio's own check queued (tools\SCModKit\check_cuts\
-  // pieces_panel_check.mjs sets window.__scmkPicks; nothing else does)
+  // a file chosen: the dialog, or (a debug build only) a path the Studio's own check queued (picks.ts)
   async function pick(kind: "open" | "save", opts: Parameters<typeof save>[0] & { filters?: { name: string; extensions: string[] }[] }) {
-    const queued = (window as unknown as { __scmkPicks?: string[] }).__scmkPicks;
-    if (queued?.length) return queued.shift()!;
+    const queued = queuedPick(window as unknown as { __scmkPicks?: string[] }, CHECKS_ON);
+    if (queued) return queued;
     return kind === "open" ? open(opts) : save(opts);
   }
   let review = $state<{ psd: Psd; rows: ImportRow[]; from: string } | null>(null);
@@ -116,8 +116,8 @@
 
   async function bringItIn() {
     if (!review) return;
-    const bad = review.rows.find((r) => r.role !== "out" && !/^[a-z][a-z0-9_]*$/.test(r.piece));
-    if (bad) return push("error", `"${bad.piece}" can't be a piece's name: small letters, digits and _, a letter first.`);
+    const why = checkRows(review.rows, model);
+    if (why) return push("error", why);
     const [m, at, pic] = [model, folder, picture];
     busy = true;
     try {

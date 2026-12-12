@@ -11234,6 +11234,24 @@ class RigSceneStack(unittest.TestCase):
                 ("base", self.BODY), ("base", legs), ("hand", self.BODY), ("hand", legs), "ride",
                 ("torso", self.BODY), ("torso", legs)])
 
+    def test_fills_or_skip_for_no_picture_said_once(self):
+        # a part 1 minor fixed before the release: a "fills" or "skip" entry naming no picture the scene bends is said
+        # once, when the scene's pictures are first cut (a picture renamed or gone: the entry is never used)
+        skin = dict(Rig.SKIN, cuts={"bones": {"hand": {}}, "skip": ["images/scenes/x/nope.png", self.LEGS2],
+                                    "fills": {"images/scenes/x/bdy.png": {"hand": {"fill": "fill/bdy/hand.png", "at": [1, 2]}},
+                                              self.BODY: {"hand": {"fill": "fill/body/hand.png", "at": [1, 2]}}}})
+        fill = (bytearray(b"\x09\x08\x07\xff") * (40 * 40), 40, 40)
+        k, m, s = self.stack(skin=skin, extra={"rig/fill/bdy/hand.png": b"png", "rig/fill/body/hand.png": b"png"},
+                             pics={"rig/fill/body/hand.png": fill, "rig/fill/bdy/hand.png": fill})
+        self.assertEqual([l for l in self.said(k) if "never used" in l], [])
+        ws = self.wraps(s)
+        self.frame(k, ws)
+        self.frame(k, ws)
+        said = [l for l in self.said(k) if "never used" in l]
+        self.assertEqual(len(said), 2, self.said(k))
+        self.assertIn('"fills" names images/scenes/x/bdy.png', said[0])
+        self.assertIn('"skip" names images/scenes/x/nope.png', said[1])
+
     def test_place_checked(self):
         for place, ok in (({"zoom": 1.02, "align": [0.5, 1.0]}, True), ({"matrix": [1, 0, 0, 1, 5, 5]}, True),
                           ({"zoom": "big"}, False), ([1, 2], False), ({"zoom": 1.0, "matrix": [1, 0, 0, 1, 0, 0]}, False)):
