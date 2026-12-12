@@ -12,7 +12,8 @@ fn err(m: String) -> StudioError {
 }
 
 // the fill pictures a rig's cuts name (skin.json "cuts": {"bones": {bone: {"fill": path}}} or 1.4.5's "fills": {picture:
-// {bone: {"fill": path}}}), beside its skin; a path
+// {bone: {"fill": path}}}), and (part 2) its pieces' art ("pieces": [{"art": {picture: {"file": path}}}]), beside its
+// skin; a path
 // that leaves the rig folder, or a file that isn't there, is left out (the kit falls back to its built-in fill). A fill
 // no cut names any more (left over after Built-in was chosen again) never goes in.
 fn rig_fills(rig: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
@@ -30,8 +31,21 @@ fn rig_fills(rig: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
             }
         }
     }
-    for e in entries {
-        let Some(fill) = e["fill"].as_str() else { continue };
+    // (1.4.5 part 2) each piece's art: {"pieces": [{"art": {picture: {"file": path}}}]}
+    let mut arts: Vec<&serde_json::Value> = Vec::new();
+    if let Some(pieces) = skin["cuts"]["pieces"].as_array() {
+        for p in pieces {
+            if let Some(art) = p["art"].as_object() {
+                arts.extend(art.values());
+            }
+        }
+    }
+    let named = entries.iter().filter_map(|e| e["fill"].as_str()).chain(arts.iter().filter_map(|e| e["file"].as_str()));
+    for fill in named {
+        // a PSD is a working file: never packed, even named
+        if fill.to_ascii_lowercase().ends_with(".psd") {
+            continue;
+        }
         let parts: Vec<&str> = fill.split(['/', '\\']).collect();
         if fill.is_empty() || fill.starts_with(['/', '\\']) || fill.contains(':')
             || parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {

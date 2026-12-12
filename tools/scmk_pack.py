@@ -174,8 +174,16 @@ def named_fills(read, present):
         if isinstance(cuts, dict) and isinstance(cuts.get("fills"), dict):
             for bones in cuts["fills"].values():
                 entries += list(bones.values()) if isinstance(bones, dict) else []
+        # (1.4.5 part 2) each piece's art: {"pieces": [{"art": {picture: {"file": path}}}]}
+        for p in (cuts.get("pieces") if isinstance(cuts, dict) and isinstance(cuts.get("pieces"), list) else []):
+            art = p.get("art") if isinstance(p, dict) else None
+            for e in (art.values() if isinstance(art, dict) else []):
+                if isinstance(e, dict):
+                    entries.append({"fill": e.get("file")})
         for e in entries:
             fill = e.get("fill") if isinstance(e, dict) else None
+            if isinstance(fill, str) and fill.lower().endswith(".psd"):
+                continue                            # a PSD is a working file: never packed
             parts = fill.replace("\\", "/").split("/") if isinstance(fill, str) else []
             if parts and fill[:1] not in ("/", "\\") and ":" not in fill and all(p not in ("", ".", "..") for p in parts):
                 out.add(rig + "/".join(parts))
@@ -185,14 +193,17 @@ def named_fills(read, present):
 def rig_fill(rel, present, named=()):
     """Rigs stage 2: "pack" for a fill picture a rig's cut names (made from the game's art, it goes only packed),
     "drop" for anything else in a rig's fill folder (Export the hole's _hole.png and _start.png, and fills no cut names
-    any more: never shipped), None for anything else."""
+    any more: never shipped), None for anything else. (1.4.5 part 2) A piece's art likewise (art/<picture>/<file>), and
+    a PSD anywhere: a working file, never shipped."""
+    if rel.lower().endswith(".psd"):
+        return "drop"
     if rel in named:
         return "pack"
     parts = rel.split("/")
-    # fill/<file>, or (1.4.5) fill/<picture>/<file>
+    # fill/<file>, or (1.4.5) fill/<picture>/<file>, or (part 2) art/<picture>/<file>
     if len(parts) >= 2 and parts[-2] == "fill":
         rig = "/".join(parts[:-2])
-    elif len(parts) >= 3 and parts[-3] == "fill":
+    elif len(parts) >= 3 and parts[-3] in ("fill", "art"):
         rig = "/".join(parts[:-3])
     else:
         return None

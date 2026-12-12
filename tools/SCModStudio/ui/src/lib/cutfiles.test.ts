@@ -24,7 +24,7 @@ describe("holeFiles", () => {
     for (let i = 0; i < bw * bh; i++) {
       expect([f.hole[4 * i], f.hole[4 * i + 1], f.hole[4 * i + 2], f.hole[4 * i + 3]]).toEqual([255, 255, 255, alpha[i] ? 255 : 0]);
     }
-    const base = cutPictures(picture.data, W, H, [{ bone: "bone3", paint, pw, ph, fill: null }]).base;
+    const base = cutPictures(picture.data, W, H, [{ name: "bone3", shape: { kind: "paint", data: paint, w: pw, h: ph }, fill: null }]).base;
     for (let y = 0; y < bh; y++) {
       const row = base.subarray(((box[1] + y) * W + box[0]) * 4, ((box[1] + y) * W + box[2]) * 4);
       expect(Buffer.from(f.start.subarray(y * bw * 4, (y + 1) * bw * 4)).equals(Buffer.from(row))).toBe(true);

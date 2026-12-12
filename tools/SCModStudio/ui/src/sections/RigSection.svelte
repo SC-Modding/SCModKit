@@ -9,11 +9,12 @@
   import { toBytes, type Api } from "../lib/api";
   import { cutView, type CutView, type Pixels } from "../lib/cutview";
   import CutPanel from "../lib/CutPanel.svelte";
-  import { pixelsOf } from "../lib/pixels";
+  import PiecesPanel from "../lib/PiecesPanel.svelte";
+  import { pixelsOf, pixelsOfBytes } from "../lib/pixels";
   import Card from "../lib/Card.svelte";
   import GamePictureField from "../lib/GamePictureField.svelte";
   import { boneColour, drawnSkin, pointText, rgb, tintPicture, type Tier } from "../lib/reach";
-  import { makeRoom, rigWarnings } from "../lib/rigcheck";
+  import { coveredWarnings, makeRoom, pieceWarnings, rigWarnings, type RigWarning } from "../lib/rigcheck";
   import { opacityMask } from "../lib/opacity";
   import { fitView, zoomPercent, type View } from "../lib/view";
   import { zoomPan } from "../lib/zoompan";
@@ -40,7 +41,7 @@
   import type { SceneInfo } from "../lib/api";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
-           addBoneDragged, cutsToSave, keptSelection, setCutEntry, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
+           addBoneDragged, cutsToSave, keptSelection, piecesOf, setCutEntry, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
   let { api, game, liveDir = null, push, onhistory = () => {} }: {
     api: Api;
@@ -289,8 +290,50 @@
   const drawn = $derived(model ? drawnSkin(model, tier) : []);
   // the mask is only the picture's when it's the rig's size (a picture of another size is drawn stretched)
   const checkMask = $derived(model && opaque && loaded && loaded[0] === model.size[0] && loaded[1] === model.size[1] ? opaque : null);
+  // (1.4.5 part 2) a bone-less piece over a scene draw still below it: worked out from the pieces' shapes and the
+  // draws' game pictures, again only when the pieces or their places change (each picture's box read once)
+  const coverInput = $derived(model?.cuts?.pieces && scene?.draws?.length ? JSON.stringify({ p: model.cuts.pieces, a: model.sceneAfter ?? {} }) : "");
+  const drawBoxes = new Map<string, [number, number, number, number] | null>();
+  let coveredNow = $state.raw<RigWarning[]>([]);
+  $effect(() => {
+    const key = coverInput, m = model, at = folder, g = game, draws = scene?.draws ?? [];
+    if (!key || !m) {
+      coveredNow = [];
+      return;
+    }
+    let stale = false;
+    (async () => {
+      const boxOf = async (bytes: Uint8Array | null) => {
+        const px = bytes ? await pixelsOfBytes(bytes) : null;
+        return px ? visibleBox(px.data, px.width, px.height, 1) : null;
+      };
+      const shapes: Record<string, [number, number, number, number]> = {};
+      for (const p of piecesOf(m)) {
+        if (p.bone || !p.shape) continue;
+        const r = await api.rigPicture(null, at, { file: p.shape });
+        const b = r.ok ? await boxOf(toBytes(r.value)) : null;
+        if (b) shapes[p.name] = b;
+      }
+      const boxes: Record<number, [number, number, number, number] | null> = {};
+      for (const d of draws) {
+        if (d.kind === "skin" || !d.picture || !g) continue;
+        if (!drawBoxes.has(d.picture)) {
+          const r = await api.gamePicture(g, d.picture);
+          drawBoxes.set(d.picture, r.ok ? await boxOf(toBytes(r.value)) : null);
+        }
+        boxes[d.index] = drawBoxes.get(d.picture) ?? null;
+      }
+      if (!stale) coveredNow = coveredWarnings(m, draws, shapes, boxes);
+    })().catch(() => {
+      if (!stale) coveredNow = [];
+    });
+    return () => {
+      stale = true;
+    };
+  });
   const warnings = $derived(model ? [...rigWarnings(model, checkMask, paintReady),
-                                     ...(model.cuts && pictureName ? uncaughtWarnings(scene, names, pictureName) : [])] : []);
+                                     ...(model.cuts && pictureName ? uncaughtWarnings(scene, names, pictureName) : []),
+                                     ...pieceWarnings(model), ...coveredNow] : []);
   // the tint follows each change, a moment after the last (a drag moves it many times)
   // (only while the picture shows, in the edit view; each new picture's URL lets the last one go)
   $effect(() => {
@@ -412,31 +455,36 @@
   let cutNow = $state.raw<CutView | null>(null);
   $effect(() => {
     const m = playing ? shownFor : null, u = cutUrl, at = folder, name = cutOn ?? "";   // the picked picture's own pixels
-    if (!m || !u || !cutsToSave(m)) {
+    if (!m || !u || !m.cuts || !piecesOf(m).length) {
       cutNow = null;
       return;
     }
     let stale = false;
     (async () => {
       const picture = await pixelsOf(u);
-      const fills: Record<string, Pixels | null> = {};
-      for (const [bone, e] of Object.entries(cutsToSave(m)!.fills?.[name] ?? {})) {
-        if (!e.fill) continue;
-        const r = await api.rigPicture(null, at, { file: e.fill });
-        let f: Pixels | null = null;
-        if (r.ok) {
-          const fu = URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type: "image/png" }));
-          try {
-            f = await pixelsOf(fu);
-          } catch {
-            f = null;
-          } finally {
-            URL.revokeObjectURL(fu);
-          }
+      // a file of the rig folder's as pixels (null: not there or not a picture)
+      const read = async (file: string): Promise<Pixels | null> => {
+        const r = await api.rigPicture(null, at, { file });
+        if (!r.ok) return null;
+        const fu = URL.createObjectURL(new Blob([toBytes(r.value) as BlobPart], { type: "image/png" }));
+        try {
+          return await pixelsOf(fu);
+        } catch {
+          return null;
+        } finally {
+          URL.revokeObjectURL(fu);
         }
-        fills[bone] = f;
+      };
+      const fills: Record<string, Pixels | null> = {};
+      for (const [piece, e] of Object.entries(m.cuts?.fills?.[name] ?? {})) if (e.fill) fills[piece] = await read(e.fill);
+      // (1.4.5 part 2) each piece's art on this picture and its shape file
+      const arts: Record<string, Pixels | null> = {}, shapes: Record<string, Pixels | null> = {};
+      for (const p of piecesOf(m)) {
+        const a = p.art?.[name];
+        if (a) arts[p.name] = await read(a.file);
+        if (p.shape) shapes[p.name] = await read(p.shape);
       }
-      if (!stale) cutNow = cutView(m, picture, fills, name);
+      if (!stale) cutNow = cutView(m, picture, fills, arts, name, shapes);
     })().catch(() => {
       if (!stale) cutNow = null;
     });
@@ -1131,6 +1179,7 @@
                     onpick={(p) => (cutPick = p)} onchange={(m) => setModel(m)} {push}
                     onentry={(at, p, b, e) => { if (at === folder && model) setModel(setCutEntry(model, p, b, e)); }} />
         {/if}
+        <PiecesPanel {api} {model} {folder} picture={cutOn ?? ""} draws={scene?.draws ?? []} onchange={(m) => setModel(m)} {push} />
         <p class="muted">Paint where the bone moves the picture, erase where it shouldn't. Each stroke goes into the
           rig's mesh when you save, which the game bends the picture by at every quality (an older kit draws the
           bone's soft dabs instead). Paint an edge hard to have it bend cleanly. The first stroke turns its reach circle into paint,

@@ -8,12 +8,13 @@
   import type { Clock } from "./clock";
   import { KitRig } from "./kitrig";
   import type { PreviewData } from "./rig";
-  import { SkinDrawer, skinUniforms, viewTransform } from "./skingl";
+  import { gridMesh, SkinDrawer, skinUniforms, viewTransform } from "./skingl";
   import type { View } from "./view";
   import { mapAttributes, type Maps } from "./maps";
   import { meshAttributes, meshBuffers, type TierMesh } from "./mesh";
   import { isDrag } from "./posing";
   import type { CutView } from "./cutview";
+  import { mapValueAt, meshValueAt, spreadNeed, spreadPositions, spreadValues } from "./spread";
 
   let { preview, url, note = "", anim, tier, clock, amount, showBones, ontick, posing = null, ghosts = [], pickable = false,
         onpick, ondrag, maps = null, view = null, mesh = null, cut = null }: {
@@ -165,10 +166,31 @@
       drawer.usePass("base");
       if (baseSh) drawer.setShader(baseSh);
       drawer.setMaps(valuesOf(baseMappedNames));
+      // (1.4.5 part 2) each part as the kit bends it: "base" as the base, "whole" by the whole skin, "spread" by the
+      // whole skin read at its spread points (the "_w" shader, a_wpos, the mapped values read there)
+      const spreadSh = preview.spread ? preview.shaders?.[preview.spread[tier]] : undefined;
+      const geo = mesh ? meshBuffers(mesh, W, H) : gridMesh(W, H, knobs.grid[0], knobs.grid[1]);
+      const gridKey = `${knobs.grid[0]}x${knobs.grid[1]}`;
+      const valueAt = (bone: string, x: number, y: number) => (mesh ? meshValueAt(mesh, bone, x, y)
+        : maps?.grids[gridKey]?.[bone] ? mapValueAt(maps.grids[gridKey][bone], knobs.grid[0], knobs.grid[1], W, H, x, y) : 0);
       for (const p of cut!.parts) {
-        drawer.usePass(`part:${p.bone}`);
-        drawer.setShader(sh);
-        drawer.setMaps(valuesOf(mappedNames));
+        drawer.usePass(`part:${p.name}`);
+        if (p.how === "base") {
+          if (baseSh) drawer.setShader(baseSh);
+          drawer.setMaps(valuesOf(baseMappedNames));
+          drawer.setWpos(null);
+        } else if (p.how === "spread" && spreadSh && p.spread) {
+          drawer.setShader(spreadSh);
+          const need = spreadNeed(geo.pos, geo.index, p.box);
+          const wpos = spreadPositions(p.spread.paint, p.spread.pw, p.spread.ph, geo.pos, need);
+          const vals = valuesOf(mappedNames);
+          drawer.setMaps(vals ? spreadValues(vals, mappedNames, geo.pos, wpos, need, valueAt) : null);
+          drawer.setWpos(wpos);
+        } else {
+          drawer.setShader(sh);
+          drawer.setMaps(valuesOf(mappedNames));
+          drawer.setWpos(null);
+        }
       }
       drawer.usePass("main");
     }
@@ -178,12 +200,12 @@
   // stage 2: the cut picture's base and parts, each its own pass's picture (passes no longer drawn let go)
   $effect(() => {
     const d = drawer, c = cutOn ? cut : null;
-    d?.keepPasses(["main", ...(c ? ["base", ...c.parts.map((p) => `part:${p.bone}`)] : [])]);
+    d?.keepPasses(["main", ...(c ? ["base", ...c.parts.map((p) => `part:${p.name}`)] : [])]);
     if (!d || !c) return;
     d.usePass("base");
     d.setPicture(new ImageData(c.base.data as Uint8ClampedArray<ArrayBuffer>, c.base.width, c.base.height), W, H);
     for (const p of c.parts) {
-      d.usePass(`part:${p.bone}`);
+      d.usePass(`part:${p.name}`);
       d.setPicture(new ImageData(p.picture.data as Uint8ClampedArray<ArrayBuffer>, p.picture.width, p.picture.height), W, H);
     }
     d.usePass("main");
@@ -227,8 +249,9 @@
       d.usePass("base");
       d.draw(skinUniforms(r, baseDrawn, at, baseMapped), fit);
       for (const p of cut!.parts) {
-        d.usePass(`part:${p.bone}`);
-        d.draw(skinUniforms(r, drawn, at, mapped), fit, { clear: false });
+        d.usePass(`part:${p.name}`);
+        if (p.how === "base") d.draw(skinUniforms(r, baseDrawn, at, baseMapped), fit, { clear: false });
+        else d.draw(skinUniforms(r, drawn, at, mapped), fit, { clear: false });
       }
       d.usePass("main");
     };

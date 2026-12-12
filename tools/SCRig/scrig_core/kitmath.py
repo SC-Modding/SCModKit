@@ -19,6 +19,7 @@ import time as _scmk_rig_time
 import builtins as _scmk_rig_builtins
 import weakref as _scmk_rig_weakref
 import hashlib as _scmk_rig_hashlib
+import re as _scmk_rig_re
 
 SCMK_TIERS = ("light", "medium", "high", "ultra", "extreme")
 
@@ -115,17 +116,24 @@ def _scmk_rig_sample(keys, t, fields, smooth=False):
     return [val(keys[-1], f) for f in fields]
 
 
-def _scmk_rig_skin_shader(n, layout=None, mapped=None):
+def _scmk_rig_skin_shader(n, layout=None, mapped=None, spread=False):
     # the skin's weights for n bones; the same sums as Rig.at. layout: the dabs each bone has (None: none), their
     # uniforms u_d0, u_d1, ... counted over the bones in order, each added to its bone's pull. mapped (1.3): the
     # bones (their indices) drawn by their painting, its value at each point in the attributes a_m0 to a_m3
-    # (bone q of them at a_m{q // 4}, x y z w), times 20: their circle and dabs aren't used
+    # (bone q of them at a_m{q // 4}, x y z w), times 20: their circle and dabs aren't used. spread (1.4.5 part
+    # 2): the weights read at a_wpos (each point's spread point; the mapped values are given there), the point
+    # moved and pinned where it is (a_position)
     layout = tuple(layout or (0,) * n)
     mapped = tuple(mapped or ())
     var = "attribute vec4 a_position;\nuniform float u_floor;\nuniform vec4 u_pin;\nuniform vec2 u_size;\n"
     for k in range((len(mapped) + 3) // 4):
         var += "attribute vec4 a_m{};\n".format(k)
     code = "vec2 p = a_position.xy;\nvec2 acc = vec2(0.0);\nfloat tot = 0.0;\nfloat w;\nvec2 d;\n"
+    at = "p"
+    if spread:
+        var += "attribute vec2 a_wpos;\n"
+        code += "vec2 q = a_wpos;\n"
+        at = "q"
     j = 0
     for i in range(n):
         var += "uniform vec4 u_m{0};\nuniform vec2 u_t{0};\n".format(i)
@@ -134,10 +142,10 @@ def _scmk_rig_skin_shader(n, layout=None, mapped=None):
             code += "w = a_m{}.{} * 20.0;\n".format(q // 4, "xyzw"[q % 4])
         else:
             var += "uniform vec4 u_c{0};\n".format(i)
-            code += "d = p - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i)
+            code += "d = {1} - u_c{0}.xy;\nw = exp(-dot(d, d) / (u_c{0}.z * u_c{0}.z)) * u_c{0}.w;\n".format(i, at)
         for _ in range(0 if i in mapped else layout[i]):
             var += "uniform vec4 u_d{0};\n".format(j)
-            code += "d = p - u_d{0}.xy;\nw += exp(-dot(d, d) / (u_d{0}.z * u_d{0}.z)) * u_d{0}.w;\n".format(j)
+            code += "d = {1} - u_d{0}.xy;\nw += exp(-dot(d, d) / (u_d{0}.z * u_d{0}.z)) * u_d{0}.w;\n".format(j, at)
             j += 1
         if i == 0:
             code += "w = max(w, u_floor);\n"
@@ -310,13 +318,41 @@ def _scmk_rig_fill(rgba, bw, bh, hole):
     return out
 
 
+def _scmk_rig_shape_box(shape, sw, sh, w, h):
+    # (1.4.5 part 2) a piece's shape's box on a w x h picture: a painting (sw x sh, a quarter of the picture) as
+    # the cut's box above; a mask (the picture's size, one byte a pixel: a shape file's alpha, or a piece's art
+    # placed on its picture) the smallest box holding every byte above 0; None if none
+    if (sw, sh) != (w, h):
+        return _scmk_rig_cut_box(shape, sw, sh, w, h)
+    rows = [y for y in range(h) if shape[y * w:(y + 1) * w].strip(b"\x00")]
+    if not rows:
+        return None
+    x0, x1 = w, 0
+    for y in rows:
+        r = shape[y * w:(y + 1) * w]
+        x0 = min(x0, w - len(r.lstrip(b"\x00")))
+        x1 = max(x1, len(r.rstrip(b"\x00")))
+    return (x0, rows[0], x1, rows[-1] + 1)
+
+
+def _scmk_rig_shape_alpha(shape, sw, sh, w, h, box):
+    # (1.4.5 part 2) a piece's cut alpha over box: a painting's as the cut's alpha above; a mask's own bytes
+    if (sw, sh) != (w, h):
+        return _scmk_rig_cut_alpha(shape, sw, sh, box)
+    out = bytearray()
+    for y in range(box[1], box[3]):
+        out += shape[y * w + box[0]:y * w + box[2]]
+    return out
+
+
 def _scmk_rig_cut_plan(w, h, cuts):
-    # (1.4.5) what a cut takes from its paintings alone, the same for every picture of the rig: for each cut with
-    # a box, (bone, box, its alpha over the box, the box grown by 16 px, the union of every cut's hole there).
-    # cuts: [(bone, paint, pw, ph, ...)], in skin order.
+    # (1.4.5) what a cut takes from its shapes alone, the same for every picture of the rig with the same shapes:
+    # for each cut with a box, (name, box, its alpha over the box, the box grown by 16 px, the union of every
+    # cut's hole there). cuts: [(name, shape, sw, sh, ...)], in drawing order (part 2: a shape a painting or a
+    # mask, see _scmk_rig_shape_box).
     made = []
     for c in cuts:
-        box = _scmk_rig_cut_box(c[1], c[2], c[3], w, h)
+        box = _scmk_rig_shape_box(c[1], c[2], c[3], w, h)
         if box is not None:
             made.append((c[0], c[1], c[2], c[3], box))
     plan = []
@@ -326,29 +362,49 @@ def _scmk_rig_cut_plan(w, h, cuts):
         for other in made:
             ob = other[4]
             if ob[0] < g[2] and ob[2] > g[0] and ob[1] < g[3] and ob[3] > g[1]:
-                oa = _scmk_rig_cut_alpha(other[1], other[2], other[3], g)
+                oa = _scmk_rig_shape_alpha(other[1], other[2], other[3], w, h, g)
                 hole = bytearray(1 if p or q else 0 for p, q in zip(hole, oa))
-        plan.append((bone, box, _scmk_rig_cut_alpha(paint, pw, ph, box), g, hole))
+        plan.append((bone, box, _scmk_rig_shape_alpha(paint, pw, ph, w, h, box), g, hole))
     return plan
 
 
+def _scmk_rig_art_mask(art, w, h):
+    # (1.4.5 part 2) a piece's art (rgba, aw, ah, ax, ay) placed on a w x h picture: its alpha as a mask
+    rgba, aw, ah, ax, ay = art
+    mask = bytearray(w * h)
+    for y in range(ah):
+        mask[(ay + y) * w + ax:(ay + y) * w + ax + aw] = rgba[y * aw * 4 + 3:(y + 1) * aw * 4:4]
+    return mask
+
+
 def _scmk_rig_cut_pictures(rgba, w, h, cuts, plan=None, memo=None):
-    # the picture cut: (base, [(bone, part, box)]). base: the picture with every cut's hole (its alpha above 0)
+    # the picture cut: (base, [(name, part, box)]). base: the picture with every cut's hole (its alpha above 0)
     # replaced by its fill (a prepared one where given, (rgba, fw, fh, fx, fy), else the built-in fill over the box
     # grown by 16 px, every cut's hole there unknown); each part: the picture seen through its cut's alpha,
-    # see-through outside its box. cuts: [(bone, paint, pw, ph, fill or None)], in skin order. plan: what
-    # _scmk_rig_cut_plan gives for these cuts (1.4.5: made once for every picture of a rig), made here if None.
-    # memo: a dict kept across a rig's pictures, so pictures with the same pixels around a cut share its fill.
+    # see-through outside its box, or (part 2) a piece's art, placed. cuts: [(name, shape, sw, sh, fill or None,
+    # art or None)] in drawing order, a shape a painting or a mask (a piece with art on this picture: its art's
+    # alpha placed, _scmk_rig_art_mask), art (rgba, aw, ah, ax, ay) inside the picture. plan: what
+    # _scmk_rig_cut_plan gives for these cuts (1.4.5: made once for every picture of a rig with the same shapes),
+    # made here if None. memo: a dict kept across a rig's pictures, so pictures with the same pixels around a
+    # cut share its fill.
     if plan is None:
         plan = _scmk_rig_cut_plan(w, h, cuts)
     fills = dict((c[0], c[4]) for c in cuts)
+    arts = dict((c[0], c[5]) for c in cuts if len(c) > 5 and c[5] is not None)
     base, parts = bytearray(rgba), []
     for bone, box, alpha, g, hole in plan:
         fill = fills.get(bone)
         bw = box[2] - box[0]
         part = bytearray(w * h * 4)
+        art = arts.get(bone)
         for y in range(box[1], box[3]):
             i0, i1 = (y * w + box[0]) * 4, (y * w + box[2]) * 4
+            if art is not None:
+                # (part 2) the piece's own drawing, placed: its pixels, not the picture's
+                argba, aw, ah, ax, ay = art
+                j0 = ((y - ay) * aw + box[0] - ax) * 4
+                part[i0:i1] = argba[j0:j0 + i1 - i0]
+                continue
             cut = alpha[(y - box[1]) * bw:(y - box[1] + 1) * bw]
             part[i0:i1] = rgba[i0:i1]
             part[i0 + 3:i1:4] = bytes(int(a * c / 255.0 + 0.5) for a, c in zip(rgba[i0 + 3:i1:4], cut))
@@ -365,7 +421,9 @@ def _scmk_rig_cut_pictures(rgba, w, h, cuts, plan=None, memo=None):
             filled = None
         else:
             # (1.4.5) a see-through pixel under a cut had nothing in front of it: known (see-through), not filled
-            mkey = (bone, _scmk_rig_hashlib.blake2b(bytes(region), digest_size=16).digest())
+            # (part 2) keyed by the hole too: pictures with art have holes of their own
+            mkey = (bone, g, _scmk_rig_hashlib.blake2b(bytes(region), digest_size=16).digest(),
+                    _scmk_rig_hashlib.blake2b(bytes(hole), digest_size=16).digest())
             filled = memo.get(mkey) if memo is not None else None
             if filled is None:
                 filled = _scmk_rig_fill(region, gw, gh, bytearray(1 if p and a else 0
@@ -393,16 +451,129 @@ def _scmk_rig_cut_pictures(rgba, w, h, cuts, plan=None, memo=None):
     return base, parts
 
 
-def _scmk_rig_shader_name(layout, mapped=()):
+def _scmk_rig_shader_name(layout, mapped=(), spread=False):
     # the skin shader's name for n bones (an int) or a dab layout (each bone's dabs), and the bones drawn by their
-    # painting (1.3): as before when no dabs and none mapped
+    # painting (1.3): as before when no dabs and none mapped; "_w" when it reads the weights at a_wpos (part 2)
     layout = (0,) * layout if isinstance(layout, int) else tuple(layout)
     name = "scmk.rig.skin{}".format(len(layout))
     if any(layout):
         name += "_d" + "_".join(str(c) for c in layout)
     if mapped:
         name += "_m" + "_".join(str(i) for i in mapped)
+    if spread:
+        name += "_w"
     return name
+
+
+def _scmk_rig_spread_point(paint, pw, ph, x, y):
+    # (1.4.5 part 2) where a piece's point (x, y) reads its weights: a bound piece's own drawing past its bone's
+    # painting (pw x ph, a quarter of the picture, one byte a cell) takes the weights at the nearest painted
+    # point, so it moves as the arm's edge does. The cell (x / 4, y / 4) (clamped) painted 128 or more: (x, y)
+    # itself; else the centre of the nearest cell painted 128 or more (squared distance in cells; a tie: the
+    # lowest row, then the lowest column); none painted: (x, y). Rings outward from the cell, stopping once no
+    # cell further out can be nearer
+    i = min(max(int(_scmk_rig_math.floor(x / 4.0)), 0), pw - 1)
+    j = min(max(int(_scmk_rig_math.floor(y / 4.0)), 0), ph - 1)
+    if paint[j * pw + i] >= 128:
+        return (x, y)
+    best = None
+    for r in range(1, max(pw, ph) + 1):
+        if best is not None and r * r > best[0]:
+            break
+        for jj in range(max(j - r, 0), min(j + r, ph - 1) + 1):
+            row = jj * pw
+            edge = jj == j - r or jj == j + r
+            for ii in (range(max(i - r, 0), min(i + r, pw - 1) + 1) if edge else
+                       [c for c in (i - r, i + r) if 0 <= c < pw]):
+                if paint[row + ii] >= 128:
+                    cand = ((ii - i) * (ii - i) + (jj - j) * (jj - j), jj, ii)
+                    if best is None or cand < best:
+                        best = cand
+    if best is None:
+        return (x, y)
+    return (4 * best[2] + 1.5, 4 * best[1] + 1.5)
+
+
+_SCMK_RIG_PAINTED = bytes(1 if v >= 128 else 0 for v in range(256))
+
+
+def _scmk_rig_spread_runs(paint, pw, ph):
+    # (1.4.5 part 2) a painting made ready for many spread points: each row's painted runs (128 or more) as
+    # ([starts], [ends]), ends left out
+    rows = []
+    for j in range(ph):
+        row = bytes(paint[j * pw:(j + 1) * pw]).translate(_SCMK_RIG_PAINTED)
+        runs = [m.span() for m in _scmk_rig_re.finditer(b"\x01+", row)]
+        rows.append(([a for a, b in runs], [b for a, b in runs]))
+    return rows
+
+
+def _scmk_rig_spread_near(runs, pw, ph, x, y):
+    # (1.4.5 part 2) _scmk_rig_spread_point from the painting's runs: the same answer, row by row outward (in
+    # each row the nearest painted cell is beside the cell's column), stopping once no row further can be nearer
+    import bisect
+    i = min(max(int(_scmk_rig_math.floor(x / 4.0)), 0), pw - 1)
+    j = min(max(int(_scmk_rig_math.floor(y / 4.0)), 0), ph - 1)
+    best = None
+    for dj in range(ph):
+        if best is not None and dj * dj > best[0]:
+            break
+        for jj in ((j - dj, j + dj) if dj else (j,)):
+            if jj < 0 or jj >= ph:
+                continue
+            starts, ends = runs[jj]
+            k = bisect.bisect_right(starts, i) - 1
+            near = []
+            if k >= 0:
+                if i < ends[k]:
+                    if dj == 0:
+                        return (x, y)
+                    near.append(i)
+                else:
+                    near.append(ends[k] - 1)
+            if k + 1 < len(starts):
+                near.append(starts[k + 1])
+            for ii in near:
+                cand = ((ii - i) * (ii - i) + dj * dj, jj, ii)
+                if best is None or cand < best:
+                    best = cand
+    if best is None:
+        return (x, y)
+    return (4 * best[2] + 1.5, 4 * best[1] + 1.5)
+
+
+def _scmk_rig_spread_points(runs, pw, ph, points, need):
+    # (1.4.5 part 2) each point's spread point (a flat list, x y a point) for the points in need, the rest the
+    # point itself. points: [(x, y)]
+    out = []
+    for n, (x, y) in enumerate(points):
+        out.extend(_scmk_rig_spread_near(runs, pw, ph, x, y) if n in need else (x, y))
+    return out
+
+
+def _scmk_rig_spread_need(points, tris, box):
+    # (1.4.5 part 2) the points of the triangles over box (a part's box: elsewhere the part is see-through,
+    # nothing of it to bend)
+    need = set()
+    x0, y0, x1, y1 = box
+    for a, b, c in tris:
+        pa, pb, pc = points[a], points[b], points[c]
+        if min(pa[0], pb[0], pc[0]) <= x1 and max(pa[0], pb[0], pc[0]) >= x0 and \
+                min(pa[1], pb[1], pc[1]) <= y1 and max(pa[1], pb[1], pc[1]) >= y0:
+            need.update((a, b, c))
+    return need
+
+
+def _scmk_rig_spread_need_grid(xs, ys, box):
+    # (1.4.5 part 2) _scmk_rig_spread_need for a grid (point j * cols + i at (xs[i], ys[j])): a cell's two
+    # triangles span the cell, so the points of the cells over box
+    x0, y0, x1, y1 = box
+    cols, rows = len(xs), len(ys)
+    ci = [i for i in range(cols - 1) if xs[i] <= x1 and xs[i + 1] >= x0]
+    cj = [j for j in range(rows - 1) if ys[j] <= y1 and ys[j + 1] >= y0]
+    if not ci or not cj:
+        return set()
+    return set(j * cols + i for j in range(cj[0], cj[-1] + 2) for i in range(ci[0], ci[-1] + 2))
 
 
 def _scmk_rig_call(p):
@@ -428,6 +599,8 @@ class SCMKRig(object):
     cuts_spec, cut_bones, cut_name, cut_paths, cut_where, cut_mod = None, (), None, {}, None, None
 
     cut_every, cut_fills, cut_skip = False, {}, frozenset()
+
+    cut_pieces, cut_pieces_form = None, False
 
     def __init__(self, skeleton, skin):
         if not isinstance(skeleton, _SCMK_RIG_DICT) or not isinstance(skeleton.get("bones"), _SCMK_RIG_LIST) \
@@ -551,6 +724,7 @@ class SCMKRig(object):
         self.cuts_spec = skin.get("cuts")
         self.cut_bones, self.cut_name, self.cut_paths, self.cut_where = (), None, {}, None
         self.cut_every, self.cut_fills, self.cut_skip = False, {}, frozenset()
+        self.cut_pieces, self.cut_pieces_form = (), False
         self.floor = _scmk_rig_num(skin.get("root_floor", 0.02), "root_floor")
         if self.floor <= 0:
             raise ValueError("root_floor is not above 0")
@@ -915,13 +1089,29 @@ class SCMKRig(object):
                     cells.setdefault((i, j), []).append(t)
         return cells
 
+    def pieces(self):
+        # (1.4.5 part 2) the cut's pieces in drawing order; a rig from a save made before them: its cut bones,
+        # each the piece of its name
+        p = self.__dict__.get("cut_pieces")
+        if p is None:
+            p = tuple(_scmk_rig_piece(b, b) for b in self.cut_bones)
+        return p
+
+    def _uncut_words(self):
+        return "that piece is" if self.cut_pieces_form else "that bone is"
+
     def cut_key(self):
         # what a rig's cut is made from: rigs with the same key share their pictures
         # (1.4.5) the prepared fills and pictures left uncut too: a rig loaded again with a new fill (the live
         # link) makes its own cut, never the old rig's
-        return (self.cut_where, self.cut_name, _scmk_rig_json.dumps(self.cut_paths, sort_keys=True),
-                tuple(self.size), _scmk_rig_json.dumps(getattr(self, "cut_fills", {}), sort_keys=True),
-                tuple(sorted(getattr(self, "cut_skip", ()))))
+        key = (self.cut_where, self.cut_name, _scmk_rig_json.dumps(self.cut_paths, sort_keys=True),
+               tuple(self.size), _scmk_rig_json.dumps(getattr(self, "cut_fills", {}), sort_keys=True),
+               tuple(sorted(getattr(self, "cut_skip", ()))))
+        if self.cut_pieces_form:
+            # (1.4.5 part 2) the pieces too (their order, shapes and art), and each of their files' size and a
+            # digest of its bytes: new art under the same name (the live link) makes its own cut
+            key += (_scmk_rig_json.dumps(self.pieces(), sort_keys=True), self._files_digest())
+        return key
 
     def mesh_layout(self, skin, tier):
         # the skin bones (their indices) drawn by the tier's mesh values, the first 16 in skin order
@@ -969,10 +1159,15 @@ class SCMKRig(object):
         c, d = values[(j + 1) * cols + i], values[(j + 1) * cols + i + 1]
         return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) / 255.0 * 20.0
 
-    def at(self, pose, x, y, leave_out=()):
+    def at(self, pose, x, y, leave_out=(), spread=None):
         # where (x, y) of the picture goes in this pose, as the skin shader moves it; leave_out (stage 2): bones
-        # left out of the skin, as a cut picture's base is drawn
+        # left out of the skin, as a cut picture's base is drawn; spread (1.4.5 part 2): a bone, whose painting's
+        # nearest painted point gives the weights (a bound piece's art past it)
         ax = ay = tot = 0.0
+        qx, qy = x, y
+        paint = self.spread_paint(spread) if spread else None
+        if paint is not None:
+            qx, qy = _scmk_rig_spread_near(paint[3], paint[1], paint[2], x, y)
         skin = self.drawn_skin()
         if leave_out:
             skin = tuple(b for b in skin if b[0] not in leave_out)
@@ -984,13 +1179,13 @@ class SCMKRig(object):
         by = self.maps.get("{}x{}".format(grid[0], grid[1]), {})
         for i, (bone, cx, cy, r) in enumerate(skin):
             if i in mapped and meshed:
-                w = self.mesh_value(tier, bone, x, y)
+                w = self.mesh_value(tier, bone, qx, qy)
             elif i in mapped:
-                w = self._map_value(by[bone], grid, x, y)
+                w = self._map_value(by[bone], grid, qx, qy)
             else:
-                w = _scmk_rig_math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (r * r)) * self.strength[bone]
+                w = _scmk_rig_math.exp(-((qx - cx) ** 2 + (qy - cy) ** 2) / (r * r)) * self.strength[bone]
                 for dx, dy, dr, ds in self.dabs.get(bone, ()):
-                    w += _scmk_rig_math.exp(-((x - dx) ** 2 + (y - dy) ** 2) / (dr * dr)) * ds
+                    w += _scmk_rig_math.exp(-((qx - dx) ** 2 + (qy - dy) ** 2) / (dr * dr)) * ds
             if i == 0:
                 w = max(w, self.floor)
             px, py = _scmk_rig_apply(pose[bone], x, y)
@@ -1009,6 +1204,11 @@ def _scmk_rig_tier_of(row):
         if r is row:
             return name
     return None
+
+
+def _scmk_rig_piece(name, bone, shape=None, art=None):
+    # (1.4.5 part 2) one piece of a rig's cut
+    return {"name": name, "bone": bone, "shape": shape, "art": art if art is not None else {}}
 
 
 # ---- the tier the defaults read (the game's Performance page, here a setting) ----------------------------------

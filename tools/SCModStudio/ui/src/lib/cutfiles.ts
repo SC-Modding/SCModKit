@@ -23,7 +23,7 @@ export function holeFiles(picture: Pixels, m: RigModel, bone: string): { box: Bo
   const bones = m.skin.map((c) => c.bone).filter((b) => b === bone || Object.hasOwn(m.cuts?.bones ?? {}, b));
   const cuts: CutIn[] = bones.flatMap((b) => {
     const p = painting(b);
-    return p ? [{ bone: b, paint: p, pw, ph, fill: null }] : [];
+    return p ? [{ name: b, shape: { kind: "paint" as const, data: p, w: pw, h: ph }, fill: null }] : [];
   });
   const base = cutPictures(picture.data, W, H, cuts).base;
   const [bw, bh] = [box[2] - box[0], box[3] - box[1]];

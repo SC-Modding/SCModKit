@@ -318,7 +318,7 @@ describe("a cut follows its bone (stage 2, 1.4.5's form)", () => {
     expect(removeBone(r, "sleeve").cuts).toEqual({ bones: {}, fills: { [HERO]: {} }, skip: [LEGS] });
     expect(cutsToSave(removeCircle(r, "sleeve"))).toBeUndefined();               // no circle: can't be cut
     const first = { ...r, paint: { ...r.paint, root: "AAAA" }, cuts: { ...r.cuts!, bones: { ...r.cuts!.bones, root: {} } } };
-    expect(Object.keys(cutsToSave(first)!.bones)).toEqual(["sleeve"]);           // the first bone holds the rest
+    expect(Object.keys(cutsToSave(first)!.bones!)).toEqual(["sleeve"]);           // the first bone holds the rest
     expect(cutsToSave(model())).toBeUndefined();
     const { paint: _, ...unread } = r;                                            // paintings not read yet: the files'
     expect(cutsToSave({ ...unread, painted: ["sleeve"] })).toEqual(r.cuts);
@@ -373,5 +373,84 @@ describe("fillPath (a fill per picture, never over one another cut names)", () =
     expect(pictureKey("pic.png", ["pic.png"])).toBe("pic");
     expect(pictureKey("images/Body-Main 2.webp", [])).toBe("body_main_2");
     expect(pictureKey("images/2.png", [])).toBe("p_2");                          // a letter first, as a fill name needs
+  });
+});
+
+// 1.4.5 part 2: the cut as named pieces in drawing order
+describe("pieces in the model", () => {
+  const ART = { [HERO]: { file: "art/hero_0/arm.png", at: [10, 20] as [number, number] } };
+  async function piecesModel(): Promise<RigModel> {
+    let m = addBone(model(), "arm", "chest", 1100, 400);
+    m = setCircle(m, "arm", { x: 1100, y: 400, r: 40, s: null });
+    return { ...m, paint: { arm: "AAAA", chest: "AAAA" },
+             cuts: { pieces: [{ name: "torso", shape: "piece/torso.png" }, { name: "arm", bone: "arm", art: ART }],
+                     fills: { [HERO]: { arm: { fill: "fill/hero_0/arm.png", at: [1, 2] as [number, number] },
+                                        torso: { fill: "fill/hero_0/torso.png", at: [3, 4] as [number, number] } } } } };
+  }
+
+  it("pieces moved, set and removed", async () => {
+    const { setPiece, removePiece, movePiece, piecesOf, artPath, shapePath } = await import("./rig");
+    const m = await piecesModel();
+    const names = (x: RigModel) => piecesOf(x).map((p) => p.name);
+    const added = setPiece(m, { name: "sleeve", bone: "arm" });
+    expect(names(added)).toEqual(["torso", "arm", "sleeve"]);                     // new: at the top
+    expect(names(setPiece(added, { name: "torso", shape: "piece/torso2.png" }))).toEqual(["torso", "arm", "sleeve"]);
+    expect(piecesOf(setPiece(added, { name: "torso", shape: "piece/torso2.png" }))[0].shape).toBe("piece/torso2.png");
+    expect(names(movePiece(added, "sleeve", -1))).toEqual(["torso", "sleeve", "arm"]);
+    expect(names(movePiece(added, "sleeve", -9))).toEqual(["sleeve", "torso", "arm"]);   // as far as it goes
+    expect(names(movePiece(added, "torso", 1))).toEqual(["arm", "torso", "sleeve"]);
+    const gone = removePiece(added, "arm");
+    expect(names(gone)).toEqual(["torso", "sleeve"]);
+    expect(gone.cuts!.fills).toEqual({ [HERO]: { torso: { fill: "fill/hero_0/torso.png", at: [3, 4] } } });
+    expect(m.cuts!.pieces!.length).toBe(2);                                         // the model given is left as it was
+    expect(shapePath("torso")).toBe("piece/torso.png");
+    expect(artPath(m, HERO, "arm")).toBe("art/hero_0/arm.png");                    // its own file
+    expect(artPath(m, LEGS, "arm")).toBe("art/legs_1/arm.png");
+    expect(artPath(m, HERO, "torso")).toBe("art/hero_0/torso.png");
+    // a picture named like the folders under a rig gets its key made safe
+    expect(artPath(m, "images/piece.png", "arm")).toBe("art/p_piece/arm.png");
+  });
+
+  it("a cut bone is the piece of its name", async () => {
+    const { setCutEntry, cutEntry, piecesOf } = await import("./rig");
+    const m = await piecesModel();
+    expect(cutEntry(m, HERO, "arm")).toEqual({ fill: "fill/hero_0/arm.png", at: [1, 2] });
+    expect(cutEntry(m, LEGS, "arm")).toEqual({});
+    expect(cutEntry(m, HERO, "chest")).toBeNull();
+    const cut = setCutEntry(m, LEGS, "chest", { fill: "fill/legs_1/chest.png", at: [5, 6] });
+    expect(piecesOf(cut).map((p) => [p.name, p.bone ?? null])).toEqual([["torso", null], ["arm", "arm"], ["chest", "chest"]]);
+    expect(cut.cuts!.fills![LEGS]).toEqual({ chest: { fill: "fill/legs_1/chest.png", at: [5, 6] } });
+    expect(piecesOf(setCutEntry(cut, LEGS, "arm", null)).map((p) => p.name)).toEqual(["torso", "chest"]);
+    expect(piecesOf(setCutEntry(m, HERO, "arm", {}))[1]).toEqual({ name: "arm", bone: "arm", art: ART });   // kept as it was
+    // a part 1 model: its cut bones are pieces of their names, in the skin's order
+    const old = { ...model(), skin: [...model().skin, { bone: "belly", x: 1400, y: 560, r: 60, s: null }],
+                  cuts: { bones: { belly: {}, chest: {} } } };
+    expect(piecesOf(old).map((p) => [p.name, p.bone])).toEqual([["chest", "chest"], ["belly", "belly"]]);   // skin order
+  });
+
+  it("cutsToSave writes pieces in order", async () => {
+    const { cutsToSave, setPiece, removeCircle } = await import("./rig");
+    const m = await piecesModel();
+    expect(cutsToSave(m)).toEqual({
+      pieces: [{ name: "torso", shape: "piece/torso.png" }, { name: "arm", bone: "arm", art: ART }],
+      fills: { [HERO]: { arm: { fill: "fill/hero_0/arm.png", at: [1, 2] }, torso: { fill: "fill/hero_0/torso.png", at: [3, 4] } } } });
+    // pieces the kit would leave out aren't written, nor their fills: no circle, the first bone, no bone nor shape
+    let x = setPiece(setPiece(setPiece(m, { name: "loose" }), { name: "body", bone: "root" }), { name: "leg", bone: "nope" });
+    expect(cutsToSave(x)!.pieces!.map((p) => p.name)).toEqual(["torso", "arm"]);
+    x = removeCircle(m, "arm");
+    expect(cutsToSave(x)).toEqual({ pieces: [{ name: "torso", shape: "piece/torso.png" }],
+                                    fills: { [HERO]: { torso: { fill: "fill/hero_0/torso.png", at: [3, 4] } } } });
+    expect(cutsToSave({ ...m, cuts: { pieces: [] } })).toBeUndefined();
+  });
+
+  it("a bone renamed or removed carries its pieces", async () => {
+    const { renameBone, piecesOf } = await import("./rig");
+    const m = await piecesModel();
+    const r = renameBone(m, "arm", "limb", model().bones.map((b) => b.name));
+    expect(piecesOf(r)).toEqual([{ name: "torso", shape: "piece/torso.png" }, { name: "limb", bone: "limb", art: ART }]);
+    expect(Object.keys(r.cuts!.fills![HERO]).sort()).toEqual(["limb", "torso"]);
+    const gone = removeBone(m, "arm");
+    expect(piecesOf(gone).map((p) => p.name)).toEqual(["torso"]);
+    expect(gone.cuts!.fills).toEqual({ [HERO]: { torso: { fill: "fill/hero_0/torso.png", at: [3, 4] } } });
   });
 });

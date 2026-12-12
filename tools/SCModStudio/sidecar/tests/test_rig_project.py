@@ -1046,6 +1046,7 @@ class Cuts(Rigs):
         with open(os.path.join(folder, "scene.json"), "w", encoding="utf-8") as f:
             json.dump(scene, f)
         got = self.rp.open_rig(folder)["scene"]
+        got.pop("draws")                                         # (part 2) the layers as the Pieces list shows them
         self.assertEqual(got, {"files": "images/scenes/rite/", "images": None, "layers": scene["layers"]})
         os.remove(os.path.join(folder, "scene.json"))
         self.assertIsNone(self.rp.open_rig(folder)["scene"])
@@ -1066,6 +1067,108 @@ class Cuts(Rigs):
         self.assertEqual(self.skin(folder)["cuts"], skin["cuts"])
         self.save(folder, dict(model["cuts"], skip=["images/scenes/rite/red.png"]))
         self.assertNotIn("picture", self.skin(folder)["cuts"])
+
+    # ---- 1.4.5 part 2: pieces ------------------------------------------------------------------------------------
+    PIECES = {"pieces": [{"name": "torso", "shape": "piece/torso.png"},
+                         {"name": "bone3", "bone": "bone3",
+                          "art": {"images/scenes/rite/hero_0.png": {"file": "art/hero_0/bone3.png", "at": [500, 120]}}},
+                         {"name": "glove", "bone": "bone3", "shape": "piece/glove.png"}],
+              "fills": {"images/scenes/rite/hero_0.png": {"bone3": {"fill": "fill/hero_0/bone3.png", "at": [520, 140]}}},
+              "skip": ["images/scenes/rite/red.png"]}
+
+    def test_pieces_form_round_trip(self):
+        folder = self.sleeve()
+        self.save(folder, self.PIECES)
+        skin = self.skin(folder)
+        self.assertEqual(skin["cuts"], self.PIECES)
+        keys = list(skin)
+        self.assertEqual(keys.index("cuts"), keys.index("mesh" if "mesh" in skin else "maps") + 1)
+        self.assertEqual(self.rp.open_rig(folder)["model"]["cuts"], self.PIECES)
+        before = raw(folder, "skin.json")
+        self.save(folder, self.rp.open_rig(folder)["model"]["cuts"])       # unchanged: the file as it was
+        self.assertEqual(raw(folder, "skin.json"), before)
+        # pieces the kit would leave out aren't written (a bone the skin doesn't have, the first bone), nor their fills
+        cuts = json.loads(json.dumps(self.PIECES))
+        cuts["pieces"] += [{"name": "leg", "bone": "nope"}, {"name": "body", "bone": "root"}]
+        cuts["fills"][self.HERO]["leg"] = {"fill": "fill/hero_0/leg.png", "at": [1, 2]}
+        self.save(folder, cuts)
+        self.assertEqual(self.skin(folder)["cuts"], self.PIECES)
+        for bad in ({"pieces": {}}, {"pieces": [{"name": "Arm", "bone": "bone3"}]},
+                    {"pieces": [{"name": "arm", "bone": "bone3"}, {"name": "arm", "shape": "piece/a.png"}]},
+                    {"pieces": [{"name": "arm"}]}, {"pieces": [{"name": "arm", "shape": 3}]},
+                    {"pieces": [{"name": "arm", "bone": "bone3", "art": {self.HERO: {"file": "art/a.png"}}}]},
+                    {"pieces": [{"name": "arm", "bone": "bone3", "extra": 1}]}):
+            with self.subTest(bad):
+                with self.assertRaises(ValueError):
+                    self.save(folder, bad)
+
+    def test_old_form_kept_until_pieces_change(self):
+        # a rig cut by part 1 ("bones"): the model may come back as pieces of its bones; while they equal what it
+        # opened, the file keeps part 1's form, byte for byte (it needs no newer kit); a change writes the pieces form
+        folder = self.sleeve()
+        old = {"bones": {"bone3": {}}, "fills": {self.HERO: {"bone3": {"fill": "fill/hero_0/bone3.png", "at": [520, 140]}}}}
+        self.save(folder, old)
+        before = raw(folder, "skin.json")
+        as_pieces = {"pieces": [{"name": "bone3", "bone": "bone3"}], "fills": old["fills"]}
+        self.save(folder, as_pieces)
+        self.assertEqual(raw(folder, "skin.json"), before)
+        self.save(folder, self.rp.open_rig(folder)["model"]["cuts"])
+        self.assertEqual(raw(folder, "skin.json"), before)
+        changed = dict(as_pieces, pieces=as_pieces["pieces"] + [{"name": "torso", "shape": "piece/torso.png"}])
+        self.save(folder, changed)
+        self.assertEqual(self.skin(folder)["cuts"], changed)
+
+    SCENE_TEXT = ('{\r\n  "format": 1,\r\n  "skeleton": "skeleton.json",\r\n  "skin": "skin.json",\r\n'
+                  '  "files": "images/scenes/rite/",\r\n  "layers": [\r\n'
+                  '    {"for": {"file": "body.png"}, "draw": {"skin": "self"}},\r\n'
+                  '    {\r\n      "for": {"file_prefix": "eyes_"},\r\n      "draw": {"ride": "bone3"}\r\n    },\r\n'
+                  '    {"for": {"file": "glove.png"}, "draw": {"ride": "bone3"}, "after": "bone3"},\r\n'
+                  '    {"for": {"image": "visitor"}, "draw": {"rig": "visitor", "picture": "self"}}\r\n'
+                  '  ]\r\n}\r\n')
+
+    def scene_folder(self):
+        folder = self.sleeve()
+        with open(os.path.join(folder, "scene.json"), "wb") as f:
+            f.write(self.SCENE_TEXT.encode("utf-8"))
+        return folder
+
+    def save_after(self, folder, after):
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        model["sceneAfter"] = after
+        return self.rp.save_rig(folder, model)
+
+    def test_after_saved_into_scene_json(self):
+        folder = self.scene_folder()
+        self.save_after(folder, {"2": "bone3"})                   # as it is: the file untouched
+        self.assertEqual(raw(folder, "scene.json"), self.SCENE_TEXT.encode("utf-8"))
+        self.save_after(folder, {"1": "torso", "2": "bone3"})     # the eyes placed after the torso
+        want = self.SCENE_TEXT.replace('      "draw": {"ride": "bone3"}\r\n    },',
+                                       '      "draw": {"ride": "bone3"},\r\n      "after": "torso"\r\n    },')
+        self.assertEqual(raw(folder, "scene.json"), want.encode("utf-8"))
+        self.save_after(folder, {"0": "bone3", "1": "torso"})      # the glove among the pictures again; the body placed
+        want = want.replace(', "after": "bone3"},', '},').replace(
+            '{"for": {"file": "body.png"}, "draw": {"skin": "self"}}', '{"for": {"file": "body.png"}, "draw": {"skin": "self"}, "after": "bone3"}')
+        self.assertEqual(raw(folder, "scene.json"), want.encode("utf-8"))
+        self.save_after(folder, {"2": "bone3"})
+        self.assertEqual(raw(folder, "scene.json"), self.SCENE_TEXT.encode("utf-8"))
+        self.assertEqual(self.rp.open_rig(folder)["model"]["sceneAfter"], {"2": "bone3"})
+        model = json.loads(json.dumps(self.rp.open_rig(folder)["model"]))
+        model.pop("sceneAfter")
+        self.rp.save_rig(folder, model)                           # none given: scene.json untouched
+        self.assertEqual(raw(folder, "scene.json"), self.SCENE_TEXT.encode("utf-8"))
+        for bad in ({"9": "torso"}, {"x": "torso"}, {"1": 3}, []):
+            with self.subTest(bad):
+                with self.assertRaises(ValueError):
+                    self.save_after(folder, bad)
+
+    def test_scene_layers_listed(self):
+        folder = self.scene_folder()
+        draws = self.rp.open_rig(folder)["scene"]["draws"]
+        self.assertEqual(draws, [
+            {"index": 0, "label": "body.png", "kind": "skin", "after": None, "picture": "images/scenes/rite/body.png"},
+            {"index": 1, "label": "eyes_*", "kind": "ride", "after": None, "picture": None},
+            {"index": 2, "label": "glove.png", "kind": "ride", "after": "bone3", "picture": "images/scenes/rite/glove.png"},
+            {"index": 3, "label": "visitor", "kind": "rig", "after": None, "picture": None}])
 
     def test_cuts_that_cant_be_go(self):
         # a bone without a circle, the first bone: not written, nor its fills; none left: no "cuts" key; the fill

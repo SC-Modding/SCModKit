@@ -1,5 +1,6 @@
 // One typed wrapper per command of the Studio's Rust core. A command's error becomes a message in the bar and the
 // wrapper gives null: nothing throws into the interface.
+import type { SceneDraw } from "./rigcheck";
 import type { Rows, Spec, Values } from "./lists";
 import type { Picture, PreviewData, RigModel } from "./rig";
 import type { Kind, Project } from "./state";
@@ -91,6 +92,8 @@ export interface SceneInfo {
   files: string | null;
   images: string | null;
   layers: { for?: Record<string, string | undefined>; draw?: unknown }[];
+  /** 1.4.5 part 2: the layers as the Pieces list shows them (what each catches and draws, where it's placed) */
+  draws?: SceneDraw[];
 }
 
 /** A picture's bytes from the core: an ArrayBuffer, or a list of numbers when Tauri sends them as JSON. */
@@ -191,6 +194,10 @@ export function makeApi(invoke: Invoke, push: Push) {
     rigMeshRemove: (folder: string) => attempt<null>("rig_mesh_remove", { folder }),
     rigPicture: (profileId: string | null, folder: string, picture: Picture) =>
       attempt<ArrayBuffer | number[]>("rig_picture", { profileId, folder, picture }),
+    // (1.4.5 part 2) a PSD the modder picked, its bytes for psd.ts (read only)
+    psdBytes: (path: string) => attempt<ArrayBuffer | number[]>("psd_bytes", { path }),
+    // (1.4.5 part 2) a starting PSD written where the modder chose (base64 bytes; never in a game folder)
+    psdWrite: (path: string, data: string) => attempt<null>("psd_write", { path, data }),
     modPicture: (name: string) => attempt<ArrayBuffer | number[]>("mod_picture", { name }),
     indexLoad: (path: string) => attempt<Data>("index_load", { path }),
   };

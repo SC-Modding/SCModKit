@@ -304,6 +304,20 @@ init -870 python:
                 else:
                     self.mod.log('{}: "place" is {{"zoom": z, "align": [x, y]}} or {{"matrix": [a, b, c, d, tx, ty]}}; '
                                  'left out'.format(where))
+            if "after" in entry:
+                # (1.4.5 part 2) drawn right after that piece of the rig's cut in the stack. Not a name, or a piece the
+                # rig doesn't have: said once, drawn among the pictures; a rig that cuts no picture: no stack, unsaid
+                after = entry["after"]
+                pieces = [p["name"] for p in self.rig.pieces()] if getattr(self.rig, "cut_every", False) else None
+                if pieces is None:
+                    pass
+                elif not _scmk_rs_str(after):
+                    self.mod.log('{}: "after" is the name of a piece of the rig\'s cut; left out'.format(where))
+                elif after not in pieces:
+                    self.mod.log('{}: "after": the rig\'s cut has no piece {}; drawn among the pictures'.format(
+                        where, after))
+                else:
+                    out["after"] = after
             return out
 
     def _scmk_rs_shows(data):
@@ -843,7 +857,7 @@ init -870 python:
         def stacked(self):
             # the rig cuts every picture it bends, and the stack hasn't failed: the lowest caught picture draws them all
             rig = self.rig
-            return bool(getattr(rig, "cut_every", False) and rig.cut_bones) and not self._stack_off
+            return bool(getattr(rig, "cut_every", False) and rig.pieces()) and not self._stack_off
 
         def _stack_see(self, name, now):
             # a caught picture drew: a new frame at a new frame time, or when a picture draws again (Ren'Py's frame
@@ -910,10 +924,17 @@ init -870 python:
             return self._stack_compose(kept, ("stack",), [kids[n] for n in prev[prev.index(name):] if n in kids], st,
                                        at)
 
+        @property
+        def _afters(self):
+            # (1.4.5 part 2) a layer placed after a piece of the rig's cut
+            return any("after" in layer for layer in self.layers)
+
         def _stack_compose(self, kept, key, entries, st, at):
             # the stack: each picture's base (a cut picture's base, any other draw whole) in order, then every part,
-            # each placed as its layer's "place" says
-            bases, parts, seen = [], [], set()
+            # each placed as its layer's "place" says. (1.4.5 part 2) In the rig's drawing order: for each piece, its
+            # part from every picture in the game's order, then the draws of the layers placed after it ("after").
+            # Part 1's forms with no layer placed keep part 1's order (every part of each picture in turn)
+            bases, parts, by_piece, after, seen = [], [], {}, {}, set()
             for i, cur, kept_i in entries:
                 mine = []
 
@@ -924,11 +945,23 @@ init -870 python:
                 found = []
                 d = self._draw(self.layers[i]["draw"], kept_i, me, parts=found) if self.layer_on(i) else cur
                 if d is not None:
-                    bases.append(self._placed(i, d, kept_i, 0))
+                    placed = self._placed(i, d, kept_i, 0)
+                    if self.layers[i].get("after"):
+                        after.setdefault(self.layers[i]["after"], []).append(placed)
+                    else:
+                        bases.append(placed)
                 for n, p in enumerate(found):
                     if id(p) not in seen:
                         seen.add(id(p))
-                        parts.append(self._placed(i, p, kept_i, n + 1))
+                        placed = self._placed(i, p, kept_i, n + 1)
+                        parts.append(placed)
+                        by_piece.setdefault(getattr(p, "cut_role", None), []).append(placed)
+            if getattr(self.rig, "cut_pieces_form", False) or self._afters:
+                parts = []
+                for name in [p["name"] for p in self.rig.pieces()]:
+                    parts += by_piece.pop(name, []) + after.pop(name, [])
+                for rest in list(by_piece.values()) + list(after.values()):
+                    parts += rest
             drawn = bases + parts
             return self._compose(kept, key, drawn, lambda: Fixed(*drawn, xysize=self.rig.size))
 

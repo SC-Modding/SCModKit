@@ -127,11 +127,13 @@ def fixture():
     springs = [{"t": t, "pose": _pose(sprung.pose(t, "thrust", 1.0, samples=None, smooth=True, springs=True))}
                for t in times]
     variables, code = kitmath._scmk_rig_skin_shader(3)
+    wv, wc = kitmath._scmk_rig_skin_shader(3, None, (1,), True)      # (1.4.5 part 2) the spread variant, one bone mapped
     layouts = {t: list(rig.dab_layout(rig.drawn_skin(t))) for t in ("light", "high")}
     dv, dc = kitmath._scmk_rig_skin_shader(len(layouts["high"]), layouts["high"])
     return {"skeleton": SKELETON, "skin": SKIN, "deep": rig.deep,
             "drawn": {t: [b[0] for b in rig.drawn_skin(t)] for t in ("light", "high")},
             "cases": cases, "at": at, "springs": springs, "shader3": {"variables": variables, "code": code},
+            "shader3_w": {"variables": wv, "code": wc},
             "layouts": layouts, "shader_dabs": {"variables": dv, "code": dc}, "maps": MAPS,
             "mesh": MESH, "mesh_at": mesh_at}
 

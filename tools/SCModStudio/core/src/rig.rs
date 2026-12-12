@@ -210,28 +210,34 @@ fn rig_folder(folder: &Path) -> Result<(), StudioError> {
 }
 
 // a fill's file name: a bone's name (or its _hole / _start working file), ending .png; (1.4.5) in a picture's folder,
-// `<picture>/<name>`, the picture's name as the Studio writes it (a to z first, then a to z, 0 to 9 and _)
-fn fill_name(name: &str) -> Result<(), StudioError> {
-    let (folder, file) = match name.split_once('/') {
-        Some((f, rest)) => (Some(f), rest),
-        None => (None, name),
-    };
-    match file.strip_suffix(".png") {
-        Some(stem) if paint_name(stem).is_ok() && folder.is_none_or(|f| paint_name(f).is_ok()) => Ok(()),
-        _ => Err(StudioError {
-            message: format!("\"{}\" isn't a fill's name: a bone's name ending .png, in a picture's folder or not", name),
-        }),
+// `<picture>/<name>`, the picture's name as the Studio writes it (a to z first, then a to z, 0 to 9 and _). (Part 2)
+// A piece's art, `art/<picture>/<piece>.png`, and its shape, `piece/<piece>.png`, go in their own folders beside the
+// skin; a picture's folder under fill\ is never named art or piece. The folder it goes in, and the name there.
+fn fill_name(name: &str) -> Result<(&'static str, &str), StudioError> {
+    let bad = || Err(StudioError {
+        message: format!("\"{}\" isn't a fill's name: a bone's name ending .png, in a picture's folder or not (or a \
+                          piece's art, art/<picture>/<piece>.png, or shape, piece/<piece>.png)", name),
+    });
+    let png = |f: &str| f.strip_suffix(".png").is_some_and(|stem| paint_name(stem).is_ok());
+    let parts: Vec<&str> = name.split('/').collect();
+    match parts.as_slice() {
+        ["art", pic, file] if paint_name(pic).is_ok() && png(file) => Ok(("art", &name[4..])),
+        ["piece", file] if png(file) => Ok(("piece", &name[6..])),
+        [pic, file] if *pic != "art" && *pic != "piece" && paint_name(pic).is_ok() && png(file) => Ok(("fill", name)),
+        [file] if png(file) => Ok(("fill", name)),
+        _ => bad(),
     }
 }
 
 /// A fill picture written as `fill\<name>` in the rig folder (`name`: `<bone>.png`, `<bone>_hole.png` or
-/// `<bone>_start.png`), from the window's pixels (`rgba_b64`: w x h x 4 bytes, base64). Refused in a game folder,
+/// `<bone>_start.png`; 1.4.5 part 2: `art/<picture>/<piece>.png` and `piece/<piece>.png` beside the skin), from the
+/// window's pixels (`rgba_b64`: w x h x 4 bytes, base64). Refused in a game folder,
 /// outside a rig folder, for another name, an empty picture, or pixels of the wrong length. Written aside, then moved.
 pub fn fill_write(profiles: &[Profile], folder: &Path, name: &str, w: u32, h: u32, rgba_b64: &str)
                   -> Result<(), StudioError> {
     let refused = |m: String| Err(StudioError { message: m });
     refuse_game(folder, profiles)?;
-    fill_name(name)?;
+    let (into, name) = fill_name(name)?;
     rig_folder(folder)?;
     if w == 0 || h == 0 {
         return refused("a fill picture is at least 1 x 1".to_string());
@@ -240,7 +246,7 @@ pub fn fill_write(profiles: &[Profile], folder: &Path, name: &str, w: u32, h: u3
         Some(a) if a.len() == (w as usize) * (h as usize) * 4 => a,
         _ => return refused("the fill's pixels aren't w x h x 4 bytes".to_string()),
     };
-    put(&folder.join("fill"), name, &crate::masks::png_rgba(w, h, &rgba))
+    put(&folder.join(into), name, &crate::masks::png_rgba(w, h, &rgba))
 }
 
 fn put(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), StudioError> {
@@ -264,7 +270,7 @@ pub fn fill_use(profiles: &[Profile], folder: &Path, bone: &str, name: &str, fro
                 -> Result<(), StudioError> {
     refuse_game(folder, profiles)?;
     paint_name(bone)?;
-    fill_name(name)?;
+    let (into, name) = fill_name(name)?;
     rig_folder(folder)?;
     let bytes = std::fs::read(from)
         .map_err(|e| StudioError { message: format!("{} couldn't be read: {}", from.display(), e) })?;
@@ -278,7 +284,7 @@ pub fn fill_use(profiles: &[Profile], folder: &Path, bone: &str, name: &str, fro
                               the same size.", w, h, bw, bh, bone),
         });
     }
-    put(&folder.join("fill"), name, &bytes)
+    put(&folder.join(into), name, &bytes)
 }
 
 // a bone's name, as the Studio allows them: a to z first, then a to z, 0 to 9 and _

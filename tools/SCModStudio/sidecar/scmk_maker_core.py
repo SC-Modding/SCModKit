@@ -408,9 +408,11 @@ def release_zip(mod_folder, out_dir):
             # (rigs stage 2) a rig's fill pictures are made from the game's art: they go only packed, in the
             # <mod id>_fills.rpa SC Mod Studio's core writes first, never loose
             rig = os.path.isfile(os.path.join(r, "skin.json")) and os.path.isfile(os.path.join(r, "skeleton.json"))
-            ds[:] = sorted(d for d in ds if d not in (".git", "__pycache__", "mod_logs") and not (rig and d == "fill"))
+            # (1.4.5 part 2) its pieces' art likewise (art/, packed with the fills); a PSD is a working file: never
+            ds[:] = sorted(d for d in ds if d not in (".git", "__pycache__", "mod_logs")
+                           and not (rig and d in ("fill", "art")))
             for f in sorted(fs):
-                if f.endswith(".rpyc"):
+                if f.endswith(".rpyc") or f.lower().endswith(".psd"):
                     continue
                 # the mod's own release zips at its top (this one, when the zip goes into the mod's folder, and older
                 # ones): never part of the mod

@@ -6,13 +6,21 @@
 
 export type Box = [number, number, number, number];
 
-/** A cut for cutPictures: the bone, its painting, and a prepared fill (its pixels placed at x, y) or null. */
+/** 1.4.5 part 2: a piece's shape: a painting (a quarter of the picture) read as a cut bone's, or a mask (the picture's
+ *  size, one byte a pixel: a shape file's alpha, or the piece's art placed on its picture, artMask) cut where it's
+ *  above 0, its bytes the cut's alpha. */
+export interface Shape { kind: "paint" | "mask"; data: Uint8Array; w: number; h: number }
+
+/** 1.4.5 part 2: a piece's own drawing on one picture, its box's pixels placed at x, y (inside the picture). */
+export interface Art { rgba: Uint8ClampedArray; w: number; h: number; x: number; y: number }
+
+/** A cut for cutPictures: the piece's name, its shape, a prepared fill (its pixels placed at x, y) or null, and (part
+ *  2) its art on this picture or null (then its shape is the art's mask). */
 export interface CutIn {
-  bone: string;
-  paint: Uint8Array;
-  pw: number;
-  ph: number;
+  name: string;
+  shape: Shape;
   fill: { rgba: Uint8ClampedArray; w: number; h: number; x: number; y: number } | null;
+  art?: Art | null;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
@@ -209,24 +217,64 @@ export function fillHole(rgba: Uint8ClampedArray, bw: number, bh: number, hole: 
   return out;
 }
 
+/** 1.4.5 part 2: a shape's box on a w x h picture: a painting's as cutBox; a mask's the smallest box holding every
+ *  byte above 0; null if none (the kit's _scmk_rig_shape_box). */
+export function shapeBox(s: Shape, w: number, h: number): Box | null {
+  if (s.kind === "paint") return cutBox(s.data, s.w, s.h, w, h);
+  let x0 = w, y0 = -1, x1 = 0, y1 = -1;
+  for (let y = 0; y < h; y++) {
+    let lo = -1, hi = -1;
+    for (let x = 0; x < w; x++) if (s.data[y * w + x]) { if (lo < 0) lo = x; hi = x; }
+    if (lo < 0) continue;
+    if (y0 < 0) y0 = y;
+    y1 = y;
+    x0 = Math.min(x0, lo);
+    x1 = Math.max(x1, hi + 1);
+  }
+  return y0 < 0 ? null : [x0, y0, x1, y1 + 1];
+}
+
+/** 1.4.5 part 2: a shape's cut alpha over box: a painting's as cutAlpha; a mask's own bytes. */
+export function shapeAlpha(s: Shape, w: number, box: Box): Uint8Array {
+  if (s.kind === "paint") return cutAlpha(s.data, s.w, s.h, box);
+  const bw = box[2] - box[0], out = new Uint8Array(bw * (box[3] - box[1]));
+  for (let y = box[1]; y < box[3]; y++) out.set(s.data.subarray(y * w + box[0], y * w + box[2]), (y - box[1]) * bw);
+  return out;
+}
+
+/** 1.4.5 part 2: a piece's art placed on a w x h picture: its alpha as a mask (the piece's shape on that picture). */
+export function artMask(art: Art, w: number, h: number): Shape {
+  const data = new Uint8Array(w * h);
+  for (let y = 0; y < art.h; y++)
+    for (let x = 0; x < art.w; x++) data[(art.y + y) * w + art.x + x] = art.rgba[(y * art.w + x) * 4 + 3];
+  return { kind: "mask", data, w, h };
+}
+
 /** The picture cut: base (every cut's hole replaced by its fill: a prepared one where given, else the built-in fill
  *  over the box grown by 16 px, every cut's hole there unknown) and each part (the picture seen through its cut's
- *  alpha, see-through outside its box), in the cuts' order. */
+ *  alpha, see-through outside its box; part 2: a piece's art, placed), in the cuts' order. */
 export function cutPictures(rgba: Uint8ClampedArray, w: number, h: number, cuts: CutIn[]):
-  { base: Uint8ClampedArray; parts: { bone: string; rgba: Uint8ClampedArray; box: Box }[] } {
+  { base: Uint8ClampedArray; parts: { name: string; rgba: Uint8ClampedArray; box: Box }[] } {
   const made: (CutIn & { box: Box })[] = [];
   for (const c of cuts) {
-    const box = cutBox(c.paint, c.pw, c.ph, w, h);
+    const box = shapeBox(c.shape, w, h);
     if (box) made.push({ ...c, box });
   }
   const base = new Uint8ClampedArray(rgba);
-  const parts: { bone: string; rgba: Uint8ClampedArray; box: Box }[] = [];
+  const parts: { name: string; rgba: Uint8ClampedArray; box: Box }[] = [];
   for (const c of made) {
     const box = c.box;
     const bw = box[2] - box[0];
-    const alpha = cutAlpha(c.paint, c.pw, c.ph, box);
+    const alpha = shapeAlpha(c.shape, w, box);
     const part = new Uint8ClampedArray(w * h * 4);
+    const art = c.art ?? null;
     for (let y = box[1]; y < box[3]; y++) {
+      if (art) {
+        // the piece's own drawing, placed: its pixels, not the picture's
+        const j0 = ((y - art.y) * art.w + box[0] - art.x) * 4;
+        part.set(art.rgba.subarray(j0, j0 + bw * 4), (y * w + box[0]) * 4);
+        continue;
+      }
       for (let x = box[0]; x < box[2]; x++) {
         const i = (y * w + x) * 4, a = alpha[(y - box[1]) * bw + (x - box[0])];
         part[i] = rgba[i];
@@ -235,7 +283,7 @@ export function cutPictures(rgba: Uint8ClampedArray, w: number, h: number, cuts:
         part[i + 3] = Math.floor(rgba[i + 3] * a / 255 + 0.5);
       }
     }
-    parts.push({ bone: c.bone, rgba: part, box });
+    parts.push({ name: c.name, rgba: part, box });
     // (none needed when a prepared fill covers the whole box)
     const f0 = c.fill;
     const covered = !!f0 && f0.x <= box[0] && f0.y <= box[1] && f0.x + f0.w >= box[2] && f0.y + f0.h >= box[3];
@@ -245,7 +293,7 @@ export function cutPictures(rgba: Uint8ClampedArray, w: number, h: number, cuts:
     for (const o of covered ? [] : made) {
       const ob = o.box;
       if (ob[0] < g[2] && ob[2] > g[0] && ob[1] < g[3] && ob[3] > g[1]) {
-        const oa = cutAlpha(o.paint, o.pw, o.ph, g);
+        const oa = shapeAlpha(o.shape, w, g);
         for (let i = 0; i < hole.length; i++) hole[i] = hole[i] || oa[i] ? 1 : 0;
       }
     }

@@ -1192,6 +1192,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [
      "clip.png",
@@ -2700,6 +2701,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [
      "fold_line.png",
@@ -4750,6 +4752,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -5495,6 +5498,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -6327,6 +6331,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [
      "base_a.png",
@@ -8668,6 +8673,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -8978,6 +8984,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -9288,6 +9295,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -9906,6 +9914,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -10843,6 +10852,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [
      "clip_shaft.png",
@@ -11064,6 +11074,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -11380,6 +11391,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -12419,6 +12431,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -15564,6 +15577,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -19327,6 +19341,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [
      "clip_ass.png",
@@ -20815,6 +20830,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -21334,6 +21350,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -23595,6 +23612,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -23787,6 +23805,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -25232,6 +25251,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -26400,6 +26420,7 @@
    "maps_problem": "",
    "meshed": false,
    "cuts": null,
+   "sceneAfter": {},
    "masks": {
     "files": [],
     "recipes": {}
@@ -26787,6 +26808,7 @@
   "maps_problem": "",
   "meshed": false,
   "cuts": null,
+  "sceneAfter": {},
   "masks": {
    "files": [],
    "recipes": {}
@@ -27059,6 +27081,7 @@
   "maps_problem": "",
   "meshed": false,
   "cuts": null,
+  "sceneAfter": {},
   "masks": {
    "files": [],
    "recipes": {}
@@ -27501,6 +27524,7 @@
   "maps_problem": "",
   "meshed": false,
   "cuts": null,
+  "sceneAfter": {},
   "masks": {
    "files": [],
    "recipes": {}

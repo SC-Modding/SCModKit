@@ -182,6 +182,31 @@ The tools, over the canvas, as icons too (since 0.11.0):
   with the bone). **Check the rig** warns about a picture of the game named like the scene's that no layer catches:
   it would show above the parts. A rig cut before opens with its fills under its own picture and saves in the new
   form, which needs SC Mod Kit 1.4.5.
+
+  **Pieces and PSD import** (since SC Mod Kit 1.4.5): the **Pieces** list (in Paint, under Cut it out) shows the rig's
+  cut as named pieces in the order they're drawn, the first lowest; **Up** and **Down** move one (a cut bone is the
+  piece of its name). A piece is cut by its art where it has art on a picture, else by its shape, else by its bone's
+  painting; it bends with its bone, or with the body around it when it has none. In a scene, the list also shows the
+  scene's other draws (the eyes riding a bone, a glove, another rig): move one up to draw it after a piece (saved as
+  that layer's `"after"` in scene.json), so a torso piece can sit under the eyes. **Check the rig** warns about a
+  piece without a bone drawn over one of them.
+  - **Bring in a PSD...**: paint over the picture **Fills for** shows, in Krita, Photoshop or GIMP, each piece on a
+    layer of its own (the arm drawn on past the shoulder, under the body, so lifting it shows no gap; a torso piece
+    over the shoulder above it), save as PSD at the picture's size (8 bits a channel, RGB), and bring it in. Each
+    layer shows what it becomes, guessed from its name and changeable before anything is written: a piece with its
+    own art (the layer's pixels, drawn instead of the game's), a piece's shape only (a name ending " shape": cut from
+    the game's pixels), a piece's fill (" fill"), or left out (the bottom layer, the game's picture you painted over,
+    and hidden ones). A piece's bone is a bone of its name, or none, or the one you pick. Bring it in writes
+    `art/<picture>/<piece>.png`, `piece/<piece>.png` and `fill/<picture>/<piece>.png`, and the PSD's order, bottom to
+    top, becomes the pieces' order. Bring in a PSD again (or one for another picture) to update the pieces it names;
+    the others stay. Blend modes, layer masks, clipping and effects are noted and drawn as plain layers; a PSD of
+    another size is refused.
+  - **Write a starting PSD...**: one at the picture's size with no art in it: an empty layer per piece, each
+    painting or shape as a hidden white layer to paint over, and an empty bottom layer to put the game's picture in
+    yourself.
+  - **Use a picture...** (on a piece): its art on the picked picture from a PNG the picture's size, without a PSD.
+  Art is your drawing over the game's art: like fills, it goes out only packed in `<mod id>_fills.rpa`. A PSD is a
+  working file and never goes in the zip. A rig with pieces needs SC Mod Kit 1.4.5; an older kit plays it uncut.
 - **Mesh** (the grid icon, since 0.11.0): the points the game bends the picture by, at the quality tier chosen in
   Preview, drawn over it, with how many ("High: 3,120 points of 3,600"). With a bone painted, **Save the rig** builds
   a mesh a tier: the tier's grid, its squares split small along every painted edge, so the edge bends where you

@@ -1,0 +1,194 @@
+{
+ "basic": {
+  "height": 48,
+  "layers": [
+   {
+    "box": [
+     0,
+     0,
+     64,
+     48
+    ],
+    "hidden": false,
+    "name": "background",
+    "opacity": 255,
+    "sha256": "7ae4917669a82438e8993164fc6517fe3308b6db71db962206d527424c7dfa10"
+   },
+   {
+    "box": [
+     10,
+     8,
+     30,
+     20
+    ],
+    "hidden": false,
+    "name": "arm",
+    "opacity": 255,
+    "sha256": "da1d9979bc50d822502cd58513d3d7cfc3b0c9484889aab6b4b176c37fcd08a5"
+   },
+   {
+    "box": [
+     30,
+     20,
+     54,
+     38
+    ],
+    "hidden": false,
+    "name": "torso shape",
+    "opacity": 128,
+    "sha256": "37d11895be94e317da01e698113cefa00d58eb3fc14389c9a77431b38a4284e3"
+   },
+   {
+    "box": [
+     4,
+     24,
+     34,
+     44
+    ],
+    "hidden": true,
+    "name": "hidden one",
+    "opacity": 255,
+    "sha256": "9cd57a9f239f7d609eed7c01b471878f0d1e29dd3a96c42b5ac9af1b9f931a73"
+   }
+  ],
+  "width": 64
+ },
+ "group": {
+  "height": 48,
+  "layers": [
+   {
+    "box": [
+     0,
+     0,
+     64,
+     48
+    ],
+    "hidden": false,
+    "name": "background",
+    "opacity": 255,
+    "sha256": "7ae4917669a82438e8993164fc6517fe3308b6db71db962206d527424c7dfa10"
+   },
+   {
+    "box": [
+     6,
+     6,
+     22,
+     16
+    ],
+    "hidden": false,
+    "name": "inner low",
+    "opacity": 255,
+    "sha256": "3556d3e966af2211ff4c99c14d90c7abfc3af7b3dfce04b027673c5f6e371936"
+   },
+   {
+    "box": [
+     12,
+     10,
+     26,
+     24
+    ],
+    "hidden": false,
+    "name": "inner high",
+    "opacity": 255,
+    "sha256": "009923987a11dea0c096d7695cac7a3937e168474dca5a5521540a5ca39cc6a8"
+   },
+   {
+    "box": [
+     20,
+     10,
+     60,
+     40
+    ],
+    "hidden": false,
+    "name": "top",
+    "opacity": 255,
+    "sha256": "ae9caac9af77dbade124e7ed5ccda4e671af35dc8742f3225d2593824e9fb417"
+   }
+  ],
+  "width": 64
+ },
+ "multiply": {
+  "height": 48,
+  "layers": [
+   {
+    "box": [
+     0,
+     0,
+     64,
+     48
+    ],
+    "hidden": false,
+    "name": "background",
+    "opacity": 255,
+    "sha256": "7ae4917669a82438e8993164fc6517fe3308b6db71db962206d527424c7dfa10"
+   },
+   {
+    "box": [
+     16,
+     14,
+     46,
+     34
+    ],
+    "hidden": false,
+    "name": "shade",
+    "opacity": 255,
+    "sha256": "bf13f5ed909f7db4ce64bc7af89a556b58c50386c0c25c2274ed88213a1953d1"
+   }
+  ],
+  "width": 64
+ },
+ "size": {
+  "height": 48,
+  "layers": [
+   {
+    "box": [
+     0,
+     0,
+     80,
+     48
+    ],
+    "hidden": false,
+    "name": "background",
+    "opacity": 255,
+    "sha256": "75cfadb78cc6e63a8bedb8de7c6bb053a9b07cd441f507122b82525e41365296"
+   },
+   {
+    "box": [
+     10,
+     8,
+     30,
+     20
+    ],
+    "hidden": false,
+    "name": "arm",
+    "opacity": 255,
+    "sha256": "da1d9979bc50d822502cd58513d3d7cfc3b0c9484889aab6b4b176c37fcd08a5"
+   },
+   {
+    "box": [
+     30,
+     20,
+     54,
+     38
+    ],
+    "hidden": false,
+    "name": "torso shape",
+    "opacity": 128,
+    "sha256": "37d11895be94e317da01e698113cefa00d58eb3fc14389c9a77431b38a4284e3"
+   },
+   {
+    "box": [
+     4,
+     24,
+     34,
+     44
+    ],
+    "hidden": true,
+    "name": "hidden one",
+    "opacity": 255,
+    "sha256": "9cd57a9f239f7d609eed7c01b471878f0d1e29dd3a96c42b5ac9af1b9f931a73"
+   }
+  ],
+  "width": 80
+ }
+}

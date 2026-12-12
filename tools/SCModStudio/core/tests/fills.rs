@@ -120,6 +120,66 @@ fn fill_write_takes_a_pictures_folder() {
 }
 
 #[test]
+fn fill_write_takes_art_and_shapes() {
+    // (1.4.5 part 2) a piece's art, art\<picture>\<piece>.png, and its shape, piece\<piece>.png, beside the skin
+    let dir = tempfile::tempdir().unwrap();
+    let folder = a_rig(dir.path());
+    let rgba = [7u8; 2 * 2 * 4];
+    for (name, at) in [("art/hero_0/arm.png", folder.join("art").join("hero_0").join("arm.png")),
+                       ("piece/torso.png", folder.join("piece").join("torso.png"))] {
+        rig::fill_write(&[], &folder, name, 2, 2, &b64(&rgba)).unwrap();
+        assert!(at.is_file(), "{}", name);
+    }
+    assert!(!folder.join("fill").join("art").exists());
+    for bad in ["art/x.png", "art/a/b/c.png", "piece/a/b.png", "art/Hero/arm.png", "piece/../x.png", "art/hero_0/arm.psd"] {
+        assert!(rig::fill_write(&[], &folder, bad, 2, 2, &b64(&rgba)).is_err(), "{}", bad);
+    }
+}
+
+#[test]
+fn art_goes_into_the_rpa() {
+    // (1.4.5 part 2) the pieces' art (the modder's drawing over the game's art) goes in the fills archive with the
+    // fills; shapes (one-colour masks) don't: they ship with the rig like paintings
+    let dir = tempfile::tempdir().unwrap();
+    let m = dir.path().join("MyMod");
+    let rig = m.join("rigs").join("hero");
+    for d in ["art/hero_0", "piece", "fill/hero_0"] {
+        fs::create_dir_all(rig.join(d)).unwrap();
+    }
+    fs::write(rig.join("skeleton.json"), "{}").unwrap();
+    fs::write(rig.join("skin.json"), r#"{"cuts": {"pieces": [
+              {"name": "arm", "bone": "bone3", "art": {"images/x/hero_0.png": {"file": "art/hero_0/arm.png", "at": [1, 2]}}},
+              {"name": "torso", "shape": "piece/torso.png", "art": {"images/x/legs.png": {"file": "../../../out.png", "at": [0, 0]}}}],
+              "fills": {"images/x/hero_0.png": {"arm": {"fill": "fill/hero_0/arm.png", "at": [1, 2]}}}}}"#).unwrap();
+    for (n, b) in [("art/hero_0/arm.png", &b"art"[..]), ("art/hero_0/old.png", b"left over"), ("piece/torso.png", b"mask"),
+                   ("fill/hero_0/arm.png", b"fill")] {
+        fs::write(rig.join(n), b).unwrap();
+    }
+    let path = fills::fills_archive(&m, "MyMod").unwrap().unwrap();
+    let idx = rpa::index(&path).unwrap();
+    let mut names: Vec<String> = idx.keys().cloned().collect();
+    names.sort();
+    assert_eq!(names, vec!["rigs/hero/art/hero_0/arm.png".to_string(), "rigs/hero/fill/hero_0/arm.png".to_string()]);
+    assert_eq!(rpa::read(&path, &idx["rigs/hero/art/hero_0/arm.png"]).unwrap(), b"art");
+}
+
+#[test]
+fn psd_never_packed() {
+    // (1.4.5 part 2) a PSD is a working file: even named by a cut (by mistake), it never goes in
+    let dir = tempfile::tempdir().unwrap();
+    let m = dir.path().join("MyMod");
+    let rig = m.join("rigs").join("hero");
+    fs::create_dir_all(rig.join("art").join("hero_0")).unwrap();
+    fs::write(rig.join("skeleton.json"), "{}").unwrap();
+    fs::write(rig.join("skin.json"), r#"{"cuts": {"pieces": [
+              {"name": "arm", "bone": "bone3", "art": {"images/x/hero_0.png": {"file": "arm_over_body.psd", "at": [1, 2]}}}],
+              "fills": {"images/x/hero_0.png": {"arm": {"fill": "art/hero_0/arm.PSD", "at": [1, 2]}}}}}"#).unwrap();
+    fs::write(rig.join("arm_over_body.psd"), b"8BPS").unwrap();
+    fs::write(rig.join("art").join("hero_0").join("arm.PSD"), b"8BPS").unwrap();
+    assert_eq!(fills::fills_archive(&m, "MyMod").unwrap(), None);
+}
+
+#[test]
 fn fill_write_refuses_bad_names_and_game_folders() {
     let dir = tempfile::tempdir().unwrap();
     let g = a_game(dir.path());

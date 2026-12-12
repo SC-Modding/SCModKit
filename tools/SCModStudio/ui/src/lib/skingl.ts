@@ -119,10 +119,12 @@ export class SkinDrawer {
   private indexType = 0x1403;                 // UNSIGNED_SHORT; UNSIGNED_INT for a mesh of more points (the mesh step)
   private tex: WebGLTexture | null = null;
   private maps: WebGLBuffer[] = [];          // 1.3 D: a_m0 to a_m3, the mapped bones' values at each point
+  private wpos: WebGLBuffer | null = null;   // 1.4.5 part 2: a_wpos, each point's spread point (a spread part's pass)
   private enabled: number[] = [];            // the attribute arrays the last draw turned on
   // stage 2: a cut picture draws in passes (its base, then each part), each its own shader, picture and mapped values
   // over the one mesh; the fields above are the pass in use, the others wait here
-  private passes = new Map<string, { prog: WebGLProgram | null; shaderKey: string; tex: WebGLTexture | null; maps: WebGLBuffer[] }>();
+  private passes = new Map<string, { prog: WebGLProgram | null; shaderKey: string; tex: WebGLTexture | null; maps: WebGLBuffer[];
+                                      wpos: WebGLBuffer | null }>();
   private pass = "main";
   private readonly lost = (e: Event) => {
     e.preventDefault();
@@ -161,10 +163,10 @@ export class SkinDrawer {
    *  and mapped values, over the mesh all passes share. */
   usePass(key: string): void {
     if (key === this.pass) return;
-    this.passes.set(this.pass, { prog: this.prog, shaderKey: this.shaderKey, tex: this.tex, maps: this.maps });
-    const next = this.passes.get(key) ?? { prog: null, shaderKey: "", tex: null, maps: [] };
+    this.passes.set(this.pass, { prog: this.prog, shaderKey: this.shaderKey, tex: this.tex, maps: this.maps, wpos: this.wpos });
+    const next = this.passes.get(key) ?? { prog: null, shaderKey: "", tex: null, maps: [], wpos: null };
     this.passes.delete(key);
-    ({ prog: this.prog, shaderKey: this.shaderKey, tex: this.tex, maps: this.maps } = next);
+    ({ prog: this.prog, shaderKey: this.shaderKey, tex: this.tex, maps: this.maps, wpos: this.wpos } = next);
     this.pass = key;
   }
 
@@ -175,6 +177,7 @@ export class SkinDrawer {
       if (keep.includes(key)) continue;
       if (gl) {
         for (const b of p.maps) gl.deleteBuffer(b);
+        if (p.wpos) gl.deleteBuffer(p.wpos);
         if (p.tex) gl.deleteTexture(p.tex);
         if (p.prog) gl.deleteProgram(p.prog);
       }
@@ -262,6 +265,19 @@ export class SkinDrawer {
     });
   }
 
+  /** 1.4.5 part 2: this pass's spread points (spreadPositions: x y a point of the mesh), or null for none. */
+  setWpos(data: Float32Array | null): void {
+    const gl = this.gl;
+    if (!gl) return;
+    if (this.wpos) gl.deleteBuffer(this.wpos);
+    this.wpos = null;
+    if (!data) return;
+    const b = gl.createBuffer()!;
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    this.wpos = b;
+  }
+
   /** The picture (stretched over the rig's size, as the kit does), or null for a plain grid. */
   setPicture(source: TexImageSource | null, w: number, h: number): void {
     const gl = this.gl;
@@ -303,6 +319,7 @@ export class SkinDrawer {
     attr("a_position", this.pos);
     attr("a_tex_coord", this.uv);
     this.maps.forEach((b, k) => attr(`a_m${k}`, b, 4));
+    attr("a_wpos", this.wpos, 2);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.prog, "u_transform"), false, transform);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.tex);
@@ -323,17 +340,18 @@ export class SkinDrawer {
     const gl = this.gl;
     this.canvas.removeEventListener?.("webglcontextlost", this.lost);
     if (!gl) return;
-    for (const b of [this.pos, this.uv, this.index, ...this.maps]) if (b) gl.deleteBuffer(b);
+    for (const b of [this.pos, this.uv, this.index, this.wpos, ...this.maps]) if (b) gl.deleteBuffer(b);
     this.maps = [];
     if (this.tex) gl.deleteTexture(this.tex);
     if (this.prog) gl.deleteProgram(this.prog);
     for (const p of this.passes.values()) {
       for (const b of p.maps) gl.deleteBuffer(b);
+      if (p.wpos) gl.deleteBuffer(p.wpos);
       if (p.tex) gl.deleteTexture(p.tex);
       if (p.prog) gl.deleteProgram(p.prog);
     }
     this.passes.clear();
-    this.pos = this.uv = this.index = this.tex = this.prog = null;
+    this.pos = this.uv = this.index = this.tex = this.prog = this.wpos = null;
     (gl.getExtension("WEBGL_lose_context") as { loseContext(): void } | null)?.loseContext();
     this.gl = null;
   }

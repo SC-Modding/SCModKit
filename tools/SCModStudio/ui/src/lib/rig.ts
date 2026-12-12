@@ -69,6 +69,9 @@ export interface RigModel {
   maps_problem?: string;              // 1.3 D: why the kit would leave maps.json (a warning), "" when fine
   meshed?: boolean;                   // the mesh step: skin.json names mesh.json and it's there (from the sidecar)
   cuts?: Cuts | null;                 // stage 2: the painted parts cut out of the rig's picture (skin.json's "cuts")
+  /** 1.4.5 part 2: the scene's layers placed in the drawing order: scene.json's layer index to the piece it's drawn
+   *  after ("after"); a layer not in it is drawn among the pictures */
+  sceneAfter?: Record<string, string>;
   root_floor: number | null;
   pin: Partial<Record<Side, number>>;
   locked: string | null;   // why this rig can only be looked at
@@ -82,8 +85,83 @@ export type Picture = { game: string } | { file: string };
 export interface CutEntry { fill?: string; at?: [number, number] }
 /** skin.json's "cuts" as the model holds them (the picture is always the rig's own, written by the sidecar). */
 /** skin.json's "cuts" in 1.4.5's form: every picture the rig bends is cut by these bones ({} each); prepared fills by
- *  picture (named as the scene names it, a game path or a file beside the skin), then by bone; pictures left uncut. */
-export interface Cuts { bones: Record<string, CutEntry>; fills?: Record<string, Record<string, CutEntry>>; skip?: string[] }
+ *  picture (named as the scene names it, a game path or a file beside the skin), then by bone; pictures left uncut.
+ *  (Part 2) `pieces`: the cut as named pieces in drawing order, fills then keyed by piece. */
+export interface Cuts { bones?: Record<string, CutEntry>; fills?: Record<string, Record<string, CutEntry>>; skip?: string[]; pieces?: Piece[] }
+
+/** 1.4.5 part 2: a piece's own drawing on one picture: its file (from the rig folder) and its box's corner. */
+export interface ArtEntry { file: string; at: [number, number] }
+
+/** 1.4.5 part 2: a named piece of the rig's cut: its bone (it bends with it), its shape file (a mask the picture's
+ *  size; without one, its bone's painting), and its art per picture. */
+export interface Piece { name: string; bone?: string; shape?: string; art?: Record<string, ArtEntry> }
+
+/** 1.4.5 part 2: the model's pieces in drawing order: its pieces, or its cut bones as the pieces of their names in the
+ *  skin's order. */
+export function piecesOf(m: RigModel): Piece[] {
+  if (m.cuts?.pieces) return m.cuts.pieces;
+  const bones = m.cuts?.bones ?? {};
+  return m.skin.map((c) => c.bone).filter((b) => Object.hasOwn(bones, b)).map((b) => ({ name: b, bone: b }));
+}
+
+// the model's cuts in the pieces form (a part 1 model's cut bones become the pieces of their names)
+function withPieces(m: RigModel): Cuts {
+  const { bones: _, ...rest } = m.cuts ?? {};
+  return { ...rest, pieces: [...piecesOf(m)] };
+}
+
+/** 1.4.5 part 2: a piece set: in its place if the model has one of its name, else added at the top (drawn last). */
+export function setPiece(m: RigModel, p: Piece): RigModel {
+  const cuts = withPieces(m);
+  const i = cuts.pieces!.findIndex((q) => q.name === p.name);
+  const pieces = i < 0 ? [...cuts.pieces!, p] : cuts.pieces!.map((q, k) => (k === i ? p : q));
+  return { ...m, cuts: { ...cuts, pieces } };
+}
+
+/** 1.4.5 part 2: a piece taken out, its fills and art entries with it (their files stay until saved). */
+export function removePiece(m: RigModel, name: string): RigModel {
+  const cuts = withPieces(m);
+  const fills = cuts.fills ? Object.fromEntries(Object.entries(cuts.fills).flatMap(([p, f]) => {
+    const { [name]: _, ...rest } = f;
+    return Object.keys(rest).length ? [[p, rest]] : [];
+  })) : undefined;
+  const { fills: _f, ...without } = cuts;
+  return { ...m, cuts: { ...without, pieces: cuts.pieces!.filter((p) => p.name !== name),
+                         ...(fills && Object.keys(fills).length ? { fills } : {}) } };
+}
+
+/** 1.4.5 part 2: a piece moved `by` places in the drawing order (up: later, drawn over more), as far as it goes. */
+export function movePiece(m: RigModel, name: string, by: number): RigModel {
+  const cuts = withPieces(m);
+  const pieces = [...cuts.pieces!];
+  const i = pieces.findIndex((p) => p.name === name);
+  if (i < 0) return m;
+  const [p] = pieces.splice(i, 1);
+  pieces.splice(Math.min(Math.max(i + by, 0), pieces.length), 0, p);
+  return { ...m, cuts: { ...cuts, pieces } };
+}
+
+/** 1.4.5 part 2: a piece's shape file (from the rig folder). */
+export function shapePath(name: string): string {
+  return `piece/${name}.png`;
+}
+
+/** 1.4.5 part 2: the file a piece's art on `picture` is written to (from the rig folder): its own art file when it has
+ *  one in a picture's folder under art/, else art/<picture>/<piece>.png, unless another piece's art names that, then a
+ *  free one. */
+export function artPath(m: RigModel, picture: string, piece: string): string {
+  const pieces = piecesOf(m);
+  const own = pieces.find((p) => p.name === piece)?.art?.[picture]?.file;
+  if (own && /^art\/[a-z][a-z0-9_]*\/[a-z][a-z0-9_]*\.png$/.test(own)) return own;
+  const pictures = [...new Set([...pieces.flatMap((p) => Object.keys(p.art ?? {})), ...Object.keys(m.cuts?.fills ?? {}), picture])];
+  const key = pictureKey(picture, pictures);
+  const taken = new Set(pieces.flatMap((p) => Object.entries(p.art ?? {})
+    .filter(([pic]) => !(p.name === piece && pic === picture)).map(([, a]) => a.file)));
+  for (let i = 1; ; i++) {
+    const f = i === 1 ? `art/${key}/${piece}.png` : `art/${key}/${piece}_${i}.png`;
+    if (!taken.has(f)) return f;
+  }
+}
 
 /** A quality tier's knobs the preview follows, as the kit's table has them. */
 export interface Knobs {
@@ -112,6 +190,9 @@ export interface PreviewData {
   shaders?: Record<string, Shader>;
   layouts?: Record<string, string>;   // each tier's shader key (1.3 C): "n", or "n:c0,c1,..." with dabs; "|m i,j" (1.3 D)
   mapped?: Record<string, string[]>;  // each tier's bones drawn by their painting (1.3 D), in drawn order
+  /** 1.4.5 part 2: each tier's shader key for a bound piece's part reading its weights at its spread points (the
+   *  whole skin, "|w"); null for a rig not in the pieces form */
+  spread?: Record<string, string> | null;
 }
 
 export type Hit = { kind: "bone"; name: string } | { kind: "centre"; bone: string } | { kind: "edge"; bone: string };
@@ -298,11 +379,31 @@ export function removeBone(m: RigModel, name: string): RigModel {
 
 // a bone's dabs, painting and cut renamed (or dropped: null) with it; nothing when the model has none of them
 function byBone(m: RigModel, to: (k: string) => string | null): Pick<RigModel, "dabs" | "paint" | "cuts"> {
-  const move = <T>(o: Record<string, T>) =>
-    Object.fromEntries(Object.entries(o).flatMap(([k, v]) => { const n = to(k); return n === null ? [] : [[n, v]]; }));
-  const cuts = m.cuts ? { ...m.cuts, bones: move(m.cuts.bones),
-                          ...(m.cuts.fills ? { fills: Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, move(f)])) } : {}) }
-                     : null;
+  const move = <T>(o: Record<string, T>, by = to) =>
+    Object.fromEntries(Object.entries(o).flatMap(([k, v]) => { const n = by(k); return n === null ? [] : [[n, v]]; }));
+  let cuts: Cuts | null = null;
+  if (m.cuts?.pieces) {
+    // (1.4.5 part 2) a piece follows its bone; one named after it is renamed with it (when the name is free), its
+    // fills with it; a bone gone takes its pieces and their fills
+    const pieces = m.cuts.pieces;
+    const names: Record<string, string | null> = {};
+    for (const p of pieces) {
+      if (!p.bone) names[p.name] = p.name;
+      else if (to(p.bone) === null) names[p.name] = null;
+      else {
+        const nb = to(p.bone)!;
+        names[p.name] = p.name === p.bone && nb !== p.bone && !pieces.some((q) => q.name === nb) ? nb : p.name;
+      }
+    }
+    const byName = (k: string) => (Object.hasOwn(names, k) ? names[k] : k);
+    cuts = { ...m.cuts,
+             pieces: pieces.filter((p) => names[p.name] !== null).map((p) => ({ ...p, name: names[p.name]!,
+                                                                               ...(p.bone ? { bone: to(p.bone)! } : {}) })),
+             ...(m.cuts.fills ? { fills: Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, move(f, byName)])) } : {}) };
+  } else if (m.cuts) {
+    cuts = { ...m.cuts, bones: move(m.cuts.bones ?? {}),
+             ...(m.cuts.fills ? { fills: Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, move(f)])) } : {}) };
+  }
   return { ...(m.dabs ? { dabs: move(m.dabs) } : {}), ...(m.paint ? { paint: move(m.paint) } : {}), ...(cuts ? { cuts } : {}) };
 }
 
@@ -314,7 +415,9 @@ export function pictureKey(picture: string, all: string[]): string {
     return /^[a-z]/.test(t) ? t : `p_${t}`;
   };
   const parts = picture.replace(/\\/g, "/").split("/");
-  const stem = (p: string) => safe(p.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]*$/, ""));
+  // (1.4.5 part 2) "art" and "piece" are folders of their own beside the skin: a picture so named gets p_ in front
+  const stem = (p: string) => { const k = safe(p.replace(/\\/g, "/").split("/").pop()!.replace(/\.[^.]*$/, ""));
+                                return k === "art" || k === "piece" ? `p_${k}` : k; };
   const key = stem(picture);
   const clash = all.some((o) => o !== picture && stem(o) === key);
   return clash && parts.length > 1 ? `${safe(parts[parts.length - 2])}_${key}` : key;
@@ -336,15 +439,26 @@ export function fillPath(m: RigModel, picture: string, bone: string): string {
   }
 }
 
-/** 1.4.5: a bone's cut on one picture: null when the bone isn't cut, {} for the built-in fill, else its fill. */
+/** 1.4.5: a bone's cut on one picture: null when the bone isn't cut, {} for the built-in fill, else its fill. (Part 2)
+ *  In the pieces form: the piece named after the bone. */
 export function cutEntry(m: RigModel, picture: string, bone: string): CutEntry | null {
-  if (!Object.hasOwn(m.cuts?.bones ?? {}, bone)) return null;
+  if (m.cuts?.pieces ? !m.cuts.pieces.some((p) => p.name === bone) : !Object.hasOwn(m.cuts?.bones ?? {}, bone)) return null;
   return m.cuts?.fills?.[picture]?.[bone] ?? {};
 }
 
 /** 1.4.5: one bone's cut set on the model as it is, everything else kept: null, not cut at all (its fills go too); {},
  *  cut, with the built-in fill on `picture`; a fill, cut, with that fill on `picture`. */
 export function setCutEntry(m: RigModel, picture: string, bone: string, entry: CutEntry | null): RigModel {
+  if (m.cuts?.pieces) {
+    // (1.4.5 part 2) the piece named after the bone: made (at the top) when it's cut, gone when it isn't
+    if (!entry) return removePiece(m, bone);
+    const had = m.cuts.pieces.find((p) => p.name === bone);
+    const out = had ? m : setPiece(m, { name: bone, bone });
+    const fills = Object.fromEntries(Object.entries(out.cuts?.fills ?? {}).map(([p, f]) => [p, { ...f }]));
+    if (entry.fill) fills[picture] = { ...(fills[picture] ?? {}), [bone]: entry };
+    else if (fills[picture]) delete fills[picture][bone];
+    return { ...out, cuts: { ...out.cuts, ...(Object.keys(fills).length ? { fills } : {}) } };
+  }
   const bones = { ...(m.cuts?.bones ?? {}) };
   let fills = m.cuts?.fills ? Object.fromEntries(Object.entries(m.cuts.fills).map(([p, f]) => [p, { ...f }])) : undefined;
   if (entry) bones[bone] = {};
@@ -372,6 +486,22 @@ export function setSkip(m: RigModel, picture: string, on: boolean): RigModel {
 export function cutsToSave(m: RigModel): Cuts | undefined {
   const bones = m.cuts?.bones ?? {};
   const painted = (b: string) => (m.paint ? !!m.paint[b] : (m.painted ?? []).includes(b));
+  if (m.cuts?.pieces) {
+    // (1.4.5 part 2) the pieces form, in drawing order: a piece the kit would leave out isn't written (a bone without
+    // a circle or painting, the first bone, neither a bone nor a shape), nor its fills
+    const circles = m.skin.slice(1).map((c) => c.bone);
+    const kept = m.cuts.pieces.filter((p) => (p.bone ? circles.includes(p.bone) && painted(p.bone) : !!p.shape))
+      .map((p) => ({ name: p.name, ...(p.bone ? { bone: p.bone } : {}), ...(p.shape ? { shape: p.shape } : {}),
+                     ...(p.art && Object.keys(p.art).length ? { art: p.art } : {}) }));
+    if (!kept.length) return undefined;
+    const names = kept.map((p) => p.name);
+    const fills = Object.fromEntries(Object.entries(m.cuts.fills ?? {}).flatMap(([p, f]) => {
+      const own = names.filter((n) => f[n]?.fill).map((n) => [n, f[n]] as const);
+      return own.length ? [[p, Object.fromEntries(own)]] : [];
+    }));
+    const skip = m.cuts.skip ?? [];
+    return { pieces: kept, ...(Object.keys(fills).length ? { fills } : {}), ...(skip.length ? { skip: [...skip] } : {}) };
+  }
   const kept = m.skin.slice(1).map((c) => c.bone).filter((b) => Object.hasOwn(bones, b) && painted(b));
   if (!kept.length) return undefined;
   const fills = Object.fromEntries(Object.entries(m.cuts?.fills ?? {}).flatMap(([p, f]) => {

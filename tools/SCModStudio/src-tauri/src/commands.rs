@@ -636,6 +636,33 @@ pub fn rig_picture(studio: tauri::State<Studio>, profile_id: Option<String>, fol
     Ok(tauri::ipc::Response::new(rig::picture(game.as_ref(), &folder, &picture)?))
 }
 
+/// (1.4.5 part 2) A PSD the modder picked (Bring in a PSD...), its bytes for the window's own reader (psd.ts), or a
+/// PNG (Use a picture... for a piece's art): read, never written or kept.
+#[tauri::command(async)]
+pub fn psd_bytes(path: PathBuf) -> Result<tauri::ipc::Response, StudioError> {
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("psd") || e.eq_ignore_ascii_case("png")) {
+        return Err(err("That isn't a .psd file: save it from Krita, Photoshop or GIMP as PSD"));
+    }
+    let size = std::fs::metadata(&path).map_err(|e| err(format!("That file can't be read: {}", e)))?.len();
+    if size > 1 << 30 {
+        return Err(err("That PSD is over 1 GB: it can't be brought in"));
+    }
+    Ok(tauri::ipc::Response::new(std::fs::read(&path).map_err(|e| err(format!("That file can't be read: {}", e)))?))
+}
+
+/// (1.4.5 part 2) Write a starting PSD (made by the window, psd.ts: no game pixels in it) where the modder chose: a
+/// .psd file, never in a game folder.
+#[tauri::command(async)]
+pub fn psd_write(studio: tauri::State<Studio>, path: PathBuf, data: String) -> Result<(), StudioError> {
+    let games = studio.profiles.lock().unwrap().clone();
+    refuse_game(&path, &games)?;
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("psd")) {
+        return Err(err("A starting PSD is saved as a .psd file"));
+    }
+    let bytes = studio_core::masks::from_base64(&data).ok_or_else(|| err("the PSD's bytes aren't base64"))?;
+    std::fs::write(&path, bytes).map_err(|e| err(format!("{} couldn't be written: {}", path.display(), e)))
+}
+
 /// A game index (game_index.json, made by tools/scmk_game_index.py): the names of the game's numbers and pictures.
 #[tauri::command(async)]
 pub fn index_load(path: PathBuf) -> Result<Value, StudioError> {

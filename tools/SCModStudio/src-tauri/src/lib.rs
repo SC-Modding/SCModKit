@@ -55,6 +55,8 @@ pub fn run() {
             commands::rig_paint_remove,
             commands::rig_fill_write,
             commands::rig_fill_use,
+            commands::psd_bytes,
+            commands::psd_write,
             commands::rig_ai_models,
             commands::rig_ai_fill,
             commands::rig_ai_stop,

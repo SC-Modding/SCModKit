@@ -2,7 +2,7 @@
 // warnings, every rig SC Motion ships (which look right in the game) and the fixed rig raise none.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { faintAreas, makeRoom, rigWarnings } from "./rigcheck";
+import { coveredWarnings, faintAreas, makeRoom, pieceWarnings, rigWarnings } from "./rigcheck";
 import { paintSize } from "./paint";
 import { shares } from "./reach";
 import type { RigModel } from "./rig";
@@ -140,5 +140,45 @@ describe("the faint-reach warning", () => {
       best = Math.min(best, performance.now() - t);
     }
     expect(best).toBeLessThan(50);
+  });
+});
+
+// 1.4.5 part 2: a bone-less piece drawn over a scene draw still below it in the order (the eyes under the torso)
+describe("the covered warning", () => {
+  const m = { size: [400, 200], bones: [], skin: [], root_floor: null, pin: {}, locked: null,
+              cuts: { pieces: [{ name: "arm", bone: "arm" }, { name: "torso", shape: "piece/torso.png" }] } } as unknown as RigModel;
+  const draws = [{ index: 0, label: "body.png", kind: "skin" as const, after: null, picture: "images/x/body.png" },
+                 { index: 1, label: "eyes_1.png", kind: "ride" as const, after: null, picture: "images/x/eyes_1.png" },
+                 { index: 2, label: "glove.png", kind: "ride" as const, after: null, picture: "images/x/glove.png" },
+                 { index: 3, label: "hat_*", kind: "ride" as const, after: null, picture: null }];
+  const shapes = { torso: [200, 50, 300, 150] as [number, number, number, number] };
+  const boxes = { 1: [250, 60, 280, 80] as [number, number, number, number],          // the eyes: under the torso
+                  2: [10, 10, 40, 40] as [number, number, number, number] };          // the glove: elsewhere
+
+  it("warns when a bone-less piece covers a scene draw below it", () => {
+    const w = coveredWarnings(m, draws, shapes, boxes);
+    expect(w.map((x) => [x.kind, x.bones])).toEqual([["covered", []]]);
+    expect(w[0].text).toContain("eyes_1.png");
+    expect(w[0].text).toContain("torso");
+    // placed after the torso (or after a later piece): above it, no warning; after the arm (before it): still under
+    expect(coveredWarnings({ ...m, sceneAfter: { "1": "torso" } }, draws, shapes, boxes)).toEqual([]);
+    expect(coveredWarnings({ ...m, sceneAfter: { "1": "arm" } }, draws, shapes, boxes).length).toBe(1);
+    // the skin's own pictures are cut, not covered; a draw it can't read (no picture, or no box) says nothing
+    expect(coveredWarnings(m, draws, shapes, {}).length).toBe(0);
+    expect(coveredWarnings(m, draws, {}, boxes).length).toBe(0);
+  });
+});
+
+// the final review (I3): a piece on a bone with no painting is left out by the kit and by the save: said, not silent
+describe("the unpainted piece warning", () => {
+  it("warns about a piece whose bone isn't painted", () => {
+    const m = { size: [400, 200], bones: [], skin: [{ bone: "root", x: 0, y: 0, r: 9, s: null }, { bone: "arm", x: 0, y: 0, r: 9, s: null }],
+                root_floor: null, pin: {}, locked: null, paint: {},
+                cuts: { pieces: [{ name: "sleeve", bone: "arm" }, { name: "torso", shape: "piece/torso.png" }] } } as unknown as RigModel;
+    const w = pieceWarnings(m);
+    expect(w.map((x) => [x.kind, x.bones])).toEqual([["unpainted", ["arm"]]]);
+    expect(w[0].text).toContain("sleeve");
+    expect(pieceWarnings({ ...m, paint: { arm: "AAAA" } })).toEqual([]);
+    expect(pieceWarnings({ ...m, paint: undefined, painted: ["arm"] })).toEqual([]);
   });
 });

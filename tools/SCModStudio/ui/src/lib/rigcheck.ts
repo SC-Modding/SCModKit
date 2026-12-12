@@ -3,10 +3,10 @@
 // newcomer's first rig, which raised both (fixtures/rig_models.json).
 import { BONE_DABS, FULL, fromBase64, MAX_DABS, paintSize } from "./paint";
 import { movedBones, shares } from "./reach";
-import type { Circle, RigModel } from "./rig";
+import { piecesOf, type Circle, type RigModel } from "./rig";
 
 export interface RigWarning {
-  kind: "tiny" | "body_all" | "faint" | "uncaught";
+  kind: "tiny" | "body_all" | "faint" | "uncaught" | "covered" | "unpainted";
   bones: string[];
   text: string;
   fix: "place_again" | "make_room" | "fade" | null;
@@ -350,4 +350,51 @@ export function makeRoom(m: RigModel, bones: string[], target = 0.8): RigModel {
     if (own(now(), bone) < target) skin = kept;              // can't be given its part: nothing shrunk for it
   }
   return skin === m.skin ? m : now();
+}
+
+/** 1.4.5 part 2: one of the scene's layers as the Pieces list shows it (open_rig's scene "draws"). */
+export interface SceneDraw { index: number; label: string; kind: "skin" | "ride" | "rig" | "frames" | "other"; after: string | null;
+                             picture: string | null }
+
+type Box = [number, number, number, number];
+
+/** 1.4.5 part 2: a bone-less piece drawn over a scene draw that is still below it in the order (not placed after it
+ *  or a later piece): the eyes riding the neck hidden by a torso piece. `shapes`: each bone-less piece's shape box;
+ *  `boxes`: each draw's game picture's visible box, by layer index. A draw it can't read (no picture, no box) says
+ *  nothing; the skin's own pictures are cut, not covered. */
+export function coveredWarnings(m: RigModel, draws: SceneDraw[], shapes: Record<string, Box>,
+                                boxes: Record<number, Box | null>): RigWarning[] {
+  const order = piecesOf(m).map((p) => p.name);
+  const after = m.sceneAfter ?? {};
+  const out: RigWarning[] = [];
+  for (const d of draws) {
+    const box = boxes[d.index];
+    if (d.kind === "skin" || !box) continue;
+    const placed = Object.hasOwn(after, String(d.index)) ? after[String(d.index)] : null;
+    const at = placed ? order.indexOf(placed) : -1;
+    const over = piecesOf(m).filter((p, i) => !p.bone && i > at && shapes[p.name] &&
+      shapes[p.name][0] < box[2] && shapes[p.name][2] > box[0] && shapes[p.name][1] < box[3] && shapes[p.name][3] > box[1]);
+    if (!over.length) continue;
+    const names = over.map((p) => p.name);
+    out.push({ kind: "covered", bones: [], fix: null,
+               text: `"${d.label}" is drawn under the piece ${names.join(", ")}, which covers it: in the Pieces list, ` +
+                     `move it after ${names[names.length - 1]}.` });
+  }
+  return out;
+}
+
+/** 1.4.5 part 2 (the final review): a piece bending with a bone that isn't painted: the kit leaves it out, and a save
+ *  doesn't write it, so it's said here, one warning a bone. */
+export function pieceWarnings(m: RigModel): RigWarning[] {
+  const painted = (b: string) => (m.paint ? !!m.paint[b] : (m.painted ?? []).includes(b));
+  const by = new Map<string, string[]>();
+  for (const p of m.cuts?.pieces ?? []) {
+    if (p.bone && m.skin.some((c) => c.bone === p.bone) && !painted(p.bone)) by.set(p.bone, [...(by.get(p.bone) ?? []), p.name]);
+  }
+  return [...by].map(([bone, names]) => ({
+    kind: "unpainted" as const, bones: [bone], fix: null,
+    text: `${names.join(", ")} bend${names.length === 1 ? "s" : ""} with ${bone}, which isn't painted: the game leaves ` +
+          `${names.length === 1 ? "it" : "them"} out, and saving drops ${names.length === 1 ? "it" : "them"}, until ${bone} is painted ` +
+          `(or pick No bone in the Pieces list).`,
+  }));
 }

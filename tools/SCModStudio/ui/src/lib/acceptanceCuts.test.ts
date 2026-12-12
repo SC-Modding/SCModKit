@@ -27,7 +27,7 @@ describe("the hero sleeve cut out", { timeout: 300000 }, () => {
     if (cut[y * W + x] >= 200) picture.set([0, 0, 255, 255], i);              // the sleeve
     else if (x > 640) picture.set([230, 180, 150, 255], i);                    // her side and body
   }
-  const { base, parts } = cutPictures(picture, W, H, [{ bone: "bone3", paint, pw, ph, fill: null }]);
+  const { base, parts } = cutPictures(picture, W, H, [{ name: "bone3", shape: { kind: "paint", data: paint, w: pw, h: ph }, fill: null }]);
   const part = parts[0].rgba;
 
   it("at rest the drawn picture equals the uncut one, but for the cut's soft edge band (no seam)", () => {

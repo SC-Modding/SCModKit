@@ -377,6 +377,29 @@ class Sidecar(unittest.TestCase):
         self.assertIn("SelfForms/SelfForms_fills.rpa", names)
         self.assertIn("SelfForms/rigs/hero/skin.json", names)
 
+    def test_zip_has_no_art_nor_psd(self):
+        # 1.4.5 part 2: a rig's piece art (the modder's drawing over the game's art) goes only packed, in the fills
+        # archive; a PSD (a working file) never goes anywhere; shapes ship with the rig like paintings
+        folder, m = self.new_mod()
+        rig = os.path.join(folder, "rigs", "hero")
+        for d in ("art/hero_0", "piece", "paint"):
+            os.makedirs(os.path.join(rig, *d.split("/")))
+        for n in ("skin.json", "skeleton.json"):
+            with open(os.path.join(rig, n), "w") as f:
+                f.write("{}")
+        for n in ("art/hero_0/arm.png", "piece/torso.png", "paint/arm.png", "arm_over_body.psd"):
+            with open(os.path.join(rig, *n.split("/")), "wb") as f:
+                f.write(b"pixels")
+        with open(os.path.join(folder, "notes.PSD"), "wb") as f:
+            f.write(b"8BPS")
+        path = self.s.call("mod.zip", folder=folder, out=os.path.join(self.tmp, "zips"))["result"]["path"]
+        import zipfile
+        with zipfile.ZipFile(path) as z:
+            names = z.namelist()
+        self.assertEqual([n for n in names if "/art/" in n or n.lower().endswith(".psd")], [])
+        self.assertIn("SelfForms/rigs/hero/piece/torso.png", names)
+        self.assertIn("SelfForms/rigs/hero/paint/arm.png", names)
+
     def test_convert_preview_and_run(self):
         old = os.path.join(self.tmp, "SelfOld")
         os.makedirs(old)

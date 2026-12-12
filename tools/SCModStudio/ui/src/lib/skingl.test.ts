@@ -144,4 +144,42 @@ describe("skin drawing", () => {
     d.usePass("part:leg");                                     // made again if wanted
     expect(d.setShader(fx.shader3)).toBe(true);
   });
+
+  it("spread shader reads weights at a_wpos", () => {
+    // 1.4.5 part 2: the kit's "_w" shader (kitmath's, in the fixture) reads the weights at a_wpos; the drawer gives a
+    // part's pass its spread points there
+    const w = fx.shader3_w;
+    expect(w.variables).toContain("attribute vec2 a_wpos;");
+    expect(w.code).toContain("vec2 q = a_wpos;");
+    expect(w.code).toContain("d = q - u_c0.xy;");
+    expect(w.code).toContain("mat2(u_m0.xy, u_m0.zw) * p + u_t0");
+    expect(vertexSource(w)).toContain(w.variables);
+    const bound: [string, unknown][] = [], data: unknown[] = [];
+    let buffers = 0;
+    const gl = fakeGl({
+      getShaderParameter: () => true, getProgramParameter: () => true, getExtension: () => ({}),
+      createProgram: () => ({}), createTexture: () => ({}), createBuffer: () => ({ buffer: ++buffers }),
+      getAttribLocation: (_: unknown, name: string) => (["a_position", "a_tex_coord", "a_wpos"].indexOf(name)),
+      bindBuffer: (_: unknown, b: unknown) => bound.push(["bind", b]),
+      vertexAttribPointer: (at: number, size: number) => bound.push(["attr", [at, size]]),
+      bufferData: (_: unknown, d: unknown) => data.push(d),
+    });
+    const d = new SkinDrawer(fakeCanvas(gl));
+    d.setGrid(10, 10, 2, 2);
+    d.usePass("part:arm");
+    d.setShader(w);
+    d.setPicture({} as TexImageSource, 10, 10);
+    const wpos = new Float32Array([1, 2, 3, 4, 5, 6, 7, 8]);
+    d.setWpos(wpos);
+    expect(data).toContain(wpos);
+    bound.length = 0;
+    d.draw({}, fitTransform(10, 10, 100, 100));
+    expect(bound).toContainEqual(["attr", [2, 2]]);                     // a_wpos, two floats a point
+    d.usePass("main");
+    d.setShader(fx.shader3);
+    d.setPicture({} as TexImageSource, 10, 10);
+    bound.length = 0;
+    d.draw({}, fitTransform(10, 10, 100, 100));
+    expect(bound).not.toContainEqual(["attr", [2, 2]]);                 // the main pass has none
+  });
 });
