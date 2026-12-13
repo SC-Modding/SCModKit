@@ -1712,6 +1712,7 @@ init -880 python:
         cut_picture = None                       # (1.4.5) the picture whose cut it is (None: the rig's one cut picture)
         spread = None                            # (1.4.5 part 2) a bone: weights read at its painting's nearest point
         _spread_on = False
+        _moved = True                            # a new pose since its last render (only that tells Auto a rig moves)
 
         def __getstate__(self):
             # a cut layer's picture is made in memory (a surface no save can hold): left out, found again from the rig
@@ -1819,6 +1820,7 @@ init -880 python:
             changed = self._sync()
             changed = self._write_pose(pose) or changed
             if changed:
+                self._moved = True
                 if self.fallback_model is not None:
                     for k, v in self.u.items():
                         self.fallback_model.uniform(k, v)
@@ -1850,7 +1852,9 @@ init -880 python:
             return [self._texture()]
 
         def render(self, width, height, st, at):
-            _scmk_auto_tick()                   # Auto measures while rigs are drawn
+            if self._moved:
+                _scmk_auto_tick()               # Auto measures while rigs move (a held pose drawn again isn't one)
+                self._moved = False
             self._sync()
             if self.fallback_model is not None:
                 return renpy.display.render.render(self.fallback_model, width, height, st, at)

@@ -6,6 +6,7 @@
 
   import { addTerm, CHANNELS, newAnimation, removeAnimation, removeTerm, setLength, setPerStroke, setTerm,
            useGenerators, useKeys, type Channel, type Term, type Tracks } from "./motion";
+  import { putBack } from "./fields";
   import { addMove, MOVES, type MoveName } from "./moves";
   import type { RigModel } from "./rig";
 
@@ -41,27 +42,33 @@
   const TRAIL_LABEL: Record<string, string> = { k: "How late (lower: later)", c: "How much it sways (lower: more)", gain: "Gain" };
   const label = (kind: string, f: string) => (kind === "trail" ? TRAIL_LABEL[f] : LABEL[f]);
 
-  function change(f: () => RigModel): void {
+  // false when refused: the model unchanged (a field then shows its value again, putBack)
+  function change(f: () => RigModel): boolean {
     try {
       onchange(f());
+      return true;
     } catch (e) {
       onerror(e instanceof Error ? e.message : String(e));
+      return false;
     }
   }
 
   const num = (e: Event) => Number((e.currentTarget as HTMLInputElement).value);
 
   function field(ch: Channel, i: number, t: Term, f: string, e: Event) {
-    const raw = (e.currentTarget as HTMLInputElement).value.trim();
-    change(() => setTerm(model, anim, bone!, ch, i, { ...t, [f]: raw === "" ? Number.NaN : Number(raw) } as Term));
+    const input = e.currentTarget as HTMLInputElement;
+    const raw = input.value.trim();
+    putBack(input, String((t as unknown as Record<string, number>)[f]),
+            change(() => setTerm(model, anim, bone!, ch, i, { ...t, [f]: raw === "" ? Number.NaN : Number(raw) } as Term)));
   }
 
   // points as "t value; t value": a stroke's place (0 to 1) and the move there
   const pointsText = (t: Term) => (t.kind === "points" ? t.points.map(([p, v]) => `${p} ${v}`).join("; ") : "");
-  function points(ch: Channel, i: number, e: Event) {
-    const text = (e.currentTarget as HTMLInputElement).value;
+  function points(ch: Channel, i: number, t: Term, e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const text = input.value;
     const pts = text.split(";").map((s) => s.trim()).filter(Boolean).map((s) => s.split(/[\s,]+/).map(Number));
-    change(() => setTerm(model, anim, bone!, ch, i, { kind: "points", points: pts as [number, number][] }));
+    putBack(input, pointsText(t), change(() => setTerm(model, anim, bone!, ch, i, { kind: "points", points: pts as [number, number][] })));
   }
 
   function make() {
@@ -95,10 +102,10 @@
     </select>
     {#if a}
       <span class="name">Stroke length (s)</span>
-      <input type="number" min="0.05" max="30" step="0.05" value={a.length} onchange={(e) => change(() => setLength(model, anim, num(e)))} />
+      <input type="number" min="0.05" max="30" step="0.05" value={a.length} onchange={(e) => putBack(e.currentTarget, String(a!.length), change(() => setLength(model, anim, num(e))))} />
       {#if a.made === "generators"}
         <span class="name">Keys a stroke</span>
-        <input type="number" min="2" max="120" step="1" value={a.per_stroke} onchange={(e) => change(() => setPerStroke(model, anim, num(e)))} />
+        <input type="number" min="2" max="120" step="1" value={a.per_stroke} onchange={(e) => putBack(e.currentTarget, String(a!.per_stroke ?? ""), change(() => setPerStroke(model, anim, num(e))))} />
       {/if}
     {/if}
   </div>
@@ -160,7 +167,7 @@
             <button class="x" title="Remove this move" onclick={() => change(() => removeTerm(model, anim, bone!, ch, i))}>×</button></div>
           {#if t.kind === "points"}
             <input value={pointsText(t)} title="A stroke's place (0 to 1) and the move there: t value; t value"
-                   onchange={(e) => points(ch, i, e)} />
+                   onchange={(e) => points(ch, i, t, e)} />
           {:else}
             <div class="grid">
               {#each FIELDS[t.kind] as f (f)}

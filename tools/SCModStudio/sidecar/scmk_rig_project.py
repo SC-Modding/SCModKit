@@ -931,13 +931,32 @@ def _kit_note(folder, skin):
                 needs = (_load(path)[0].get("needs") or {})
             except (ValueError, AttributeError):
                 return ""
-            m = re.match(r"\s*>=\s*(\d+(?:\.\d+)*)\s*$", str(needs.get("SCModKit", "")) if isinstance(needs, dict) else "")
-            have = tuple(int(x) for x in m.group(1).split(".")) if m else ()
-            have += (0,) * (3 - len(have))
-            if have[:3] >= KIT_FOR_DABS:
+            # the kit's need, by any of the kit's names for it ("SC Mod Kit": no case, spaces, _ or -)
+            specs = [v for k, v in needs.items() if re.sub(r"[\s_\-]", "", str(k)).casefold() == "scmodkit"] \
+                if isinstance(needs, dict) else []
+            if any(_rules_out_before(spec, KIT_FOR_DABS) for spec in specs):
                 return ""
             return "This rig's paint needs SC Mod Kit 1.3.0: raise the kit in mod.json's needs."
     return ""
+
+
+def _vtuple(v):
+    # as the kit's _scmk_vtuple: the digits, trailing zeros dropped (1.3 == 1.3.0)
+    nums = [int(x) for x in re.findall(r"\d+", str(v))]
+    while len(nums) > 1 and nums[-1] == 0:
+        nums.pop()
+    return tuple(nums)
+
+
+def _rules_out_before(spec, want):
+    # True if no kit before `want` meets the spec, read as the kit's _scmk_version_ok does (">=1.3,<2", "==1.4",
+    # "1.3" for >=): one of its parts is a lower bound at or past `want`
+    for part in str(spec or "").split(","):
+        m = re.match(r"\s*(>=|<=|==|!=|>|<)?\s*(.+?)\s*$", part)
+        if m and (m.group(1) or ">=") in (">=", "==", ">") and _vtuple(m.group(2)) \
+                and _vtuple(m.group(2)) >= _vtuple(".".join(map(str, want))):
+            return True
+    return False
 
 
 def _json_spans(text, i=0):

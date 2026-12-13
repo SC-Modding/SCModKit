@@ -2,23 +2,28 @@
   // A bone's keys in one animation: time, x, y (pixels, y down), turn (degrees, clockwise) and stepped, one row per
   // time (its translate and rotate keys merged). Editable for an animation made by hand; for one made with generators
   // it shows what they bake, read only.
+  import { addingTime, putBack } from "./fields";
   import type { Channel, KeyRow } from "./motion";
 
   let { rows, editable, length, onset, onadd, onremove }: {
     rows: KeyRow[];
     editable: boolean;
     length: number;
-    onset: (time: number, field: "time" | Channel | "stepped", value: number | boolean) => void;
+    /** false when the change was refused (the model unchanged) */
+    onset: (time: number, field: "time" | Channel | "stepped", value: number | boolean) => boolean;
     onadd: (time: number) => void;
     onremove: (time: number) => void;
   } = $props();
 
-  let adding = $state("");
+  let adding = $state<string | number | null>("");
+  const addAt = $derived(addingTime(adding));
   const show = (v: number | null) => (v === null ? "" : String(Math.round(v * 1000) / 1000));
 
-  function cell(time: number, field: "time" | Channel, e: Event) {
-    const raw = (e.currentTarget as HTMLInputElement).value.trim();
-    onset(time, field, raw === "" ? Number.NaN : Number(raw));
+  // a refused cell shows the key's value again (Svelte doesn't redraw a value that didn't change)
+  function cell(time: number, field: "time" | Channel, shown: number | null, e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const raw = input.value.trim();
+    putBack(input, show(shown), onset(time, field, raw === "" ? Number.NaN : Number(raw)));
   }
 </script>
 
@@ -29,10 +34,10 @@
       {#each rows as r (r.time)}
         <tr>
           {#if editable}
-            <td><input type="number" step="0.01" value={show(r.time)} onchange={(e) => cell(r.time, "time", e)} /></td>
-            <td><input type="number" value={show(r.x)} placeholder="-" onchange={(e) => cell(r.time, "x", e)} /></td>
-            <td><input type="number" value={show(r.y)} placeholder="-" onchange={(e) => cell(r.time, "y", e)} /></td>
-            <td><input type="number" value={show(r.turn)} placeholder="-" onchange={(e) => cell(r.time, "turn", e)} /></td>
+            <td><input type="number" step="0.01" value={show(r.time)} onchange={(e) => cell(r.time, "time", r.time, e)} /></td>
+            <td><input type="number" value={show(r.x)} placeholder="-" onchange={(e) => cell(r.time, "x", r.x, e)} /></td>
+            <td><input type="number" value={show(r.y)} placeholder="-" onchange={(e) => cell(r.time, "y", r.y, e)} /></td>
+            <td><input type="number" value={show(r.turn)} placeholder="-" onchange={(e) => cell(r.time, "turn", r.turn, e)} /></td>
             <td><input type="checkbox" checked={r.stepped} onchange={(e) => onset(r.time, "stepped", (e.currentTarget as HTMLInputElement).checked)} /></td>
             <td><button class="x" title="Remove this key" onclick={() => onremove(r.time)}>×</button></td>
           {:else}
@@ -47,7 +52,7 @@
   {#if editable}
     <div class="add">
       <input type="number" min="0" max={length} step="0.01" bind:value={adding} placeholder="time (s)" />
-      <button class="small" disabled={adding === ""} onclick={() => { onadd(Number(adding)); adding = ""; }}>Add a key</button>
+      <button class="small" disabled={addAt === null} onclick={() => { if (addAt !== null) onadd(addAt); adding = ""; }}>Add a key</button>
     </div>
   {/if}
 </div>

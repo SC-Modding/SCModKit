@@ -337,13 +337,14 @@ export class KitRig {
   /** The rig as drawn with one part posed (step 1.3 B: posing by dragging, and its ghosts): every bone at its set-up,
    *  `bone` turned `turn` degrees clockwise on the picture about its pivot and slid (dx, dy) px right and down in its
    *  parent's frame, converted as the bake converts the Studio's units (a turn clockwise is the file's -turn, down is
-   *  the file's -y); `bone` null: the drawing itself. */
-  posed(bone: string | null, turn: number, dx: number, dy: number): Pose {
+   *  the file's -y); `bone` null: the drawing itself. The turn and slide times amount (the Force), as pose() plays
+   *  the moves. */
+  posed(bone: string | null, turn: number, dx: number, dy: number, amount = 1.0): Pose {
     const locs: Record<string, [number, number, number]> = {};
     for (const n of this.bones) locs[n] = [...this.setup[n]] as [number, number, number];
     if (bone !== null && Object.hasOwn(locs, bone)) {
       const [x, y, rot] = locs[bone];
-      locs[bone] = [x + dx, y - dy, rot - turn];
+      locs[bone] = [x + dx * amount, y - dy * amount, rot - turn * amount];
     }
     const world = this.worlds(locs);
     const out: Pose = {};

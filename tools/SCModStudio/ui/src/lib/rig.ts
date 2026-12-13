@@ -338,6 +338,27 @@ export function addGesture(from: Point, to: Point, hitBone: string | null): "sel
   return hitBone && Math.hypot(to[0] - from[0], to[1] - from[1]) < CLICK ? "select" : "add";
 }
 
+/** What an Add drag does when the pointer goes: as addGesture on release; a cancelled pointer (the system took it)
+ *  does nothing. */
+export function addEnded(from: Point, to: Point, hitBone: string | null, cancelled: boolean): "select" | "add" | "none" {
+  return cancelled ? "none" : addGesture(from, to, hitBone);
+}
+
+/** The rig's floor from its field ("" for none). */
+export function setFloor(m: RigModel, raw: string): RigModel {
+  editable(m);
+  return { ...m, root_floor: raw === "" ? null : Number(raw) };
+}
+
+/** A pinned edge from its field, whole px ("" or 0 and below: not pinned). */
+export function setPin(m: RigModel, side: Side, raw: string): RigModel {
+  editable(m);
+  const pin = { ...m.pin };
+  if (raw === "" || Number(raw) <= 0) delete pin[side];
+  else pin[side] = Math.round(Number(raw));
+  return { ...m, pin };
+}
+
 /** The bone being placed again, while that still makes sense: the Add tool on and the bone in this rig. */
 export function stillPlacing(m: RigModel | null, placing: string | null, tool: string): string | null {
   return m && placing && tool === "add" && m.bones.some((b) => b.name === placing) ? placing : null;

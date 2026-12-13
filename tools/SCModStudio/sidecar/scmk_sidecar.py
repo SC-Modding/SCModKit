@@ -45,6 +45,11 @@ def _kit_version():
     return re.search(r'SCMK_VERSION = "([^"]+)"', text).group(1)
 
 
+def _not_json(word):
+    # Python's json reads NaN and Infinity; JSON (and the Studio's core) doesn't
+    raise ValueError("{} is not a number JSON allows".format(word))
+
+
 def _mod(folder):
     # a mod on disk: a folder with mod.json or scmk.json, each valid JSON (which one is broken, by name)
     folder = os.path.abspath(folder)
@@ -55,7 +60,7 @@ def _mod(folder):
         raise Failed("{} is not a mod: it has no mod.json or scmk.json".format(folder))
     for f in files:
         try:
-            json.loads(core._read(os.path.join(folder, f)))
+            json.loads(core._read(os.path.join(folder, f)), parse_constant=_not_json)
         except ValueError as e:
             raise Failed("{} in {} is not valid JSON: {}".format(f, os.path.basename(folder), e))
     return core.Mod(folder)
@@ -620,7 +625,12 @@ def handle(line, write=None):
             traceback.print_exc(file=sys.stderr)          # for the Studio's "it stopped" message; never fatal
         except Exception:
             pass
-    return json.dumps(out, ensure_ascii=False)
+    try:
+        return json.dumps(out, ensure_ascii=False, allow_nan=False)
+    except ValueError:
+        # a NaN or Infinity got in (a text that Python's json reads): the core can't read such a line
+        return json.dumps(_error(rid, "failed", "a number in it is NaN or Infinity, which is not valid JSON"),
+                          ensure_ascii=False)
 
 
 def main():

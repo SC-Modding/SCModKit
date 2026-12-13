@@ -465,7 +465,7 @@ init -870 python:
             self._done = {}                  # the game's image names handed to the kit
             self._shown = {}                 # a picture's name -> the frame time a layer of the scene last drew it
             self._first = {}                 # ... -> when it last came on screen (the newest wins a dissolve)
-            self._frame_pair = [None, None]  # the frame before and this frame (a long frame keeps what it drew)
+            self._frame_pair = [None, None, None]  # the frame before, this frame and Ren'Py's count of frames then
             for name in _scmk_rs_shows(data):
                 if self.layer_for("image", name) is None and self.layer_for("file", name) is None:
                     raise ValueError('"shows" {}: no layer of the scene draws a picture by that name'.format(name))
@@ -604,6 +604,13 @@ init -870 python:
         def _frame_time():
             return getattr(getattr(renpy.display, "interface", None), "frame_time", None)
 
+        def _polls(self):
+            # a condition of the scene can come true with no interaction: a "when_fn", or "shows" anywhere
+            if self.when_fn:
+                return True
+            whens = [self.when] + [layer.get("when") for layer in self.layers] + [e.get("when") for e in self.anims]
+            return any(isinstance(w, _SCMK_RS_DICT) and "shows" in w for w in whens)
+
         def shows(self, name):
             # the game's picture by that name (as a layer's "for" names it) is on screen: a layer of the scene drew it
             # within the last SCMK_RIG_SHOWS_FOR seconds, or in the frame before this one (however long that was)
@@ -612,7 +619,10 @@ init -870 python:
                 return False
             frames = self._frame_pair
             if now != frames[1]:
-                frames[0], frames[1] = frames[1], now
+                # the frame before counts when it was Ren'Py's own frame before this one, not a visit long ago
+                count = getattr(renpy.config, "frames", None)
+                back = count is None or frames[2] is None or count - frames[2] <= 1
+                frames[0], frames[1], frames[2] = (frames[1] if back else None), now, count
             if t is None:
                 return False
             return 0 <= now - t <= SCMK_RIG_SHOWS_FOR or (frames[0] is not None and t >= frames[0])
@@ -641,12 +651,30 @@ init -870 python:
             # the animation for now and its pace (strokes per clock stroke): the first plain entry of "anims" whose
             # condition holds (one without a condition always does), the scene's "anim" otherwise or if a check fails
             try:
-                holding = [e for e in self.anims if not e.get("mix") and self.cond(e.get("when"))]
-                if holding:
-                    entry = holding[0]
+                # checked in turn: the first that holds plays (the entries after it aren't asked), but for "shows":
+                # several pictures on screen at once (a dissolve), the one that came on last
+                entry, shows = None, []
+                for e in self.anims:
+                    if e.get("mix"):
+                        continue
+                    if entry is not None and ("shows" not in (entry.get("when") or {})
+                                              or "shows" not in (e.get("when") or {})):
+                        continue
+                    try:
+                        holds = self.cond(e.get("when"))
+                    except Exception as ex:
+                        if entry is None:
+                            raise
+                        # a match is there: this one left out, once in the log
+                        self._once("rig scene {}: an animation's check failed, left out ({}: {})".format(
+                            self.path, type(ex).__name__, ex))
+                        continue
+                    if holds:
+                        entry = entry or e
+                        if "shows" in (e.get("when") or {}):
+                            shows.append(e)
+                if entry is not None:
                     if "shows" in (entry.get("when") or {}):
-                        # several pictures on screen at once (a dissolve): the one that came on last
-                        shows = [e for e in holding if "shows" in (e.get("when") or {})]
                         entry = max(shows, key=self._newest)
                     return entry["anim"], _scmk_rs_rate(entry)
             except Exception as e:
@@ -837,8 +865,10 @@ init -870 python:
                         if why not in scene.failed:
                             scene.failed[why] = True
                             scene.mod.log("rig frame failed, the picture from before instead ({})".format(why))
-                # the game's picture; while the rig may draw here, looked at again soon (its phase may come on)
-                return cur, (SCMK_RIG_HOLD_POLL if scene.ready() else None)
+                        return cur, SCMK_RIG_HOLD_POLL
+                # the game's picture; while the rig may draw here, looked at again soon if a picture drawn or a function
+                # can turn it on (a store value changes with the game's next interaction, which draws it again anyway)
+                return cur, (SCMK_RIG_HOLD_POLL if scene.ready() and scene._polls() else None)
             if name is None:
                 return DynamicDisplayable(frame)
             # on screen ({"shows": name}) only when drawn: Ren'Py calls the function to predict and to visit too
@@ -872,7 +902,7 @@ init -870 python:
                     else:
                         st["prev"] = self._stack_merge(st["names"], st["prev"], now)
                 st["names"], st["ft"] = [], now
-                st["moving"] = _scmk_rs_transition() is not None
+                st["moving"] = _scmk_rs_transition(self) is not None
             st["names"].append(name)
 
         def _stack_merge(self, names, prev, now):
@@ -907,7 +937,7 @@ init -870 python:
                 self._stack_made = True
                 self._stack_prepare()
             self._stack["kids"][name] = (i, cur, kept)
-            tr = _scmk_rs_transition()
+            tr = _scmk_rs_transition(self)
             if tr is not None:
                 key, t, plain = tr
                 return self._stack_fade(name, key, t, st, at) if plain else None
@@ -983,14 +1013,7 @@ init -870 python:
         def _stack_fade(self, name, key, t, st, at):
             # a plain Dissolve running: the lowest caught picture of its old scene and of its new draws Ren'Py's own
             # Dissolve of the old stack and the new, as far as the transition is; the others nothing
-            stacks = getattr(t, "_scmk_stacks", None)
-            if stacks is None:
-                stacks = {}
-                t._scmk_stacks = stacks           # on the transition itself: Ren'Py makes a new one each interaction
-            mine = stacks.get(id(self))
-            if mine is None:
-                mine = stacks[id(self)] = (self._stack_find(t.old_widget), self._stack_find(t.new_widget))
-            old, new = mine
+            old, new = self._stack_in(t)
             self._stack["after"] = [e[1] for e in new] or None    # the stack once it ends
             if not old and not new:
                 return None
@@ -1011,6 +1034,18 @@ init -870 python:
                 return b
             # Ren'Py's own Dissolve (its blend, its time warp), its time set so that at this st it is as far along
             return renpy.display.transition.Dissolve(st / done, old_widget=a, new_widget=b, time_warp=t.time_warp)
+
+        def _stack_in(self, t):
+            # the scene's caught pictures in a transition's old scene and its new, found once per transition object
+            stacks = getattr(t, "_scmk_stacks", None)
+            if stacks is None:
+                stacks = {}
+                t._scmk_stacks = stacks           # on the transition itself: Ren'Py makes a new one each interaction
+            mine = stacks.get(id(self))
+            if mine is None:
+                mine = stacks[id(self)] = (self._stack_find(getattr(t, "old_widget", None)),
+                                           self._stack_find(getattr(t, "new_widget", None)))
+            return mine
 
         def _stack_find(self, widget):
             # the scene's caught pictures in a scene of Ren'Py's, in drawing order: [(layer, name, game picture, kept)]
@@ -1241,8 +1276,9 @@ init -870 python:
             return self._compose(kept, ("group", node["id"]), parts,
                                  lambda: Fixed(*parts, xysize=self.rig.size))
 
-    def _scmk_rs_transition():
-        # (1.4.5) the transition Ren'Py runs now: (its layer key, it, whether it is a plain Dissolve), or None
+    def _scmk_rs_transition(scene=None):
+        # (1.4.5) the transition Ren'Py runs now: (its layer key, it, whether it is a plain Dissolve), or None; with a
+        # scene, one on a layer (not the whole screen's) only if the scene's pictures are in it
         face = getattr(renpy.display, "interface", None)
         get = getattr(face, "get_ongoing_transition", None)
         made = getattr(face, "instantiated_transition", None) or {}
@@ -1250,6 +1286,8 @@ init -870 python:
             return None
         for key, t in list(made.items()):
             if get(key) is None:
+                continue
+            if key is not None and scene is not None and not any(scene._stack_in(t)):
                 continue
             dissolve = getattr(getattr(renpy.display, "transition", None), "Dissolve", None)
             return key, t, dissolve is not None and type(t) is dissolve
@@ -1332,11 +1370,13 @@ init -870 python:
             rv = original(d, *args, **kwargs)
             if isinstance(d, str):
                 p = d.replace("\\", "/")
-                for s in scenes:
-                    if s.files in p:
-                        i = s.layer_for("file", p.split("/")[-1])
-                        if i is not None:
-                            return s.wrap(i, rv, p.split("/")[-1])
+                name = p.split("/")[-1]
+                mine = [(s, i) for s, i in ((s, s.layer_for("file", name)) for s in scenes if s.files in p)
+                        if i is not None]
+                if mine:
+                    # the scene that is on now (scenes sharing a folder told apart by "when"), else the first
+                    s, i = next((x for x in mine if x[0].on()), mine[0]) if len(mine) > 1 else mine[0]
+                    return s.wrap(i, rv, name)
             return rv
         mod.wrap(renpy.easy, "displayable", rig_scene_files)
         if hasattr(renpy.easy, "displayable_or_none"):

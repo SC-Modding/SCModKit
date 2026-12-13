@@ -444,17 +444,26 @@ init -870 python:
         end = spec.get("end", "down")
         return positions, jerk, (SCMK_SCENE_DOWN_LABEL if end == "down" else end)
 
+    def _scmk_ns_leave(key):
+        # the scene's mod is no longer on: a plain notice, the men's position statuses off (as the game's own ends
+        # do), back to the fight
+        em = getattr(renpy.store, SCMK_EVENT_MANAGER)
+        _scmk_ns_gone(key)
+        em.clean_configured_event_scene_enemies(em.enemies.values())
+        em.request_transition(SCMK_SCENE_DOWN_LABEL)
+
     def _scmk_ns_after_load():
-        # a save from inside a scene whose mod is no longer on: a plain notice and back to the fight
+        # a save from inside a scene whose mod is no longer on: a plain notice and back to the fight. Only a sex event
+        # the kit's monitor label watches: a map save after a scene with its own "end" still has it in current_scene
         st = renpy.store
         scene = getattr(st, "current_scene", None)
         if getattr(scene, "scmk_key", None) is None or scmk_scene_ok(scene.scmk_key):
             return
         em = getattr(st, SCMK_EVENT_MANAGER, None)
-        if em is None:
+        if em is None or not getattr(em, "is_sex_event", False) or \
+                getattr(em, "monitoring_label", None) != "scmk_scene_monitor":
             return
-        _scmk_ns_gone(scene.scmk_key)
-        em.request_transition(SCMK_SCENE_DOWN_LABEL)
+        _scmk_ns_leave(scene.scmk_key)
 
     config.after_load_callbacks.append(_scmk_ns_after_load)
 
@@ -545,8 +554,7 @@ label scmk_scene_monitor:
 label scmk_scene_turn(enemy=None):
     $ _scmk_ns_t = _scmk_scene_step(enemy)
     if _scmk_ns_t is None:
-        $ _scmk_ns_gone(getattr(current_scene, "scmk_key", None))
-        $ event_manager.request_transition(SCMK_SCENE_DOWN_LABEL)
+        $ _scmk_ns_leave(getattr(current_scene, "scmk_key", None))
         return
     python:
         for _scmk_ns_s in _scmk_ns_t["drop"]:

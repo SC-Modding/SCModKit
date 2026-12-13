@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import { addKey, addTerm, bakedKeys, insertKey, keyDragRange, keyRows, snapTime, newAnimation, poseSide, removeAnimation, removeKey, removeTerm, setKey,
-         setLength, setPerStroke, setPose, setTerm, useGenerators, useKeys, posedFromDrag, checkTerm, type MotionAnim, type Term } from "./motion";
+         setLength, setPerStroke, setPose, setTerm, useGenerators, useKeys, posedFromDrag, checkTerm, slideSide, type MotionAnim, type Term } from "./motion";
 import { removeBone, renameBone, type RigModel } from "./rig";
 
 function model(): RigModel {
@@ -201,6 +201,18 @@ describe("pose", () => {
     expect(() => setPose(model(), "idle", "chest", "turn", "up", 10)).toThrow(/edited by hand/);
     expect(() => setPose(model(), "thrust", "chest", "turn", "up", NaN)).toThrow();
     expect(() => setPose(model(), "thrust", "chest", "turn", "up", 720)).toThrow();
+  });
+});
+
+describe("a slide's side (the minors swept, 2026-12-13)", () => {
+  // 1.3B: a diagonal slide up, then a straight one down, left x's down at 0, and every later slide read x and set down
+  it("picks by the slider once either of x and y has both sides", () => {
+    let m = posedFromDrag(model(), "thrust", "chest", { turn: 0, dx: 10, dy: -20, slide: true }, 0.45)!.model;
+    const r = posedFromDrag(m, "thrust", "chest", { turn: 0, dx: 0, dy: 15, slide: true }, 0.9)!;
+    expect(r.side).toBe("down");
+    m = r.model;
+    expect(slideSide(m, "thrust", "chest", 0.45)).toBe("up");
+    expect(slideSide(m, "thrust", "chest", 0.9)).toBe("down");
   });
 });
 

@@ -119,7 +119,7 @@
   let liveDir = $state<string | null>(null);                    // the linked mod's folder
   let toldLinked = false;
   listen<LiveEvent>("studio://live", (e) => {
-    const v = liveText(e.payload);
+    const v = liveText(e.payload, toldLinked);
     liveState = v.state;
     liveLine = v.line;
     if (v.state === "linked" && !toldLinked) {
@@ -439,7 +439,11 @@
       studio.push("ok", "Saved: the game is still starting, and gets it once it has started.");
       return;
     }
-    if (liveState === "not linked") liveState = "waiting";
+    if (liveState === "not linked") {
+      const v = liveText({ state: "waiting" }, false);              // not linked yet: what the link needs
+      liveState = v.state;
+      liveLine = v.line;
+    }
     studio.push("ok", `Done: ${r.said.join("; ") || "it was already there"}. The game starts. Your mod's page: Modifications > your mod > Options.`);
   }
 

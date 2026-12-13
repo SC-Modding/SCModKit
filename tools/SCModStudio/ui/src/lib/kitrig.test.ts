@@ -178,6 +178,24 @@ describe("posed", () => {
   });
 });
 
+describe("posed at the Force (the minors swept, 2026-12-13)", () => {
+  // 1.3B: posing and its ghosts were drawn at full force while the playback scales the moves by Force
+  it("scales the posed part's turn and slide by the amount, as the playback does", () => {
+    const r = new KitRig(fx.skeleton, fx.skin), rest = r.posed(null, 0, 0, 0);
+    const half = r.posed("hip", 0, 10, 5, 0.5);
+    const [x, y] = r.pivot(rest, "hip"), [x2, y2] = r.pivot(half, "hip");
+    expect(x2 - x).toBeCloseTo(5, 6);
+    expect(y2 - y).toBeCloseTo(2.5, 6);
+    const [cx, cy] = r.pivot(rest, "chest"), [hx, hy] = r.pivot(rest, "head");
+    const turned = r.posed("chest", 180, 0, 0, 0.5);           // half of 180: a quarter turn clockwise
+    const [h2x, h2y] = r.pivot(turned, "head");
+    expect(h2x - cx).toBeCloseTo(-(hy - cy), 6);
+    expect(h2y - cy).toBeCloseTo(hx - cx, 6);
+    const full = r.posed("hip", 0, 10, 5);                     // no amount: full force, as before
+    expect(r.pivot(full, "hip")[0] - x).toBeCloseTo(10, 6);
+  });
+});
+
 describe("toParent (review)", () => {
   it("turns a slide on the picture into the parent's frame, so the part follows the mouse under a rotated parent", () => {
     const r = new KitRig(fx.skeleton, fx.skin), rest = r.posed(null, 0, 0, 0);

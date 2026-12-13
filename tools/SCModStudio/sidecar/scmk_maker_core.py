@@ -104,9 +104,9 @@ class Mod(object):
         info, data = dict(self.info), self.data
         needs = dict(info.get("needs") or {}) if isinstance(info.get("needs"), dict) else {}
         game = data.pop("game", None)
-        if not info.get("game") and game:
+        if info.get("game") is None and game:
+            # mod.json's own "game" wins, "" (any game) too; a mod with none gets none
             info["game"] = game
-        info.setdefault("game", ">=0.15")
         old_needs = data.pop("needs", None)
         for other, spec in (old_needs.items() if isinstance(old_needs, dict) else ()):
             needs.setdefault(other, spec)
@@ -183,7 +183,13 @@ class Mod(object):
 
     def check(self):
         errors = check_text(self.json_text(), own_prefix=_form("scmk_form_prefix")(self.id))[1]
-        return errors + ["mod.json: " + e for e in _form("scmk_mod_json_check")(json.dumps(self.info))[1]]
+        errors += ["mod.json: " + e for e in _form("scmk_mod_json_check")(json.dumps(self.info))[1]]
+        mid = self.info.get("id")
+        if isinstance(mid, str) and mid and mid.casefold() != self.id.casefold():
+            # the kit's w_folder notice (scmk_05_texts.rpy), in its words
+            errors.append("{} is in the folder {}, but its id is {}: rename the folder to {}.".format(
+                self.info.get("name") or self.id, self.id, mid, mid))
+        return errors
 
     def save(self):
         self.to_schema_1()                       # the window may have put game or needs back into scmk.json

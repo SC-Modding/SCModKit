@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { readFileSync } from "node:fs";
 import { addBone, addBoneDragged, fit, hit, keptSelection, moveBone, nameProblem, pictureNote, placeAgain, removeBone,
-         setCircle, setParent, stillPlacing, visibleBox, addGesture, type RigModel } from "./rig";
+         setCircle, setParent, stillPlacing, visibleBox, addGesture, addEnded, setFloor, setPin, type RigModel } from "./rig";
 import { shares } from "./reach";
 import { rigWarnings } from "./rigcheck";
 
@@ -466,5 +466,26 @@ describe("a scene's places follow their piece (the minors before the release)", 
     expect(removePiece(m, "torso").sceneAfter).toEqual({ "1": "arm" });
     expect(renameBone(m, "arm", "limb", model().bones.map((b) => b.name)).sceneAfter).toEqual({ "1": "limb", "2": "torso", "3": "torso" });
     expect(removeBone(m, "arm").sceneAfter).toEqual({ "2": "torso", "3": "torso" });
+  });
+});
+
+describe("the minors swept (2026-12-13)", () => {
+  // 0.9.10 M6: the floor and pin fields went past the locked check, and only the save refused them
+  it("refuses the floor and a pin on a locked rig, as every other edit", () => {
+    const locked = { ...model(), locked: "bones with a rotation (x)" };
+    expect(() => setFloor(locked, "0.1")).toThrow("bones with a rotation (x)");
+    expect(() => setPin(locked, "left", "20")).toThrow("bones with a rotation (x)");
+    expect(setFloor(model(), "0.1").root_floor).toBe(0.1);
+    expect(setFloor(model(), "").root_floor).toBe(null);
+    expect(setPin(model(), "left", "20.4").pin).toEqual({ right: 140, left: 20 });
+    expect(setPin(model(), "right", "0").pin).toEqual({});
+  });
+
+  // 1.3: a cancelled pointer (onpointercancel) still added a bone
+  it("a cancelled Add drag adds nothing and picks nothing", () => {
+    expect(addEnded([0, 0], [300, 0], null, true)).toBe("none");
+    expect(addEnded([0, 0], [1, 0], "chest", true)).toBe("none");
+    expect(addEnded([0, 0], [300, 0], null, false)).toBe("add");
+    expect(addEnded([0, 0], [1, 0], "chest", false)).toBe("select");
   });
 });

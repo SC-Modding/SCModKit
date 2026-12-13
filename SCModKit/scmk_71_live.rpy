@@ -181,7 +181,8 @@ init 1100 python:
         kinds, hit, said, flush = {}, [], [], []
         for p in paths:
             low = p.lower()
-            mine = [s for s in scenes if low.startswith(s.folder.lower()) or low in s.read_files()]
+            # a scene at the mod's root (folder ""): only the files it reads are its own
+            mine = [s for s in scenes if (s.folder and low.startswith(s.folder.lower())) or low in s.read_files()]
             if mine:
                 kinds[p] = "rig"
                 hit += [s for s in mine if s not in hit]
@@ -205,7 +206,7 @@ init 1100 python:
                 continue
             for p in paths:
                 low = p.lower()
-                if kinds[p] == "rig" and (low.startswith(s.folder.lower()) or low in s.read_files()):
+                if kinds[p] == "rig" and ((s.folder and low.startswith(s.folder.lower())) or low in s.read_files()):
                     kinds[p] = new_kind
         for p in paths:
             if kinds[p] == "rig":

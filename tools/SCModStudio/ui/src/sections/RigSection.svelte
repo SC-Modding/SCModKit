@@ -33,15 +33,16 @@
   import { MESH_TIERS, meshJson, meshNote, meshOf, meshPath, needsMesh, paintingsDrawn, previewMesh, TIER_NAMES, type TierName } from "../lib/mesh";
   import { fromBase64, paintChanges, paintSize, paintStroke, savedAfter, shownPaint, startPaint, stroke, toBase64,
            withoutPaint } from "../lib/paint";
+  import { periodFrom, putBack } from "../lib/fields";
   import { outsideLink } from "../lib/live";
   import { addKey, bakedKeys, keyRows, posedFromDrag, removeKey, setKey, type Term } from "../lib/motion";
   import { dragSlide, dragTurn, poseNote } from "../lib/posing";
-  import { previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
+  import { lookForAnotherRig, previewClock as clock, previewLook, rigHistory, rigState } from "../lib/rigstate";
   import { pickedUrl, scenePictures, uncaughtWarnings, unmatchedWarnings } from "../lib/scenepics";
   import type { SceneInfo } from "../lib/api";
   import { get } from "svelte/store";
   import { animLength, deepMark, pictureNote, previewNote, renameBone, removeBone, removeCircle, setCircle, setParent,
-           addBoneDragged, cutsToSave, keptSelection, piecesOf, setCutEntry, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, type Picture, type PreviewData, type RigModel } from "../lib/rig";
+           addBoneDragged, cutsToSave, keptSelection, piecesOf, setCutEntry, moveBone, placeAgain, SIDES, stillPlacing, visibleBox, setFloor, setPin, type Picture, type PreviewData, type RigModel } from "../lib/rig";
 
   let { api, game, liveDir = null, push, onhistory = () => {} }: {
     api: Api;
@@ -540,9 +541,10 @@
     });
   });
 
-  // again: the same rig read back after a save: the view, the bone chosen, the preview and the picture stay
+  // again: the same rig read back after a save: the view, the bone chosen, the preview and the picture stay;
+  // meanwhile: the window's model when it changed while the save ran (it stays, unsaved)
   function took(o: { model: RigModel; picture: Picture | null; errors: string[]; scene_files: string | null; scene?: SceneInfo | null }, at: string,
-                again = false) {
+                again = false, meanwhile: RigModel | null = null) {
     try {
       localStorage.setItem(LAST, at);
     } catch {
@@ -553,7 +555,7 @@
     placing = null;                      // another rig: no bone of the last one is being placed
     rigHistory.clear();                  // another rig: its own undo
     // after a save the paintings are the window's; one that couldn't be written keeps the rig unsaved
-    const after = savedAfter(o.model, again ? model?.paint : undefined, savedPaint);
+    const after = savedAfter(o.model, again ? model?.paint : undefined, savedPaint, again ? meanwhile : null);
     model = after.model;
     saved = after.saved;
     if (!again) {
@@ -576,7 +578,7 @@
     importNotes = [];
     maskDraw = null;
     showMask(null);
-    look.view = "edit";
+    look = lookForAnotherRig(look);
     shown = null;
     asked++;
     showPicture();
@@ -767,12 +769,15 @@
     await usePicture({ file: f.slice(base.length).replaceAll("\\", "/") });
   }
 
-  function change(f: () => RigModel) {
-    if (!model) return;
+  // false when refused: the model unchanged (a field then shows its value again, putBack)
+  function change(f: () => RigModel): boolean {
+    if (!model) return false;
     try {
       setModel(f());
+      return true;
     } catch (e) {
       push("error", e instanceof Error ? e.message : String(e));
+      return false;
     }
   }
 
@@ -836,13 +841,14 @@
 
   async function save() {
     if (!model) return;
+    const sent = model;                  // a change made while the save runs (a stroke) is kept, not the disk's
     const r = await api.rigSave(folder, forSidecar(model), picture);
     if (!r.ok) return push("error", r.error);
     errors = r.value;
     const failed = (await savePaint(folder, model)) + (await saveMaps(folder, model));
     const again = await api.rigOpen(folder);
     if (again.ok) {
-      took(again.value, folder, true);
+      took(again.value, folder, true, model !== sent ? model : null);
       if (again.value.kit_note) push("info", again.value.kit_note);
     }
     if (failed) return push("error", "Saved the rig, but its paintings or maps couldn't all be written: still to save.");
@@ -974,8 +980,10 @@
     phase = at;
   }
 
-  function setPeriod(v: number) {
-    if (!(v >= 0.2 && v <= 5)) return push("error", "The clock is 0.2 to 5 seconds a stroke.");
+  // a refused value: the box shows the clock again
+  function setPeriod(e: Event) {
+    const v = periodFrom(e.currentTarget as HTMLInputElement, look.period);
+    if (v === null) return push("error", "The clock is 0.2 to 5 seconds a stroke.");
     clock.setPeriod(v);
     look.period = v;
   }
@@ -1144,7 +1152,7 @@
             {#each shown?.tiers ?? Object.keys(TIERS) as t (t)}<option value={t}>{TIERS[t] ?? t}</option>{/each}
           </select>
           <span class="name">Clock (s a stroke)</span>
-          <input type="number" min="0.2" max="5" step="0.1" value={look.period} onchange={(e) => setPeriod(num(e))} />
+          <input type="number" min="0.2" max="5" step="0.1" value={look.period} onchange={setPeriod} />
           <span class="name">Speed {look.speed}%</span>
           <input type="range" min="50" max="200" step="10" value={look.speed} aria-label="Speed"
                  oninput={(e) => setSpeed(num(e))} />
@@ -1250,13 +1258,13 @@
         <div class="grid">
           <span class="name">Floor (the first bone's least pull)</span>
           <input type="number" step="0.01" value={model.root_floor ?? ""} placeholder="0.02"
-                 onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; setModel({ ...model!, root_floor: v === "" ? null : Number(v) }); }} />
+                 onchange={(e) => { const input = e.currentTarget as HTMLInputElement;
+                                    putBack(input, String(model!.root_floor ?? ""), change(() => setFloor(model!, input.value))); }} />
           {#each SIDES as side (side)}
             <span class="name">Pinned {side} (px)</span>
             <input type="number" min="0" value={model.pin[side] ?? ""} placeholder="0"
-                   onchange={(e) => { const v = (e.currentTarget as HTMLInputElement).value; const pin = { ...model!.pin };
-                                      if (v === "" || Number(v) <= 0) delete pin[side]; else pin[side] = Math.round(Number(v));
-                                      setModel({ ...model!, pin }); }} />
+                   onchange={(e) => { const input = e.currentTarget as HTMLInputElement;
+                                      putBack(input, String(model!.pin[side] ?? ""), change(() => setPin(model!, side, input.value))); }} />
           {/each}
         </div>
       </section>

@@ -106,9 +106,11 @@ class Forms(unittest.TestCase):
         want_data, want_text = case["after"]["data"], case["after"]["text"]
         if op["op"] == "open" and "game" in json.loads(want_data):
             # recorded from the Mod Maker, which kept "game" in scmk.json; the Studio opens it into mod.json
-            # (schema 1, issue #1), the rest as it was
+            # (schema 1, issue #1), the rest as it was; the Mod Maker's ">=0.15" for a mod without scmk.json is not
+            # added (minors 41): mod.json had no "game", so it keeps none
             d = json.loads(want_data)
-            self.assertEqual(m.info["game"], d.pop("game"))
+            d.pop("game")
+            self.assertNotIn("game", m.info)
             want_data = json.dumps(d, ensure_ascii=False)
             t = json.loads(want_text)
             t.pop("game", None)
@@ -329,6 +331,40 @@ class ModJsonSchema1(unittest.TestCase):
         mj, sj = self.files(folder)
         self.assertEqual(mj["needs"]["SCModKit"], ">=0.7.2")
         self.assertEqual(sj["kit"], ">=0.7.2")
+
+    def test_save_adds_no_game_and_keeps_an_explicit_empty_one(self):
+        # minors 41: a mod with no game range gets none on save (not ">=0.15"), and mod.json's own "game": "" (any
+        # game) wins over scmk.json's, as every other mod.json field does
+        folder = os.path.join(self.tmp, "NoGame")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": "No Game", "author": "me", "version": "0.1.0"}, f)
+        with open(os.path.join(folder, "scmk.json"), "w", encoding="utf-8") as f:
+            json.dump({"title": "T"}, f)
+        core.Mod(folder).save()
+        self.assertNotIn("game", self.files(folder)[0])
+        folder = os.path.join(self.tmp, "AnyGame")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "mod.json"), "w", encoding="utf-8") as f:
+            json.dump({"name": "Any Game", "author": "me", "version": "0.1.0", "game": ""}, f)
+        with open(os.path.join(folder, "scmk.json"), "w", encoding="utf-8") as f:
+            json.dump({"game": "==0.15", "title": "T"}, f)
+        self.assertEqual(core.Mod(folder).info["game"], "")
+        core.Mod(folder).save()
+        mj, sj = self.files(folder)
+        self.assertEqual(mj["game"], "")
+        self.assertNotIn("game", sj)
+
+    def test_check_names_an_id_that_is_not_the_folder(self):
+        # minors 39: the kit's w_folder notice, in Check too (the zip and the install use the folder's name)
+        folder = core.new_mod("NoCodeRules", "RightName", "", "me", self.tmp)
+        m = core.Mod(folder)
+        self.assertEqual(m.check(), [])
+        m.info["id"] = "rightname"                     # the kit compares without case
+        self.assertEqual(m.check(), [])
+        m.info["id"] = "OtherName"
+        self.assertIn("{} is in the folder RightName, but its id is OtherName: rename the folder to OtherName."
+                      .format(m.info["name"]), m.check())
 
 
 if __name__ == "__main__":

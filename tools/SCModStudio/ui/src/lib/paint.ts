@@ -246,11 +246,13 @@ export function paintChanges(saved: Record<string, string>, now: Record<string, 
 }
 
 /** The model after a save's reopen: its paintings kept (the sidecar doesn't read them), and the text the window
- *  compares for unsaved changes holding only the paintings written: one that couldn't be keeps the rig unsaved. */
-export function savedAfter(reopened: RigModel, kept: Record<string, string> | undefined, written: Record<string, string>):
-    { model: RigModel; saved: string } {
+ *  compares for unsaved changes holding only the paintings written: one that couldn't be keeps the rig unsaved.
+ *  meanwhile: the window's model when it changed while the save ran (a stroke released then): it stays as it is,
+ *  its dabs with it, and the rig stays unsaved. */
+export function savedAfter(reopened: RigModel, kept: Record<string, string> | undefined, written: Record<string, string>,
+                           meanwhile: RigModel | null = null): { model: RigModel; saved: string } {
   if (!kept) return { model: reopened, saved: JSON.stringify(reopened) };
-  return { model: { ...reopened, paint: kept }, saved: JSON.stringify({ ...reopened, paint: written }) };
+  return { model: meanwhile ?? { ...reopened, paint: kept }, saved: JSON.stringify({ ...reopened, paint: written }) };
 }
 
 export { toBase64 };

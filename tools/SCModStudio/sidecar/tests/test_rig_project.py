@@ -823,6 +823,24 @@ class Dabs(Rigs):
             self.assertEqual(note == "This rig's paint needs SC Mod Kit 1.3.0: raise the kit in mod.json's needs.",
                              said, need)
 
+    def test_kit_note_reads_the_need_as_the_kit_does(self):
+        # minors 156: the kit's other names for itself ("SC Mod Kit", "sc_mod_kit") and its other specs ("1.3.0" is
+        # >=, ==, >, a range): no false "raise the kit" when the need already rules out a kit before 1.3.0
+        folder, model, bone = self.dabbed()
+        self.rp.save_rig(folder, model)
+        mod = os.path.dirname(folder)
+        for key, need, said in (("SC Mod Kit", ">=1.3.0", False), ("sc_mod_kit", ">=1.4", False),
+                                ("SCModKit", "1.3.0", False), ("SCModKit", "==1.4.0", False),
+                                ("SCModKit", ">1.3.0", False), ("SCModKit", ">=1.3,<2", False),
+                                ("SCModKit", " >= 1.3.0 ", False), ("SC Mod Kit", ">=1.2.0", True),
+                                ("SCModKit", "<2", True), ("SCModKit", ">=1.2,<2", True), ("SCModKit", ">1.2.9", True),
+                                ("SCModKit", "1.2", True), ("SCModKitPlus", ">=1.3.0", True)):
+            with open(os.path.join(mod, "mod.json"), "w", encoding="utf-8") as f:
+                json.dump({"id": "X", "needs": {key: need}}, f)
+            note = self.rp.open_rig(folder)["kit_note"]
+            self.assertEqual(note == "This rig's paint needs SC Mod Kit 1.3.0: raise the kit in mod.json's needs.",
+                             said, (key, need))
+
 
 class Maps(Rigs):
     # 1.3 D: the painted bones' maps (maps.json, the window writes it), named by skin.json's "maps"

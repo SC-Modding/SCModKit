@@ -422,9 +422,12 @@ export function slidePose(m: RigModel, anim: string, b: string, side: "up" | "do
   return next;
 }
 
-/** Which side a Shift drag sets: as poseSide, from whichever of x and y has a pose (a straight slide makes only one). */
+/** Which side a Shift drag sets: as poseSide, from whichever of x and y has a pose (a straight slide makes only one),
+ *  the one with both sides first (a straight slide down after a diagonal one leaves the other's down at 0). */
 export function slideSide(m: RigModel, anim: string, b: string, phase: number): "up" | "down" {
-  return poseSide(m, anim, b, poseTerm(m, anim, b, "x") ? "x" : "y", phase);
+  const posed = (["x", "y"] as Channel[]).filter((ch) => poseTerm(m, anim, b, ch));
+  const ch = posed.find((c) => poseTerm(m, anim, b, c)!.down !== 0) ?? posed[0] ?? "y";
+  return poseSide(m, anim, b, ch, phase);
 }
 
 /** A finished drag as the pose it sets (rounded: a turn to a tenth of a degree, a slide to whole px), and the side;

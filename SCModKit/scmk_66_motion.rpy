@@ -547,12 +547,22 @@ init -880 python:
         # from a rig layer drawn: a rig is on screen in this frame (the probe then times the screen for Auto)
         SCMK_AUTO["seen"] = _scmk_frame_time()
 
+    def _scmk_auto_busy():
+        # Auto has something to measure or watch: not once its pick is settled and the session's one drop is done
+        # (a new rate to reach is measured afresh)
+        if not SCMK_AUTO.get("dropped") or SCMK_AUTO["m"] is not None:
+            return True
+        if SCMK_AUTO.get("target") != scmk_auto_target():
+            return True
+        return _scmk_auto_pick(_scmk_auto_key()) not in SCMK_TIER_KNOBS
+
     class _SCMKAutoProbe(renpy.Displayable):
         # an empty overlay that times the screen's frames for Auto: drawn every frame while a rig has been drawn in
         # the last half second and Auto has something to measure or watch; otherwise it looks twice a second
         def render(self, width, height, st, at):
             now, seen = _scmk_frame_time(), SCMK_AUTO.get("seen")
-            if now and seen and now - seen < 0.5 and scmk_get("scmk_g_quality", "auto") not in SCMK_TIER_KNOBS:
+            if (now and seen and now - seen < 0.5 and scmk_get("scmk_g_quality", "auto") not in SCMK_TIER_KNOBS
+                    and _scmk_auto_busy()):
                 scmk_auto_frame(now)
                 renpy.redraw(self, 0)
             else:

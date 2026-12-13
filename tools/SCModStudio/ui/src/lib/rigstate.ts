@@ -43,3 +43,9 @@ export const previewLook = writable<PreviewLook>({ view: "edit", anim: null, tie
                                                    force: 100, bones: true });
 
 export const previewClock = new Clock(0.8);
+
+/** The Preview's settings when another rig opens: back to Edit, and its own animation (one chosen on the last rig
+ *  doesn't carry over to a rig that has one of that name). */
+export function lookForAnotherRig(look: PreviewLook): PreviewLook {
+  return { ...look, view: "edit", anim: null };
+}

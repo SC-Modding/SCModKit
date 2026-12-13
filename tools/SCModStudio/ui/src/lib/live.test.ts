@@ -56,6 +56,19 @@ describe("the live link's words", () => {
   });
 });
 
+// 1.1: a game whose kit is older than 1.1.0 never links; the window says what the link needs
+describe("a game that doesn't link (the minors swept, 2026-12-13)", () => {
+  it("says the game's SC Mod Kit must be 1.1.0 or later while it hasn't linked, and when it closes without linking", () => {
+    expect(liveText({ state: "waiting" }, false))
+      .toEqual({ state: "waiting", line: "The game's SC Mod Kit must be 1.1.0 or later to link" });
+    expect(liveText({ state: "not linked" }, false))
+      .toEqual({ state: "not linked", line: "Never linked: the game's SC Mod Kit must be 1.1.0 or later" });
+    // it had linked: waiting is a reload, not linked is the game closed
+    expect(liveText({ state: "waiting" }, true).line).toBe("Waiting for the game");
+    expect(liveText({ state: "not linked" }, true).line).toBe("Not linked: the game was closed");
+  });
+});
+
 describe("a rig outside the linked mod", () => {
   it("says so only for a folder outside the linked mod, any case, either slash", () => {
     expect(outsideLink("C:\\work\\OtherRig", "C:\\mods\\MyMod")).toBe(true);

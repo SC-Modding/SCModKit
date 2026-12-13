@@ -259,9 +259,9 @@
       // posing: the rig as drawn with the part where the drag has it, then its two sides faint over it (the rest of
       // the rig lines up with itself, so only the part shows doubled; under an opaque picture they'd never show)
       const r = rig, p = posing;
-      pose = r.posed(p.bone, p.turn, p.dx, p.dy);
+      pose = r.posed(p.bone, p.turn, p.dx, p.dy, amount);
       drawPicture(drawer, r, pose);
-      for (const g of ghosts) drawer.draw(skinUniforms(r, drawn, r.posed(p.bone, g.turn, g.dx, g.dy), mapped), fit, { clear: false, alpha: 0.3 });
+      for (const g of ghosts) drawer.draw(skinUniforms(r, drawn, r.posed(p.bone, g.turn, g.dx, g.dy, amount), mapped), fit, { clear: false, alpha: 0.3 });
     } else {
       pose = rig.pose(t, anim, amount, knobs.samples, knobs.smooth_keys, knobs.springs);
       drawPicture(drawer, rig, pose);

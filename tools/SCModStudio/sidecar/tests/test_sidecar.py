@@ -465,6 +465,37 @@ class Sidecar(unittest.TestCase):
         self.assertEqual(e["kind"], "failed")
         self.assertIn("scmk.json", e["message"])
 
+    def strict(self, request):
+        # the answer line as the Rust core reads it: NaN and Infinity are not JSON there
+        def no(word):
+            raise ValueError("{} in the answer".format(word))
+        self.s.p.stdin.write(json.dumps(request, ensure_ascii=False).encode("utf-8") + b"\n")
+        self.s.p.stdin.flush()
+        return json.loads(self.s.p.stdout.readline().decode("utf-8"), parse_constant=no)
+
+    def test_open_nan_is_not_valid_json(self):
+        # minors 3: NaN or Infinity in a mod's files is "not valid JSON", by the file's name
+        folder = self.s.call("mod.new", template="NoCodeRules", mod_id="SelfNaN", name="", author="me",
+                             out=self.tmp)["result"]["folder"]
+        for name, text in (("scmk.json", '{"numbers": {"min": NaN}}'), ("mod.json", '{"name": "N", "x": -Infinity}')):
+            path = os.path.join(folder, name)
+            before = open(path, "rb").read()
+            open(path, "w", encoding="utf-8").write(text)
+            e = self.strict({"id": 7, "method": "mod.open", "params": {"folder": folder}})["error"]
+            self.assertEqual(e["kind"], "failed")
+            self.assertIn("{} in SelfNaN is not valid JSON".format(name), e["message"])
+            open(path, "wb").write(before)
+
+    def test_answer_is_always_json(self):
+        # minors 8: a NaN that gets in another way (the scmk.json tab's text) never reaches the core as a line it
+        # can't read ("a strange answer"): the request fails with words instead, and the sidecar goes on
+        folder, m = self.new_mod("SelfNaNText")
+        a = self.strict({"id": 8, "method": "json.use", "params": {"folder": folder, "info": m["info"], "data": m["data"],
+                                                                    "text": '{"numbers": {"min": Infinity}}'}})
+        self.assertEqual((a["id"], a["error"]["kind"]), (8, "failed"))
+        self.assertIn("NaN or Infinity", a["error"]["message"])
+        self.assertIn("result", self.s.call("ping"))
+
     def test_non_latin(self):
         folder = self.s.call("mod.new", template="NoCodeRules", mod_id="SelfName", name="Святая", author="Лена",
                              out=self.tmp)["result"]["folder"]

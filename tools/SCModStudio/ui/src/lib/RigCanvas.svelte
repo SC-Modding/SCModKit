@@ -6,7 +6,7 @@
   import type { MaskDraw, Point } from "./masks";
   import { boneColour } from "./reach";
   import type { View } from "./view";
-  import { addGesture, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
+  import { addEnded, dragStarted, hit, moveBone, setCircle, type Hit, type RigModel } from "./rig";
 
   let { model, url, selected, tool, placing = null, onadd, onchange, onselect, onerror, mask = null, overlay = null,
         onmask, tint = null, onpoint, brush = null, onpaint, paintOverlay = null, view = null, meshLines = null }: {
@@ -182,7 +182,8 @@
     }
   }
 
-  function up() {
+  // a release, or a cancelled pointer (the system took it): a cancelled Add drag adds nothing
+  function up(e: PointerEvent) {
     if (painting) {
       painting = null;
       onpaint?.([], true);
@@ -190,8 +191,9 @@
     if (adding) {
       const a = adding;
       adding = null;
-      if (addGesture(a.from, a.to, a.on) === "select") onselect(a.on);
-      else onadd(a.from, a.to);
+      const did = addEnded(a.from, a.to, a.on, e.type === "pointercancel");
+      if (did === "select") onselect(a.on);
+      else if (did === "add") onadd(a.from, a.to);
     }
     drag = null;
     start = null;

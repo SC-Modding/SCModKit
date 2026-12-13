@@ -1350,6 +1350,37 @@ class ModSets(unittest.TestCase):
         self.assertIsNone(k["persistent"].scmk_modset_undo)
         self.assertEqual(self.notified, [k["scmk_t"]("sets_refused")])
 
+    def test_games_own_apply_notice_stays(self):
+        # minors sweep 112: the game's apply that can't write its list says so itself and returns: the kit's
+        # "sets_refused" doesn't replace that notice; an apply that returns without a word still gets the kit's
+        k, ms = self.kit()
+        told = []
+        notify = k["renpy"].config.notify = told.append
+        k["renpy"].notify = lambda msg: k["renpy"].config.notify(msg)     # as Ren'Py's: it calls config.notify
+        self.write_file({"schema_version": 1, "sets": [{"name": "S", "mods": [{"id": "Pics", "folder": "Pics"}],
+                                                         "settings": {"Pics": {"pics_size": 2}}}]})
+        ms.apply = lambda sel: k["renpy"].notify("Unable to save the mod selection")
+        k["scmk_modsets_switch"]("S")
+        self.assertEqual(told, ["Unable to save the mod selection"])
+        self.assertIs(k["renpy"].config.notify, notify)                    # put back
+        ms.apply = lambda sel: None
+        k["scmk_modsets_switch"]("S")
+        self.assertEqual(told[1:], [k["scmk_t"]("sets_refused")])
+
+    def test_switch_checks_whole_numbers_and_choice_lists(self):
+        # minors sweep 109: a whole-number slider takes whole numbers only (2.5 is no value its row gives); a choice
+        # whose values are tuples is restored from the JSON list a set keeps, as the tuple itself
+        k, ms = self.kit()
+        k["scmk"].mods["Pics"].page.choice("pics_spot", "Spot", [((1, 2), "Left"), ((3, 4), "Right")])
+        ms.apply = self.raise_restart
+        self.write_file({"schema_version": 1, "sets": [{"name": "S", "mods": [{"id": "Pics", "folder": "Pics"}],
+                                                         "settings": {"Pics": {"pics_size": 2.5, "pics_spot": [3, 4]}}}]})
+        with self.assertRaises(self.Restart):
+            k["scmk_modsets_switch"]("S")
+        self.assertIsNone(getattr(k["persistent"], "pics_size", None))
+        self.assertEqual(k["persistent"].pics_spot, (3, 4))
+        self.assertIsInstance(k["persistent"].pics_spot, tuple)
+
     def test_bad_settings_never_written(self):
         k, ms = self.kit()
         ms.apply = self.raise_restart
@@ -7056,6 +7087,42 @@ class Rig(unittest.TestCase):
         self.assertEqual(redraws[-1], 0.5)
         self.assertAlmostEqual(m.WARM - m._skip, 29 / 120.0)
 
+    def test_auto_probe_rests_after_the_drop(self):
+        # minors sweep 81: once Auto has settled and dropped its one tier for the session, it has nothing left to
+        # measure or watch: the probe looks twice a second again, though a rig is drawn (not every frame)
+        k, rig = self.rig()
+        redraws = []
+        k["renpy"].redraw = lambda d, when: redraws.append(when)
+        k["renpy"].display.interface = types.SimpleNamespace(frame_time=10.0)
+        key = k["_scmk_auto_key"]()
+        k["persistent"].scmk_g_quality_auto = k["dict"]({key: "medium"})          # the store's own dict
+        k["persistent"].scmk_g_quality_auto_rate = k["dict"]({key: 60.0})
+        k["SCMK_AUTO"].update(target=k["scmk_auto_target"](), dropped=True)
+        rig.skinned("body.png", rig.pose(0.5)).render(400, 200, 0, 0)
+        probe = k["SCMK_AUTO_PROBE"]
+        probe.render(1, 1, 0, 0)
+        self.assertEqual(redraws[-1], 0.5)
+        k["SCMK_AUTO"]["dropped"] = False                                      # still watching: every frame
+        probe.render(1, 1, 0, 0)
+        self.assertEqual(redraws[-1], 0)
+
+    def test_held_rig_leaves_the_probe(self):
+        # minors sweep 87: a held rig drawn again (its scene's slow poll) isn't a rig moving on screen: only a layer
+        # whose pose changed tells Auto, so the probe doesn't keep the screen at its full rate while a pose is held
+        k, rig = self.rig()
+        face = k["renpy"].display.interface = types.SimpleNamespace(frame_time=10.0)
+        layer = rig.skinned("body.png", rig.pose(0.5))
+        layer.render(400, 200, 0, 0)
+        self.assertEqual(k["SCMK_AUTO"]["seen"], 10.0)
+        face.frame_time = 10.1
+        layer.set_pose(rig.pose(0.5))                                          # held: the same pose
+        layer.render(400, 200, 0, 0)
+        self.assertEqual(k["SCMK_AUTO"]["seen"], 10.0)
+        face.frame_time = 10.2
+        layer.set_pose(rig.pose(0.6))                                          # moving again
+        layer.render(400, 200, 0, 0)
+        self.assertEqual(k["SCMK_AUTO"]["seen"], 10.2)
+
     def test_tier_redraw_rate(self):
         # the rig's own displayable draws at the tier's rate (0 = every frame) unless told
         k, rig = self.rig()
@@ -7673,8 +7740,8 @@ class RigScene(unittest.TestCase):
         flag[0] = False                                                      # the mod says no
         self.assertEqual(body.fn(0, 0), ("game body", None))
         flag[0] = True
-        k["store"].current_scene.mode = "out"                                # not the rigged phase
-        self.assertEqual(body.fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
+        k["store"].current_scene.mode = "out"                                # not the rigged phase (a store value)
+        self.assertEqual(body.fn(0, 0), ("game body", None))
         k["store"].current_scene.mode = "in"
         k["renpy"].get_renderer_info = lambda: {"renderer": "sw", "models": False}
         self.assertEqual(body.fn(0, 0), ("game body", None))
@@ -7786,7 +7853,7 @@ class RigScene(unittest.TestCase):
         self.assertEqual(hand.fn(0, 0)[0].child, "game hand")                # layer 3: riding
         self.assertEqual(len(shaft.fn(0, 0)[0].children), 4)                 # layer 4: the group
         k["store"].current_scene.mode = "out"
-        self.assertEqual(hand.fn(0, 0), ("game hand", k["SCMK_RIG_HOLD_POLL"]))
+        self.assertEqual(hand.fn(0, 0), ("game hand", None))
         k["store"].current_scene.mode = "in"
         self.assertEqual(images[("image_y_head_a",)], "other")               # another scene's
         self.assertEqual(images[("image_x_feet",)], "feet")                  # no layer for it
@@ -8077,6 +8144,72 @@ class RigScene(unittest.TestCase):
         frame.frame_time += 0.02                                           # the next frame, not drawn again
         self.assertFalse(s.shows("body.png"))
 
+    def test_shows_forgets_a_visit_long_ago(self):
+        # minors sweep 96: the frame before is Ren'Py's frame before this one, not the last frame the scene was asked
+        # about: back after minutes away, the last visit's pictures aren't on screen in the first frame back
+        k, m, s = self.ready()
+        frame, config = k["renpy"].display.interface, k["renpy"].config
+        config.frames = 100
+        body = s.wrap(0, "game body", "body.png")
+        body.render(100, 100, 0, 0)
+        frame.frame_time += 300.0
+        config.frames += 9000                                              # other screens drawn meanwhile
+        self.assertFalse(s.shows("body.png"))
+        body.render(100, 100, 0, 0)
+        frame.frame_time += 0.6                                            # a long frame right after: still counts
+        config.frames += 1
+        self.assertTrue(s.shows("body.png"))
+
+    def test_layer_polls_only_for_shows_or_a_function(self):
+        # minors sweep 97: off by a store value only (it changes with the game's next interaction, which draws the
+        # picture again anyway), a layer asks for no redraw; with "shows" anywhere in the scene (or a "when_fn") it
+        # polls, since another picture drawn can turn it on
+        k, m, s = self.ready()
+        k["store"].current_scene.mode = "out"
+        self.assertEqual(s.wrap(0, "game body").fn(0, 0), ("game body", None))
+        k, m, s = self.ready(scene=self.scene(lambda sc: sc["layers"][3].__setitem__("when", {"shows": "body.png"})))
+        k["store"].current_scene.mode = "out"
+        self.assertEqual(s.wrap(0, "game body").fn(0, 0), ("game body", k["SCMK_RIG_HOLD_POLL"]))
+
+    def test_anims_a_later_check_failing_keeps_the_first(self):
+        # minors sweep 98: the first plain entry of "anims" that holds plays, though a later entry's check throws
+        class Scene(object):
+            mode = "in"
+
+            @property
+            def broken(self):
+                raise RuntimeError("no such part now")
+
+        def change(sc):
+            sc["anims"] = [{"when": {"store": "current_scene.mode", "is": "in"}, "anim": "other"},
+                           {"when": {"store": "current_scene.broken", "is": 1}, "anim": "move"}]
+        k, m, s = self.ready(scene=self.scene(change), skeleton=self.TWO_ANIMS)
+        k["store"].current_scene = Scene()
+        self.assertEqual(s.anim_now(), "other")
+        Scene.mode = "out"                                                 # the first doesn't hold: the check fails
+        self.assertEqual(s.anim_now(), "move")                             # the scene's "anim", said once
+        self.assertEqual(self.log(k).count("no such part now"), 1)
+
+    def test_files_hook_picks_the_scene_that_is_on(self):
+        # minors sweep 85: two scenes of one mod share a folder and a file name, told apart by "when": the file is
+        # wrapped for the scene that is on, not the first one loaded
+        other = self.scene(lambda sc: sc.__setitem__("when", {"store": "current_scene.mode", "is": "out"}))
+        k, motion, m = self.scene_kit(extra={"rig/other.json": json.dumps(other).encode("utf-8")})
+        first = motion.rig_scene("rig/other.json", mod=m, apply=False)
+        second = motion.rig_scene("rig/scene.json", mod=m, apply=False)
+        k["AlphaMask"] = lambda child, mask, **kw: types.SimpleNamespace(kind="mask", child=child, mask=mask)
+        k["renpy"].display.interface = types.SimpleNamespace(frame_time=1.0)
+        k["store"].current_scene = types.SimpleNamespace(mode="in")
+        k["persistent"].scmk_g_quality = "high"
+        first.apply()
+        second.apply()
+        easy = k["renpy"].easy.displayable
+        self.assertIsInstance(easy("images/scenes/x/body.png").fn(0, 0)[0], k["SCMKRigLayer"])
+        k["store"].current_scene.mode = "out"                              # the first is on now
+        self.assertIsInstance(easy("images/scenes/x/body.png").fn(0, 0)[0], k["SCMKRigLayer"])
+        k["store"].current_scene.mode = "neither"                          # none on: the first, as before
+        self.assertEqual(easy("images/scenes/x/body.png").fn(0, 0)[0], "images/scenes/x/body.png")
+
     def test_when_in(self):
         # the scene's phase as one of several values (a picture and its cum version)
         k, m, s = self.ready(scene=self.scene(lambda s: s.__setitem__(
@@ -8092,7 +8225,7 @@ class RigScene(unittest.TestCase):
             "when", {"store": "current_scene.hand", "is": "up"})))
         hand, body = s.wrap(3, "the hand"), s.wrap(0, "game body")
         k["store"].current_scene.hand = "down"
-        self.assertEqual(hand.fn(0, 0), ("the hand", k["SCMK_RIG_HOLD_POLL"]))
+        self.assertEqual(hand.fn(0, 0), ("the hand", None))
         self.assertIsInstance(body.fn(0, 0)[0], k["SCMKRigLayer"])
         k["store"].current_scene.hand = "up"
         self.assertIsInstance(hand.fn(0, 0)[0], FakeTransform)
@@ -9199,6 +9332,7 @@ class NewScene(unittest.TestCase):
         store.event_manager.is_sex_event = True
         store.event_manager.get_event_scene_position = lambda e: where.get(e.name)
         store.event_manager.request_transition = requested.append
+        store.event_manager.clean_configured_event_scene_enemies = lambda enemies: None
         for n in ("PUSSY_SEX", "PETTING", "HANDJOB", "COCK_WATCH"):
             setattr(store, "STATISTIC_KEY_ORGASM_BY_" + n, "orgasm_by_" + n.lower())
         store.current_scene = k["SCMKNewScene"](self.KEY)
@@ -9246,6 +9380,7 @@ class NewScene(unittest.TestCase):
         k, store, a, men, requested = self.ready()
         notices = []
         k["scmk"]._notice = notices.append
+        store.event_manager.monitoring_label = "scmk_scene_monitor"     # the kit's scene in play
         after = k["_scmk_ns_after_load"]
         self.assertIn(after, k["config"].after_load_callbacks)
         after()                                                        # its mod is on: nothing
@@ -9258,6 +9393,46 @@ class NewScene(unittest.TestCase):
         store.current_scene = types.SimpleNamespace()                  # a game scene: nothing
         after()
         self.assertEqual(len(requested), 1)
+
+    def test_load_after_a_custom_end_leaves_the_map_alone(self):
+        # minors sweep 99: a save made on the map after a scene with its own "end" still has the scene in
+        # current_scene; loaded without the mod, no scene is in play: no notice, no transition. Only a sex event the
+        # kit's monitor label watches goes back to the fight
+        k, store, a, men, requested = self.ready()
+        notices = []
+        k["scmk"]._notice = notices.append
+        del k["SCMK_NEWSCENES"][self.KEY]
+        store.event_manager.is_sex_event = False                       # the map
+        store.event_manager.monitoring_label = "scmk_scene_monitor"
+        k["_scmk_ns_after_load"]()
+        store.event_manager.is_sex_event = True
+        store.event_manager.monitoring_label = "event_core.monitor"    # a scene of the game's
+        k["_scmk_ns_after_load"]()
+        self.assertEqual((notices, requested), ([], []))
+        store.event_manager.monitoring_label = "scmk_scene_monitor"
+        k["_scmk_ns_after_load"]()
+        self.assertEqual(requested, ["prepare_down_event"])
+        self.assertEqual(len(notices), 1)
+
+    def test_mod_gone_cleans_the_mens_positions(self):
+        # minors sweep 100: the "mod gone" ways out (a load, a man's turn) take the men's position statuses off before
+        # going back to the fight, as the game's own ends do
+        k, store, a, men, requested = self.ready()
+        k["scmk"]._notice = lambda msg: None
+        done = []
+        em = store.event_manager
+        em.enemies = {"a": men[0], "b": men[1]}
+        em.clean_configured_event_scene_enemies = lambda enemies: done.append(("clean", list(enemies)))
+        em.request_transition = lambda label: done.append(("go", label))
+        em.monitoring_label = "scmk_scene_monitor"                     # the kit's scene in play
+        del k["SCMK_NEWSCENES"][self.KEY]
+        k["_scmk_ns_after_load"]()
+        self.assertEqual(done, [("clean", [men[0], men[1]]), ("go", "prepare_down_event")])
+        # the turn label's way out goes the same way
+        turn = _read(os.path.join(KIT, "scmk_69_newscene.rpy"), "utf-8").split("label scmk_scene_turn", 1)[1]
+        turn = turn.split("python:", 1)[0]
+        self.assertIn("_scmk_ns_leave(", turn)
+        self.assertNotIn("request_transition", turn)
 
 
 class Live(unittest.TestCase):
@@ -9432,6 +9607,18 @@ class Live(unittest.TestCase):
         self.assertEqual(calls.count("reload"), 1)                         # not a scene of the linked mod
         self.assertEqual(k["renpy"].session["_scmk_live_pending"]["answers"][0]["files"],
                          {"rigs/x/skin.json": "reload"})
+
+    def test_live_scene_at_the_mod_root_takes_only_its_files(self):
+        # minors sweep 120: a scene.json at the mod's root (its folder ""): only the files it reads are its own, not
+        # every changed file of the mod
+        k, d, calls = self.linked()
+        k["_SCMK_RS_SCENES"][("MyMod", "scene.json")] = self.Scene(calls, folder="", files=["scene.json", "skin.json"])
+        self.note(d, 1, files=["skin.json", "mymod_10.rpy"])
+        k["_scmk_live_tick"]()
+        self.assertEqual(calls.count("scene "), 1)
+        self.assertEqual(calls.count("reload"), 1)                         # the script: Ren'Py's reload
+        self.assertEqual(k["renpy"].session["_scmk_live_pending"]["answers"][0]["files"],
+                         {"skin.json": "rig", "mymod_10.rpy": "reload"})
 
     def test_live_a_rig_another_mod_loads_from_the_linked_mods_files(self):
         # tutorial 10: SC Motion loads the rig scene a mod adds (scm_rig_add), from that mod's own files (under
@@ -11452,6 +11639,33 @@ class RigSceneStack(unittest.TestCase):
         self.assertEqual(len(got[1].children), 2)                     # the first clean frame: itself again
         got = self.frame(k, ws)
         self.assertEqual(got[1], ("Null",))
+
+    def test_transition_on_another_layer_leaves_the_stack(self):
+        # minors sweep 183: a transition on a layer the scene isn't on (a menu fading on "screens") isn't the scene's:
+        # the stack goes on drawing; one on the scene's own layer, or the whole screen's, still counts
+        k, m, s = self.stack()
+        ws = self.wraps(s)
+        self.frame(k, ws)
+        self.frame(k, ws)
+
+        class Tree(object):
+            def __init__(self, *items):
+                self.items = items
+
+            def visit_all(self, see):
+                for x in self.items:
+                    see(x)
+        t = types.SimpleNamespace(old_widget=Tree(), new_widget=Tree())
+        face = k["renpy"].display.interface
+        face.instantiated_transition = {"screens": t}
+        face.get_ongoing_transition = lambda layer=None: t if layer == "screens" else None
+        got = self.frame(k, ws)
+        self.assertEqual(got[1], ("Null",))                           # the stack, as with no transition
+        t2 =types.SimpleNamespace(old_widget=Tree(*ws), new_widget=Tree(*ws))
+        face.instantiated_transition = {"screens": t, "master": t2}
+        face.get_ongoing_transition = lambda layer=None: {"screens": t, "master": t2}.get(layer)
+        got = self.frame(k, ws)
+        self.assertEqual(len(got[1].children), 2)                     # on the scene's layer: each picture itself
 
     def test_reload_resets_the_stack(self):
         k, m, s = self.stack()

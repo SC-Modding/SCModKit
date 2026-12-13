@@ -275,6 +275,17 @@ describe("review fixes (1.3 C)", () => {
     expect(savedAfter(reopened, undefined, {}).model).toBe(reopened);
   });
 
+  // 1.3C (the minors swept, 2026-12-13): a stroke released during a save's awaits kept its painting, lost its dabs
+  it("keeps a stroke made while the save ran, its dabs too, and the rig still to save", () => {
+    const reopened = { ...rig(), painted: [] };                       // read back: the stroke wasn't in what was sent
+    const meanwhile: RigModel = { ...rig(), paint: { arm: "A" }, dabs: { arm: [[600, 420, 50, 1]] } };
+    const { model, saved } = savedAfter(reopened, meanwhile.paint, {}, meanwhile);
+    expect(model.paint).toEqual({ arm: "A" });
+    expect(model.dabs).toEqual({ arm: [[600, 420, 50, 1]] });
+    expect(JSON.stringify(model)).not.toBe(saved);                     // the stroke is still to save
+    expect(savedAfter(reopened, { arm: "A" }, { arm: "A" }, null).model).toEqual({ ...reopened, paint: { arm: "A" } });
+  });
+
   it("refuses to paint a bone whose name can't be a painting's file", () => {
     const m: RigModel = { ...rig(), bones: [...rig().bones, { name: "Arm-2", parent: "root", px: 1, py: 1, used: [] }] };
     expect(() => paintStroke(m, "Arm-2", new Uint8Array(480 * 270).fill(9))).toThrow(/a to z/);

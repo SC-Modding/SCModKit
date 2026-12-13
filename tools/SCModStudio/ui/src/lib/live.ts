@@ -23,6 +23,8 @@ export interface LiveEvent {
   error?: string;
 }
 
+const KIT_NEEDED = "The game's SC Mod Kit must be 1.1.0 or later to link";
+
 function named(files: string[]): string {
   return files.length > 1 ? `${files[0]} and ${files.length - 1} more` : files[0];
 }
@@ -39,8 +41,9 @@ function answered(a: LiveAnswer): string {
   return "In the game: done";
 }
 
-/** The indicator's state and the line beside it for one event. */
-export function liveText(ev: LiveEvent): { state: LiveState; line: string } {
+/** The indicator's state and the line beside it for one event. linked: the game has linked since it started (false:
+ *  it never has, and a kit older than 1.1.0 never does: the line says so). */
+export function liveText(ev: LiveEvent, linked = true): { state: LiveState; line: string } {
   const state = ev.state;
   if (ev.answer === null) return { state, line: "The game didn't answer" };
   if (ev.answer) return { state, line: answered(ev.answer) };
@@ -51,8 +54,8 @@ export function liveText(ev: LiveEvent): { state: LiveState; line: string } {
   if (ev.error) return { state, line: `Not sent: ${ev.error}` };
   if (ev.sent?.length) return { state, line: `Sent to the game: ${ev.sent.join(", ")}` };
   if (state === "linked") return { state, line: "Linked to the game" };
-  if (state === "waiting") return { state, line: "Waiting for the game" };
-  return { state, line: "Not linked: the game was closed" };
+  if (state === "waiting") return { state, line: linked ? "Waiting for the game" : KIT_NEEDED };
+  return { state, line: linked ? "Not linked: the game was closed" : "Never linked: the game's SC Mod Kit must be 1.1.0 or later" };
 }
 
 function folderKey(p: string): string {

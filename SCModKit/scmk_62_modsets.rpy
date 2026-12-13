@@ -325,15 +325,28 @@ init -900 python:
         return (isinstance(key, str) and _scmk_re_modsets_key.match(key) is not None
                 and not key.startswith("scmk_"))
 
+    def _scmk_modsets_option(item, value):
+        # (True, the choice's own option value) for value (a JSON list stands for a tuple), else (False, None)
+        ok, plain = _scmk_modsets_plain(value)
+        if not ok:
+            return False, None
+        for v, _label in item.options:
+            same, pv = _scmk_modsets_plain(v)
+            if same and pv == plain and type(pv) is type(plain):
+                return True, v
+        return False, None
+
     def _scmk_modsets_value_ok(item, value):
         # can this page row take value?
         if item.kind == "toggle":
             return isinstance(value, bool)
         if item.kind == "slider":
+            # a whole-number slider (whole lo and step, as its row rounds) takes whole numbers only
+            whole = isinstance(item.step, int) and isinstance(item.lo, int)
             return (isinstance(value, (int, float)) and not isinstance(value, bool)
-                    and item.lo <= value <= item.hi)
+                    and (isinstance(value, int) or not whole) and item.lo <= value <= item.hi)
         if item.kind == "choice":
-            return any(value == v and type(value) is type(v) for v, _label in item.options)
+            return _scmk_modsets_option(item, value)[0]
         return item.kind in ("custom", "value")
 
     def _scmk_modsets_declared():
@@ -394,6 +407,8 @@ init -900 python:
                         or (item is not None and not _scmk_modsets_value_ok(item, v))):
                     scmk.log("mod sets: {} of {} not written".format(key, mod_id))
                     continue
+                if item is not None and item.kind == "choice":
+                    v = _scmk_modsets_option(item, v)[1]      # the option itself (a tuple, not the JSON list)
                 if key not in old:
                     old[key] = getattr(persistent, key, None)
                 setattr(persistent, key, v)
@@ -402,6 +417,11 @@ init -900 python:
         scmk.log("mod sets: switching to {!r}: {}{}".format(
             s["name"], ", ".join(folders),
             "; not installed: " + ", ".join(str(m.get("id") or m.get("folder")) for m in missing) if missing else ""))
+        # Ren'Py's notify calls config.notify: watched during the apply, so the game's own notice (it couldn't write
+        # its list) isn't replaced by the kit's
+        told, notify = [], getattr(renpy.config, "notify", None)
+        if notify is not None:
+            renpy.config.notify = lambda message: (told.append(message), notify(message))
         try:
             ms.apply(set(folders))
         except renpy.game.CONTROL_EXCEPTIONS:
@@ -409,9 +429,13 @@ init -900 python:
         except Exception as e:
             _scmk_modsets_cancel(old, "the apply failed: {}".format(e))
             raise
+        finally:
+            if notify is not None:
+                renpy.config.notify = notify
         # still here: the game didn't restart
         _scmk_modsets_cancel(old, "no restart")
-        renpy.notify(scmk_t("sets_refused"))
+        if not told:
+            renpy.notify(scmk_t("sets_refused"))
 
     def _scmk_modsets_next_start():
         # after a switch: a written key no loaded mod declares, or a value its row can't take, goes back
