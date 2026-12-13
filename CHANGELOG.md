@@ -1,5 +1,64 @@
 # Changelog
 
+## 1.4.5 (2026-12-13, release)
+For modders: rigs that use your own painting. A cut part now moves over everything a scene draws, on every picture
+of it (her outfit stages too), and a rig's parts can be pieces you paint yourself over the game's picture in Krita or
+Photoshop: an arm drawn on past the shoulder, under her body, lifts with no gap. SC Mod Studio 0.12.0 brings the PSD
+in, layer by layer, and sets the order the pieces are drawn in. For players: smaller fixes (Auto quality rests once
+it has picked, a scene whose mod is gone ends cleanly). Every rig made earlier plays as it did.
+
+**Downloads:** `SCModKit-1.4.5.zip` for players (the `SCModKit` folder for the game's `mods` folder) and
+`SCModKit-1.4.5-modder.zip` for modders (this repo with SC Mod Studio 0.12.0 ready to run in `tools/SCModStudio/app`).
+The modder download is for making mods: unzip it into a folder of its own, never into the game.
+
+**Updating from 1.0.0 or newer:** unzip over it. Nothing needs deleting, and your settings and saves are kept. Every
+rig made earlier opens, plays and saves as it did; a rig whose cuts you change in SC Mod Studio 0.12.0 is saved in
+the new form, which needs SC Mod Kit 1.4.5.
+
+**For modders: rig files**
+- **Cuts on every picture** (`skin.json`'s `"cuts"` without `"picture"`): a rig's cut parts are cut out of every
+  picture it bends, each with its own fill (`"fills"`, by picture), pictures left uncut in `"skip"`. 1.4.0's form
+  reads as before.
+- **Parts over everything:** in a rig scene the lowest picture the rig catches draws the whole stack, every picture's
+  base in the game's order, then every part, so an arm cut from her body moves over the outfit above it. A plain
+  dissolve fades the old stack into the new with the parts on top; other transitions draw each picture on its own
+  while they run. A scene layer's `"place"` says how the game places that layer's pictures, which the stack keeps.
+- **Pieces** (`"cuts": {"pieces": [...]}`): the parts as named pieces in the order they're drawn, each with a bone, a
+  shape (a mask the picture's size) or both, and art of its own per picture: your drawing of the piece, drawn instead
+  of the game's pixels. An arm drawn on past the shoulder with a torso piece over it looks as the game's at rest and
+  shows no gap when it lifts. A bound piece's art past its bone's painting bends with the bone (it takes the weights
+  of the nearest painted point), at every quality tier; a piece without a bone bends with the body around it.
+- **The scene's other draws in the order:** a scene layer's `"after": piece` draws it right after that piece (her eyes
+  riding the neck over a torso piece).
+- A see-through pixel under a cut stays see-through (1.4.0 filled it, which showed at rest). A scene's fills and
+  pieces are made when it first comes on, nothing at game start.
+- Art ships only packed, in `<mod id>_fills.rpa` with the fills; a PSD never ships. Every key in
+  [Rig files](docs/code/RIG_FORMAT.md).
+
+**For modders: SC Mod Studio 0.12.0**
+- **Fills for** in Cut it out picks any of the scene's pictures the rig bends; **Skip this picture**; Check the rig
+  warns about a game picture named like the scene's that no layer catches.
+- **Bring in a PSD...** (8 bits, RGB, as Krita, Photoshop and GIMP save it): each layer becomes a piece with art, a
+  shape, a fill, or is left out (the game's picture you painted over), guessed from its name and changeable before
+  anything is written; bringing one in again updates the pieces it names. Checked with files Krita and GIMP saved
+  themselves; Photoshop's layout only with test files built to it. **Write a starting PSD...** saves one with no art
+  in it, a layer for each piece.
+- **Pieces** list in Paint: the pieces and the scene's other draws in drawing order, moved up and down; a piece's
+  bone; **Use a picture...** for a piece's art. Preview and Motion draw the pieces in order with their art, bending as
+  the game does. Check the rig warns about a piece over a scene draw still below it, and a piece on an unpainted bone.
+- Posing by dragging follows Force, as playing does. Check says when mod.json's id isn't the folder's name, as the
+  game does, and Make the zip waits until it is.
+
+**Fixes**
+- For players: Quality Auto rests once it has picked; a held rig no longer keeps the screen redrawing at full rate; a
+  scene whose mod is gone clears the men's positions as the game's own ends do, and a save loaded after a scene ended
+  its own way leaves the map alone; the game's own notice stays when it refuses a mod set; a transition elsewhere on
+  the screen leaves a rig scene drawn.
+- For modders: one failing `"anims"` entry no longer drops a good one before it; a scene.json at a mod's root takes
+  only its own files in the live link; NaN in a mod's files is "not valid JSON"; saving adds no game range to a mod
+  that had none; a refused number shows the old one again; a cleared "Add a key" adds nothing; a stroke made while
+  saving is kept; the live link says the game's kit must be 1.1.0 or later when it never links; and smaller ones.
+
 ## 1.4.0 (2026-12-11, release)
 For modders: rigs from one picture, closer to what Spine and Live2D give you, in SC Mod Studio 0.11.0. A painted part
 now bends exactly where it was painted at every quality, and can be cut out of the picture so it moves as a piece of
