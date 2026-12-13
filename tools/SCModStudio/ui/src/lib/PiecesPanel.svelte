@@ -268,6 +268,7 @@
     display: grid;
     gap: 6px;
     margin-top: 12px;
+    min-width: 0;
   }
   .buttons,
   .moves {
@@ -277,6 +278,7 @@
   }
   .review {
     display: grid;
+    min-width: 0;
     gap: 4px;
     padding: 6px;
     border: 1px solid var(--border);
@@ -312,11 +314,17 @@
   }
   .muted {
     margin: 0;
+    /* a file's path is one long word: it breaks anywhere rather than widen the panel past its edge */
+    overflow-wrap: anywhere;
   }
   .small-text {
     font-size: 0.85em;
   }
   .row input[type="text"] {
     width: 9em;
+  }
+  .row select,
+  .row input {
+    max-width: 100%;
   }
 </style>
